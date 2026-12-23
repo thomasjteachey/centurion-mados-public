@@ -19,6 +19,7 @@ void CursorSetResetMode(uint32_t mode);
 uint32_t CursorGetModeFromName(const char* name);
 int32_t CursorSetFromName(const char* name);
 void CursorDropItem();
+const char* CursorGetModeName(uint32_t mode);
 void UpdateCursor();
 void CursorGrabMoney(uint32_t amount);
 void CursorGrabSpell(const char* texture);

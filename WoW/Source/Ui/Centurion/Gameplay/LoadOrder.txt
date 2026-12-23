@@ -18,6 +18,9 @@ Realm/Modules/BPlusHiddenAuras.lua
 Realm/Modules/BPlusPVPPortraitFix.lua
 Realm/Modules/CenturionChatFilters.lua
 Realm/Modules/CenturionGamePadHUD.lua
+Realm/Modules/CenturionGamePadRadialArt.lua
+Realm/Modules/CenturionGamePadRadial.lua
+Realm/Modules/CenturionGamePadInteract.lua
 Realm/Modules/CenturionNameLimits.lua
 Realm/Modules/CenturionLFDGuard.lua
 Realm/Modules/CenturionArenaStealth.lua

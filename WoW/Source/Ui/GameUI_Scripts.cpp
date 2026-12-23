@@ -1,3 +1,4 @@
+#include "WoW/Source/UIUtil/GamePad.h"
 #include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Common/CenturionClient.h"
 #include "GameUI.h"
@@ -6533,6 +6534,7 @@ void LoadScriptFunctions() {
     UIMacrosRegisterScriptFunctions();
     InputControlRegisterScriptFunctions();
     CameraRegisterScriptFunctions();
+    GamePad::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
@@ -6615,6 +6617,7 @@ void UnloadScriptFunctions() {
     UIMacrosUnegisterScriptFunctions();
     InputControlUnregisterScriptFunctions();
     CameraUnregisterScriptFunctions();
+    GamePad::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();

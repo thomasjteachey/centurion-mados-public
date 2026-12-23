@@ -97,6 +97,11 @@ static uint32_t s_cursorMode;
 // STATIC: 0x00C26DF0
 static uint32_t s_cursorImages[54][1024];
 
+// Centurion: the cursor file name for a mode (CursorSetMode's index), for the gamepad's interact prompts.
+const char* CursorGetModeName(uint32_t mode) {
+    return mode < sizeof(s_cursorNames) / sizeof(s_cursorNames[0]) ? s_cursorNames[mode] : nullptr;
+}
+
 // VERIFY: dd7c01bd auto
 // OFFSET: 0x006167E0
 void CursorDropItem() {

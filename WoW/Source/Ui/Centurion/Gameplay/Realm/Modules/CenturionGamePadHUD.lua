@@ -91,6 +91,7 @@ local COMMAND_ICONS = {
 	CURSOR              = "Interface\\Cursor\\Point",
 	CLICK               = "Interface\\Cursor\\Point",
 	RIGHTCLICK          = "Interface\\Cursor\\Point",
+	RADIAL              = "Interface\\Icons\\INV_Misc_Gear_01",
 };
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark";
 

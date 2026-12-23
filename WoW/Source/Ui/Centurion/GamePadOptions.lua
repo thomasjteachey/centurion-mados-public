@@ -182,7 +182,7 @@ panel:SetScript("OnShow", panel.Refresh);
 -- "A=JUMP;B=ACTIONBUTTON2;...;LT+A=...;" (every slot, empty = nothing).
 -- This page rewrites the string; "RESET" puts the defaults back. Commands
 -- are the game's own key binding names, plus the controller's CURSOR,
--- CLICK and RIGHTCLICK.
+-- CLICK, RIGHTCLICK and RADIAL.
 -- ====================================================================
 
 -- two columns of seven (the panel is 413 wide)
@@ -199,6 +199,7 @@ local PAD_COMMANDS = {
 	{ "CURSOR", "Cursor mode (on / off)" },
 	{ "CLICK", "Left mouse button" },
 	{ "RIGHTCLICK", "Right mouse button" },
+	{ "RADIAL", "Radial menu" },
 };
 
 local bpanel = CreateFrame("Frame", "CenturionGamePadButtonsPanel", UIParent);
