@@ -859,6 +859,12 @@ void CGTalentGroup_C::AddPreviewTalentPoints(uint32_t tabIndex, const TalentRec*
     if (!item) {
         item = this->m_items.New(talentId, key, 0, 0);
         item->m_talentId = talentId;
+        // Not learned: rank -1. Left at the allocator's 0, a talent the server
+        // never sent read as rank 1 held - the frame drew 1/1/1 on an empty
+        // tree, each previewed talent one rank too high, and the tab's spent
+        // count (which only adds the delta) too low to open the next tier.
+        item->m_rank = -1;
+        item->m_previewRank = -1;
         this->m_tabs.m_data[tabIndex].AddItem(talent, item);
     }
 
