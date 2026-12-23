@@ -174,7 +174,7 @@ void RegisterOnce() {
     lampForever=Register("hdLvLampForever","Lumen R2 lamps: 1 = recognised lamps take the For Ever colour and leave ground and models to For Ever (default), 0 = R2 keeps its own colours and lights every class of hdLvLampClasses","1",true);
     lightsLumen=Register("hdLightsLumen","HD + Lumen (Claude LV39): 1 = hdLights 1 leaves out of the ground the lamps Lumen lights itself with their shadows (catalogue lamps), keeps every other native light (NPC torches, fires) per pixel; 0 = hdLights lights every lamp, the For Ever light doubled with Lumen's (default, Max's choice 16 nov)","0",true);
     nativeLights=Register("hdLvNativeLights","Lumen R2: the nearest native point lights with no catalogue lamp (NPC torches, held lights) that light building walls and interiors, 0 = off (default 8)","8",true);
-    nativeReach=Register("hdLvNativeReach","Lumen R2: reach in yards on buildings of a torch-strength held light (default 10)","10",true);
+    nativeReach=Register("hdLvNativeReachMax","Lumen R2: most yards a held light reaches on buildings; below that it ends where it ends on the ground (HdLights radius, default 24)","24",true);
     nativeGain=Register("hdLvNativeGain","Lumen R2: multiplier on held light intensity on buildings (default 1)","1",true);
     nativeInfo=Register("hdLvNativeInfo","Lumen R2: held lights read and kept this frame (read only)","off",false);
     HD::SetLumenLampTest(LumenLightsGround);
@@ -397,10 +397,15 @@ bool VisitNative(void* user,const HD::CachedLight& light) {
     std::memcpy(l.position,p,sizeof l.position);
     for(int k=0;k<3;++k) l.colour[k]=std::clamp(c[k]/top,0.f,1.f);
     const float gain=nativeGain?std::clamp(nativeGain->m_floatValue,0.f,4.f):1.f;
-    const float reach=nativeReach?std::clamp(nativeReach->m_floatValue,1.f,40.f):10.f;
-    l.intensity=gain*std::min(top,4.f);
+    const float reach=nativeReach?std::clamp(nativeReach->m_floatValue,3.f,48.f):24.f;
+    // The same light as on the ground: its own colour x intensity, not the Spell lighting slider (Lumen multiplies every
+    // effect light by hdLvSpellGain: divided out here), and its own reach. A 10 yd reach cut it while it was still
+    // bright: a lit disc with an edge on the floor.
+    const float spells=spellGain?std::clamp(spellGain->m_floatValue,0.f,4.f):1.f;
+    if(!(spells>0.01f)) return true;
+    l.intensity=gain*std::min(top,4.f)/spells;
     l.nearYards=0.5f;
-    l.surfaceReach=std::clamp(reach*std::sqrt(top/1.4f),3.f,24.f); // 1.4 = the held torch (Club_1H_Torch_A_01: 0.47 x 3)
+    l.surfaceReach=std::clamp(light.radius,3.f,reach); // HdLights: where colour / (0.7 d + 0.03 d^2) falls to 0.02
     g.found.push_back({d2,l});
     return true;
 }
