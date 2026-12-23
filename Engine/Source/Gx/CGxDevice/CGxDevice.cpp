@@ -1887,17 +1887,26 @@ void CGxDevice::WaitForFPSCap() {
 
     if (maxFps <= 8) {
         maxFps = 8;
-    } else if (maxFps == 0xFFFFFFFF) {
-        return;
     }
 
 #if defined(WOWDECOMP_ARCH_64)
+    // Vsync on: no faster than the display. Vulkan presents vsync with Mailbox, which never blocks
+    // (FIFO blocked in present and cost frame rate), so without this the GPU drew frames the display
+    // never showed. A frame slower than the refresh is not held back.
+    const int64_t displayPeriod = this->m_format.m_vsync ? OsDisplayRefreshPeriodQpc() : 0;
+    if (maxFps == 0xFFFFFFFF && !displayPeriod) {
+        return;
+    }
+
     // HD P1 (Claude 2026-11-04): the cap kept to the performance counter. The original sleeps whole milliseconds
     // (Sleep, ~1-16 ms granularity) and restarts from the late wake-up, so a capped frame rate wobbles. Here each
     // frame waits for its exact slot and the cadence is kept; a frame later than its slot starts the cadence again.
     static int64_t s_nextFrameQpc = 0;
     const int64_t frequency = OsQpcFrequency();
-    const int64_t period = frequency / maxFps;
+    int64_t period = maxFps == 0xFFFFFFFF ? 0 : frequency / maxFps;
+    if (displayPeriod > period) {
+        period = displayPeriod;
+    }
     const int64_t now = OsQpcNow();
     if (s_nextFrameQpc - now > 0 && s_nextFrameQpc - now <= frequency) {
         OsWaitUntilQpc(s_nextFrameQpc);
@@ -1909,6 +1918,10 @@ void CGxDevice::WaitForFPSCap() {
     }
     (void)s_nextFrameTime;
 #else
+    if (maxFps == 0xFFFFFFFF) {
+        return;
+    }
+
     uint32_t frameMs = 1000 / maxFps;
     uint32_t now = OsGetAsyncTimeMs();
 

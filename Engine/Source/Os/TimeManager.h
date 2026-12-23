@@ -37,5 +37,7 @@ void OsSleep(uint32_t milliseconds);
 int64_t OsQpcNow();
 int64_t OsQpcFrequency();
 void OsWaitUntilQpc(int64_t deadline);
+// The display's refresh period in performance-counter ticks, from the desktop compositor; 0 when unknown.
+int64_t OsDisplayRefreshPeriodQpc();
 
 #endif

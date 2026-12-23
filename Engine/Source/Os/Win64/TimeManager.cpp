@@ -2,11 +2,14 @@
 
 #include <cstdint>
 #include <windows.h>
+#include <dwmapi.h>
 #include <cstdlib>
 #include <new>
 #include "Engine/Source/Os/System.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/storm.h"
+
+#pragma comment(lib, "dwmapi.lib")
 
 // STATIC: 0x00D4159C
 static OsTimeManager* s_OsTimeMgr;
@@ -275,6 +278,25 @@ void OsWaitUntilQpc(int64_t deadline) {
         }
         YieldProcessor();
     }
+}
+
+int64_t OsDisplayRefreshPeriodQpc() {
+    // Exact (59.94 Hz stays 59.94), unlike the display mode's whole hertz. Read again once a
+    // second, so moving to another monitor or changing its rate is followed.
+    static int64_t period = 0;
+    static int64_t nextRead = 0;
+    const int64_t now = OsQpcNow();
+    if (now < nextRead) return period;
+    nextRead = now + OsQpcFrequency();
+
+    DWM_TIMING_INFO info = {};
+    info.cbSize = sizeof(info);
+    const int64_t read = SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &info))
+        ? static_cast<int64_t>(info.qpcRefreshPeriod) : 0;
+    // 24 to 1000 Hz; anything else is a compositor that is not running.
+    const int64_t frequency = OsQpcFrequency();
+    period = read >= frequency / 1000 && read <= frequency / 24 ? read : 0;
+    return period;
 }
 
 #endif
