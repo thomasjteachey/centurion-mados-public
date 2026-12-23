@@ -22,6 +22,8 @@ Realm/Modules/CenturionNameLimits.lua
 Realm/Modules/CenturionLFDGuard.lua
 Realm/Modules/CenturionArenaStealth.lua
 Realm/Modules/CenturionSquadFrames.lua
+Realm/Modules/CenturionCombinedBagsArt.lua
+Realm/Modules/CenturionCombinedBags.lua
 Realm/Modules/CENTURION_AbsorbBar.lua
 Realm/Modules/CENTURION_AllStar.lua
 Realm/Modules/CENTURION_Arbitration.lua
