@@ -1,4 +1,5 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "WoW/Source/WorldClient/HD/HdLights.h"
 #include "Engine/Source/Model2/HdExtraLamps.h"
 #include <cmath>
@@ -259,6 +260,10 @@ namespace {
 
 void HD::SetLumenLampTest(HD::LumenLampTest test) { s_lumenTest = test; } // Claude LV39
 
+float HD::PointLightRadius(float strength) {
+    return Radius(strength);
+}
+
 int32_t HD::LightsMode() {
     RegisterCVars();
     return s_mode && s_mode->m_intValue == 3 ? 3 : 1; // AR1: the 3.3.5 per-vertex lights (0) and test 2 are gone
@@ -352,6 +357,11 @@ int32_t HD::LightsForGround(CM2Scene* scene, const C3Vector& camera, const CAaSp
             }
         }
     }
+
+    // Keep the animated/off-screen cache in source colours. Both terrain paths
+    // use these constants, with the vertex lights suppressed even when Off.
+    const float strength = HD::Effects::pointLightStrength;
+    if (strength == 0.0f) return 0;
 
     int32_t picked[kLightsMax];
     float score[kLightsMax];
@@ -464,8 +474,10 @@ int32_t HD::LightsForGround(CM2Scene* scene, const C3Vector& camera, const CAaSp
 #endif
         float* c = out + 16 * k;
         c[0] = l.pos.x - camera.x;  c[1] = l.pos.y - camera.y;  c[2] = l.pos.z - camera.z;  c[3] = 1.0f;
-        c[4] = l.color.x;           c[5] = l.color.y;           c[6] = l.color.z;           c[7] = 0.0f;
-        c[8] = l.color.x;           c[9] = l.color.y;           c[10] = l.color.z;          c[11] = 0.0f;
+        c[4] = c[8]  = l.color.x * strength;
+        c[5] = c[9]  = l.color.y * strength;
+        c[6] = c[10] = l.color.z * strength;
+        c[7] = c[11] = 0.0f;
         c[12] = 0.0f;               c[13] = 1.0f;               c[14] = l.radius;           c[15] = 1.0f / l.fade;
     }
     if (count > s_mostPerDraw) s_mostPerDraw = count;

@@ -8,6 +8,19 @@ local function GamePad_Get(cvar)
 	return nil;
 end
 
+-- Translate only display text. Saved bindings and HUD keys stay portable.
+local sonyLabels = {
+	A="Cross", B="Circle", X="Square", Y="Triangle", LB="L1", RB="R1", LT="L2", RT="R2",
+	Start="Options", Back="Create", START="Options", BACK="Create", LS="L3", RS="R3",
+};
+
+function CenturionGamePadLabel(text)
+	if ( GamePad_Get("gamepadDualSense") == "1" ) then
+		return (string.gsub(text, "%w+", sonyLabels));
+	end
+	return text;
+end
+
 local panel = CreateFrame("Frame", "CenturionGamePadPanel", UIParent);
 panel.name = "Gamepad";
 panel.parent = "Centurion";
@@ -20,10 +33,10 @@ title:SetText("Gamepad");
 local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
 subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8);
 subtitle:SetPoint("RIGHT", panel, "RIGHT", -32, 0);
-subtitle:SetHeight(24);
+subtitle:SetHeight(40);
 subtitle:SetJustifyH("LEFT");
 subtitle:SetJustifyV("TOP");
-subtitle:SetText("Xbox controllers; PlayStation ones through Steam Input or DS4Windows. Changes apply at once.");
+subtitle:SetText("Supports Xbox, DualSense and DualSense Edge over USB or Bluetooth. Release the controls to start.");
 
 local widgets = {};
 
@@ -65,7 +78,7 @@ local enable = MakeCheck("CenturionGamePadEnable", "gamepadEnabled",
 local face = MakeCheck("CenturionGamePadFace", "gamepadFaceMovement",
 	"Turn and run toward the stick", enable, 0, -2);
 local follow = MakeCheck("CenturionGamePadFollow", "gamepadFollowCamera",
-	"Otherwise: turn with the camera while moving", face, 16, -2);
+	"Turn with the camera while moving", face, 16, -2);
 local invert = MakeCheck("CenturionGamePadInvert", "gamepadInvertY",
 	"Invert camera up and down", follow, -16, -2);
 
@@ -127,6 +140,20 @@ note:SetPoint("RIGHT", panel, "RIGHT", -32, 0);
 note:SetJustifyH("LEFT");
 
 -- ------------------------------------------------------------ state
+function panel.UpdateStatus()
+	if ( GamePad_Get("gamepadEnabled") == nil ) then
+		note:SetText("Controller support is unavailable on this platform.");
+	elseif ( GamePad_Get("gamepadEnabled") == "0" ) then
+		note:SetText("");
+	elseif ( GamePad_Get("gamepadDualSense") == "1" ) then
+		note:SetText("DualSense connected.");
+	elseif ( tonumber(GamePad_Get("gamepadState") or "-1") >= 0 ) then
+		note:SetText("XInput controller connected.");
+	else
+		note:SetText("Waiting for a controller.");
+	end
+end
+
 function panel.Refresh()
 	local present = GamePad_Get("gamepadEnabled") ~= nil;
 	local on = present and GamePad_Get("gamepadEnabled") ~= "0";
@@ -141,10 +168,8 @@ function panel.Refresh()
 	follow:SetUsable(present and on and not faceOn);
 	if ( not present ) then
 		enable:SetChecked(false);
-		note:SetText("Controller support is unavailable on this platform.");
-	else
-		note:SetText("");
 	end
+	panel.UpdateStatus();
 end
 
 panel:SetScript("OnShow", panel.Refresh);
@@ -177,13 +202,13 @@ local PAD_COMMANDS = {
 };
 
 local bpanel = CreateFrame("Frame", "CenturionGamePadButtonsPanel", UIParent);
-bpanel.name = "Gamepad Buttons";
+bpanel.name = "Gamepad Bindings";
 bpanel.parent = "Centurion";
 bpanel:Hide();
 
 local btitle = bpanel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
 btitle:SetPoint("TOPLEFT", 16, -16);
-btitle:SetText("Gamepad Buttons");
+btitle:SetText("Gamepad Bindings");
 
 local bsubtitle = bpanel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
 bsubtitle:SetPoint("TOPLEFT", btitle, "BOTTOMLEFT", 0, -8);
@@ -191,7 +216,7 @@ bsubtitle:SetPoint("RIGHT", bpanel, "RIGHT", -32, 0);
 bsubtitle:SetHeight(24);
 bsubtitle:SetJustifyH("LEFT");
 bsubtitle:SetJustifyV("TOP");
-bsubtitle:SetText("Click a slot to choose what that button does. Each tab is a layer: the button alone, or with LT, RT or both held.");
+bsubtitle:SetText("Choose a trigger tab, then click a slot to assign an action.");
 
 local map = {};
 local mapString = nil;
@@ -234,8 +259,8 @@ local function CommandName(command)
 	-- the action-bar buttons in short, so they fit the slot
 	local bar, index = string.match(command, "^(.-BUTTON)(%d+)$");
 	local SHORT = {
-		ACTIONBUTTON = "Action bar ", MULTIACTIONBAR1BUTTON = "Bottom left bar ",
-		MULTIACTIONBAR2BUTTON = "Bottom right bar ", MULTIACTIONBAR3BUTTON = "Right bar ",
+		ACTIONBUTTON = "Action ", MULTIACTIONBAR1BUTTON = "Bottom left ",
+		MULTIACTIONBAR2BUTTON = "Bottom right ", MULTIACTIONBAR3BUTTON = "Right bar ",
 		MULTIACTIONBAR4BUTTON = "Right bar 2, ",
 	};
 	if ( bar and SHORT[bar] ) then
@@ -297,7 +322,7 @@ local function MenuInit(self, level)
 	local info;
 	if ( level == 1 ) then
 		info = UIDropDownMenu_CreateInfo();
-		info.text = menuKey and ("|cffffd200"..menuKey.."|r") or "";
+		info.text = menuKey and ("|cffffd200"..CenturionGamePadLabel(menuKey).."|r") or "";
 		info.isTitle = true;
 		info.notCheckable = true;
 		UIDropDownMenu_AddButton(info, 1);
@@ -382,29 +407,35 @@ for index, button in ipairs(BUTTONS) do
 	local column, row = floor((index - 1) / 7), (index - 1) % 7;
 	local label = bpanel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall");
 	label:SetPoint("TOPLEFT", "CenturionGamePadButtonsPanelTab1", "BOTTOMLEFT", 2 + column * 192, -18 - row * 27);
-	label:SetWidth(52);
+	label:SetWidth(72);
 	label:SetJustifyH("LEFT");
 	label:SetText(button[2]);
 	local slot = CreateFrame("Button", "CenturionGamePadSlot"..index, bpanel, "UIPanelButtonTemplate");
-	slot:SetWidth(126);
+	slot:SetWidth(112);
 	slot:SetHeight(22);
-	slot:SetPoint("LEFT", label, "LEFT", 54, 0);
+	slot:SetPoint("LEFT", label, "LEFT", 74, 0);
 	slot.button = button[1];
+	slot.label = label;
 	local text = slot:GetFontString();
 	text:SetFontObject("GameFontHighlightSmall");
-	text:SetWidth(116);
+	text:SetWidth(102);
 	text:SetHeight(12);
 	slot:SetScript("OnClick", OpenMenu);
+	slot:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
+		GameTooltip:SetText(self.label:GetText().." - "..self:GetText());
+	end);
+	slot:SetScript("OnLeave", GameTooltip_Hide);
 	tinsert(slots, slot);
 end
 
 local cursorHint = bpanel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
 cursorHint:SetPoint("TOPLEFT", "CenturionGamePadButtonsPanelTab1", "BOTTOMLEFT", 2, -18 - 7 * 27 - 4);
 cursorHint:SetPoint("RIGHT", bpanel, "RIGHT", -24, 0);
-cursorHint:SetHeight(24);
+cursorHint:SetHeight(56);
 cursorHint:SetJustifyH("LEFT");
 cursorHint:SetJustifyV("TOP");
-cursorHint:SetText("In cursor mode (|cffffd200Back|r) the right stick moves the pointer, |cffffd200A|r clicks and |cffffd200B|r right-clicks.");
+local cursorText = "Back toggles cursor mode by default. Move with the right stick. A clicks and B right-clicks.";
 
 local reset = CreateFrame("Button", "CenturionGamePadResetButtons", bpanel, "UIPanelButtonTemplate");
 reset:SetWidth(150);
@@ -422,9 +453,18 @@ bnote:SetPoint("LEFT", reset, "RIGHT", 12, 0);
 bnote:SetPoint("RIGHT", bpanel, "RIGHT", -32, 0);
 bnote:SetJustifyH("LEFT");
 
+local lastDevice;
 function bpanel.Refresh()
 	local present = ParseMap();
-	for _, slot in ipairs(slots) do
+	lastDevice = GamePad_Get("gamepadDualSense");
+	for index, entry in ipairs(LAYERS) do
+		local tab = _G["CenturionGamePadButtonsPanelTab"..index];
+		tab:SetText(CenturionGamePadLabel(entry[2]));
+		PanelTemplates_TabResize(tab, 0);
+	end
+	cursorHint:SetText(CenturionGamePadLabel(cursorText));
+	for index, slot in ipairs(slots) do
+		slot.label:SetText(CenturionGamePadLabel(BUTTONS[index][2]));
 		slot.key = LAYERS[layer][1]..slot.button;
 		slot:SetText(CommandName(map[slot.key]));
 		if ( present ) then
@@ -450,7 +490,7 @@ bpanel:SetScript("OnUpdate", function(self, delta)
 		return;
 	end
 	elapsed = 0;
-	if ( GamePad_Get("gamepadBindings") ~= mapString ) then
+	if ( GamePad_Get("gamepadBindings") ~= mapString or GamePad_Get("gamepadDualSense") ~= lastDevice ) then
 		self.Refresh();
 	end
 end);
@@ -459,3 +499,4 @@ bpanel:SetScript("OnShow", bpanel.Refresh);
 -- Child categories are inserted directly below the parent.
 InterfaceOptions_AddCategory(bpanel);
 InterfaceOptions_AddCategory(panel);
+

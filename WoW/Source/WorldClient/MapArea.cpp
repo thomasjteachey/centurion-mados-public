@@ -1,5 +1,7 @@
 #include "MapArea.h"
 #include <cstring>
+#include <string>
+#include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/CiRect.h"
@@ -166,24 +168,30 @@ void CMapArea::LoadTerrainTexture(CMapAreaTexture* areaTexture, int32_t textureI
         flags = this->m_textureFlags[textureId];
     }
 
-    if ((flags & 0x1) || !CMap::enableSpecularTerrain) {
-        if (!(flags & 0x1) || shaders) {
-            areaTexture->m_texture = CMap::LoadTexture(areaTexture->m_textureName);
-        } else {
-            CImVector color;
-            color.b = 0x00;
-            color.g = 0x00;
-            color.r = 0x00;
-            color.a = 0xFF;
-            areaTexture->m_texture = TextureCreateSolid(color);
-        }
-    } else {
-        char fileName[256];
-        SStrCopy(fileName, areaTexture->m_textureName, STORM_MAX_STR);
-        char* ext = SStrChrR(fileName, '.');
-        SStrCopy(ext, "_s.blp", STORM_MAX_STR);
-        areaTexture->m_texture = CMap::LoadTexture(fileName);
+    if ((flags & 0x1) && !shaders) {
+        CImVector color;
+        color.b = 0x00;
+        color.g = 0x00;
+        color.r = 0x00;
+        color.a = 0xFF;
+        areaTexture->m_texture = TextureCreateSolid(color);
+        return;
     }
+
+    const char* diffuseName = areaTexture->m_textureName;
+    if (!(flags & 0x1) && CMap::enableSpecularTerrain) {
+        const char* extension = std::strrchr(diffuseName, '.');
+        if (extension) {
+            std::string specularName(diffuseName, extension);
+            specularName += "_s.blp";
+            // Some terrain packs ship only diffuse textures.
+            if (SFile::FileExists(specularName.c_str())) {
+                areaTexture->m_texture = CMap::LoadTexture(specularName.c_str());
+                return;
+            }
+        }
+    }
+    areaTexture->m_texture = CMap::LoadTexture(diffuseName);
 }
 
 // VERIFY: 3fc00f06 manual

@@ -254,7 +254,7 @@ class CMap {
     static void InitializeLiquidTables();
     static void InitializePCFShaders();
     static bool QueryAreaId(CMapEntity* entity, uint32_t& areaId);
-    static void Unload();
+    static void Unload(bool keepWorldObjects = false);
     static void ValidateShaders();
     static CGxShader* GetPixelShader(bool a1, bool a2, bool a3);
     static CGxShader* GetTerrainPixelShader(int32_t bigAlpha, int32_t layers, int32_t shadowMode, int32_t a4, int32_t a5);

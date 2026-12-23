@@ -21452,12 +21452,20 @@ void CGUnit_C::DestroyUnitMount(int32_t a2) {
     this->m_clientFlags &= ~0x10000000;
 }
 
+void CGUnit_C::RefreshGraphicsPackModels() {
+    this->UpdateDisplayInfo(1);
+    if (this->m_mountModel) {
+        this->CreateUnitMount(0, 0, true);
+        this->UpdateEffectAttachments();
+    }
+}
+
 // VERIFY: 842ee456 manual
 // OFFSET: 0x0073D5D0
-void CGUnit_C::CreateUnitMount(int32_t a2, int32_t a3) {
+void CGUnit_C::CreateUnitMount(int32_t a2, int32_t a3, bool replaceModel) {
     this->m_wheelMask = 0;
 
-    if (!this->m_mountModel) {
+    if (!this->m_mountModel || replaceModel) {
         CreatureDisplayInfoRec* displayInfo = g_creatureDisplayInfoDB.GetRecord(this->m_mountDisplayId);
 
         if (!displayInfo) {
@@ -21470,30 +21478,34 @@ void CGUnit_C::CreateUnitMount(int32_t a2, int32_t a3) {
             return;
         }
 
-        this->m_mountScale = displayInfo->m_creatureModelScale;
         CM2Model* mount = World::s_m2Scene->CreateModel(modelData->m_modelName, 0);
+        if (!mount) {
+            return;
+        }
+        this->m_mountScale = displayInfo->m_creatureModelScale;
         mount->SetSequenceCallback(reinterpret_cast<void*>(&CGUnit_C::MountAnimEndCallback), this->m_obj->m_guid.m_guid);
         mount->SetEventCallback(reinterpret_cast<void*>(&CGUnit_C::AnimEventCallback), this->m_obj->m_guid.m_guid);
-        C44Matrix transform = this->m_worldModel->m_worldTransform;
+        CM2Model* previousRoot = this->GetObjectModel();
+        CM2Model* parent = previousRoot->m_attachParent;
+        uint32_t attachmentId = previousRoot->m_attachmentId;
         mount->m_fFlags |= 0x8000;
-        mount->m_worldTransform = transform;
+        mount->m_fFlags ^= (mount->m_fFlags ^ previousRoot->m_fFlags) & 0x80000;
+        mount->m_worldTransform = previousRoot->m_worldTransform;
+        mount->m_diffuseTintR = previousRoot->m_diffuseTintR;
+        mount->m_diffuseTintG = previousRoot->m_diffuseTintG;
+        mount->m_diffuseTintB = previousRoot->m_diffuseTintB;
         CCharacterComponent::ApplyMonsterGeosets(mount, displayInfo);
         CCharacterComponent::ReplaceMonsterSkin(mount, displayInfo, modelData);
+        if (this->m_worldModel->m_attachParent) {
+            this->m_worldModel->DetachFromParent();
+        }
         this->SetMountModel(mount);
         mount->Release();
         this->m_mountFootprintTextureId = modelData->m_footprintTextureID;
         this->m_mountFootprintLength = modelData->m_footprintTextureWidth * 0.027777778f;
         this->m_mountFootprintWidth = 0.027777778f * modelData->m_footprintTextureLength;
         this->m_soundDataOverride = this->GetMountSoundDataRec();
-        this->m_mountModel->m_fFlags ^= (this->m_mountModel->m_fFlags ^ this->m_worldModel->m_fFlags) & 0x80000;
         this->m_worldModel->m_fFlags &= ~0x80000;
-        CM2Model* parent = this->m_worldModel->m_attachParent;
-        uint32_t attachmentId = this->m_worldModel->m_attachmentId;
-
-        if (parent) {
-            this->m_worldModel->DetachFromParent();
-        }
-
         this->m_worldModel->AttachToParent(this->m_mountModel, 0, nullptr, 0);
 
         if (parent) {
@@ -21504,9 +21516,6 @@ void CGUnit_C::CreateUnitMount(int32_t a2, int32_t a3) {
         C44Matrix scale(1.0f / this->m_mountScale);
         this->m_worldModel->m_fFlags |= 0x8000;
         this->m_worldModel->m_worldTransform = scale;
-        mount->m_diffuseTintR = this->m_worldModel->m_diffuseTintR;
-        mount->m_diffuseTintG = this->m_worldModel->m_diffuseTintG;
-        mount->m_diffuseTintB = this->m_worldModel->m_diffuseTintB;
         this->m_worldModel->m_fadeAlpha = 1.0f;
         this->m_worldModel->m_diffuseTintR = 1.0f;
         this->m_worldModel->m_diffuseTintG = 1.0f;
@@ -21522,7 +21531,7 @@ void CGUnit_C::CreateUnitMount(int32_t a2, int32_t a3) {
 
     CEffect* effect = this->m_mountTransitionEffect;
 
-    if (effect && !(effect->m_flags & 0x100)) {
+    if (!replaceModel && effect && !(effect->m_flags & 0x100)) {
         effect->MoveToDestroyList();
     }
 

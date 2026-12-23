@@ -71,7 +71,7 @@ namespace wxlvk::vk::context
 
     /**
      * The vsync of the engine's CGxFormat (slot 13). Read by every swapchain built afterwards: on,
-     * FIFO; off, IMMEDIATE when the surface offers it, else MAILBOX, else FIFO.
+     * MAILBOX when supported, else FIFO. Off, prefer IMMEDIATE, then MAILBOX, then FIFO.
      *
      * @param bool on : the format's vsync field is non-zero
      */

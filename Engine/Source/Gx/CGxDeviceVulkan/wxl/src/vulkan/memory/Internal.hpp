@@ -139,6 +139,8 @@ namespace wxlvk::vk::memory::detail
         VkDeviceSize atom           = 1; ///< VkPhysicalDeviceLimits::nonCoherentAtomSize
         uint32_t     maxAllocations = 0;
 
+        // Exhaustion of the small CPU-visible device heap can be independent of VRAM.
+        uint32_t fullStreamHeaps = 0;
         Slot     slots[kMaxSlots];
         /// Bumped every time a slot is emptied: a Block remembers the generation of the slot it
         /// came from, so a Free() of a block that outlived its slot -- a dedicated block released
@@ -173,7 +175,7 @@ namespace wxlvk::vk::memory::detail
     VkDeviceSize BlockSize(Where w);
     const char* PropertyText(VkMemoryPropertyFlags f, char* buf, size_t cap);
     uint32_t FindType(uint32_t bits, VkMemoryPropertyFlags want);
-    uint32_t Resolve(uint32_t bits, Where where, const char*& why);
+    uint32_t Resolve(uint32_t bits, Where where, const char*& why, VkDeviceSize bytes = 0);
     bool Fail(const char* what, VkResult r);
     bool HaveEntryPoints(const loader::Instance& i, const loader::Device& d);
     void LogTable();

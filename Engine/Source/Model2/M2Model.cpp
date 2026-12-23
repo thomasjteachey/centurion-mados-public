@@ -2,6 +2,10 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrRigid.h"
 #endif
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
+#ifdef WOWDECOMP_VULKAN
+#include "Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/source/torch_lights.h"
+#include "WoW/Common/ComponentCore/Types.h"
+#endif
 #include "Engine/Source/Model2/HdExtraLamps.h"
 #include <algorithm>
 #include <cctype>
@@ -54,6 +58,7 @@
 #include "Engine/Source/Tempest/CMath.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/WorldClient/HD/HdLights.h"
+#include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 
 // STATIC: 0x00A45570
@@ -2554,6 +2559,9 @@ void CM2Model::AnimateST() {
         this->m_currentLighting = &this->m_lighting;
     }
 
+    // Preview models also have world transforms. Only map decor follows the world clock.
+    const bool worldDoodad = this->m_scene == World::s_m2Scene && (this->m_fFlags & 0x8000);
+
     for (uint32_t i = 0; i < data->m_lights.m_count; i++) {
         M2ModelLight* light = &this->m_lights[i];
         M2Light* lightData = &data->m_lights[i];
@@ -2584,7 +2592,7 @@ void CM2Model::AnimateST() {
         // HD: our added lamp light is lit at night only (hdExtraLampsDay): colour from its tracks times the night
         float night = HD::ExtraLamps::LightScale(this->m_shared, i, data->m_lights.m_count, this);
         // Claude J1: the Blizzard lights of outdoor map decor (lamps, torches, fires) are lit at night only, same fade
-        if (night < 0.0f && (this->m_fFlags & 0x8000)) night = HD::ExtraLamps::DoodadLightScale(this);
+        if (night < 0.0f && worldDoodad) night = HD::ExtraLamps::DoodadLightScale(this);
         if (night >= 0.0f) {
             float dir = light->m_diffuseIntensityTrack.m_currentValue * this->m_effectiveAlpha * night;
             float amb = light->m_ambientIntensityTrack.m_currentValue * this->m_effectiveAlpha * night;
@@ -2595,9 +2603,29 @@ void CM2Model::AnimateST() {
 
         light->m_light.SetVisible(visible);
         light->m_light.m_stamp = this->m_scene->m_frameStamp;
-        HD::ExtraLamps::NoteDoodadLight(&light->m_light, (this->m_fFlags & 0x8000) != 0); // Claude LV15: hdLampStable
+        HD::ExtraLamps::NoteDoodadLight(&light->m_light, worldDoodad); // Claude LV15: hdLampStable
 #ifdef WOWDECOMP_VULKAN
         HD::Lamp::Native::Track(&light->m_light,reinterpret_cast<uintptr_t>(this));
+        // Sample the animated flame, including its colour track and the carrier's fade.
+        // This runs before WMO rendering, even on maps that never draw any terrain.
+        auto& torches = HD::Lumen::heldTorches;
+        if (torches.limit && visible && lightData->m_type == M2LIGHT_POINT && parent &&
+            this->m_scene == World::s_m2Scene &&
+            (this->m_attachmentId == ATTACH_HANDRIGHT || this->m_attachmentId == ATTACH_HANDLEFT) &&
+            this->m_shared->m_fileNameWithoutPath && torches.IsTorchModel(this->m_shared->m_fileNameWithoutPath)) {
+            const auto& p = light->m_light.m_pos;
+            const auto& c = light->m_light.m_dirColor;
+            const auto& camera = CWorldScene::s_activeWorldView;
+            const float x = p.x - camera.x, y = p.y - camera.y, z = p.z - camera.z;
+            const float peak = std::max({c.x, c.y, c.z});
+            if (peak > 0 && std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z)) {
+                const float reach = HD::PointLightRadius(peak);
+                if (std::isfinite(reach))
+                    torches.Offer(&light->m_light, x*x + y*y + z*z,
+                        {0, {p.x, p.y, p.z}, {std::max(0.f, c.x), std::max(0.f, c.y), std::max(0.f, c.z)},
+                         1.f, HD::Lumen::Source::kMinEffectNearYards, reach});
+            }
+        }
 #endif
     }
 

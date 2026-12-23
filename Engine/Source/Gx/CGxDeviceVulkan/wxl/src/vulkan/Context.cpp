@@ -16,6 +16,32 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/context/Internal.hpp"
+#include "Engine/Source/Gx/GxGraphicsProfile.h"
+
+bool MadosGraphics::QueryAdapter(Hardware& hw)
+{
+    const auto* h = wxlvk::vk::context::Get();
+    if (!h || !h->physical || !h->iapi) return false;
+
+    VkPhysicalDeviceProperties gpu{};
+    VkPhysicalDeviceMemoryProperties memory{};
+    h->iapi->GetPhysicalDeviceProperties(h->physical, &gpu);
+    h->iapi->GetPhysicalDeviceMemoryProperties(h->physical, &memory);
+    hw.discrete = gpu.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+    for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
+    {
+        const auto& heap = memory.memoryHeaps[i];
+        const auto mib = uint32_t(heap.size >> 20);
+        if ((heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && mib > hw.localMiB)
+            hw.localMiB = mib;
+    }
+    if (h->extent.width && h->extent.height)
+    {
+        hw.width = h->extent.width;
+        hw.height = h->extent.height;
+    }
+    return true;
+}
 
 using namespace wxlvk::vk::context::detail;
 

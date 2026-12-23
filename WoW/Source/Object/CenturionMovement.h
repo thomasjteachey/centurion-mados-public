@@ -9,6 +9,7 @@ class C3Vector;
 namespace CenturionMovement {
     inline constexpr int32_t AcrobaticsAura = 94301;
     inline constexpr int32_t WyvernLeapAura = 81541;
+    inline constexpr int32_t BurrowAura = 81804;
     inline constexpr uint32_t WyvernSplineIdMask = 0xC0000000;
     inline constexpr uint32_t WyvernSplineIdPrefix = 0x40000000;
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HD: Vulkan AO port. Original equations/constants: WoW/Source/WorldClient/HD/HdAO.cpp.
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "HdVulkanShadows.h"
 #include "HdPassTimer.h" // HD (Claude) lot D1
 #include <cstring>
@@ -500,10 +501,14 @@ void Resize(){
  config.light=!lightVar||lightVar->m_intValue!=0; // Claude OMBRE1
  config.tiles=tilesVar?static_cast<uint32_t>(std::clamp(tilesVar->m_intValue,0,3)):0;
  config.contactOpt=contactOpt?static_cast<uint32_t>(std::clamp(contactOpt->m_intValue,0,5)):0; // Claude LAT1: 4 = GPU1 without LAT1, 5 = proof LAT1 vs GPU1
- config.enabled=enabled&&enabled->m_intValue!=0&&receiverReady;config.contact=contact&&contact->m_intValue!=0;config.quality=quality?quality->m_intValue:1;config.debug=debug?std::clamp(debug->m_intValue,0,25):0; // HD (Claude) RM7 diag: 8..25
+ config.enabled=HD::Effects::current >= HD::Effects::Good && enabled&&enabled->m_intValue!=0&&receiverReady;config.contact=contact&&contact->m_intValue!=0;config.quality=quality?quality->m_intValue:1;config.debug=debug?std::clamp(debug->m_intValue,0,25):0; // HD (Claude) RM7 diag: 8..25
  config.strength=strength?strength->m_floatValue:1;config.sunAngle=angle?angle->m_floatValue:.04f;config.maxPenumbra=penumbra?penumbra->m_floatValue:3.0f;config.normalBias=bias?bias->m_floatValue:.015f;
  config.contactLength=length?length->m_floatValue:1.5f;config.contactThickness=thickness?thickness->m_floatValue:.08f;config.contactStrength=contactStrength?contactStrength->m_floatValue:1.0f;config.tagTolerance=tagTolerance?tagTolerance->m_floatValue:.03f;config.grassShade=grassShade?grassShade->m_floatValue:1.0f;
  config.farFix=!farFix||farFix->m_intValue!=0;config.farBias=farBias?farBias->m_floatValue:.25f;config.penumbraMin=penumbraMin?penumbraMin->m_floatValue:.3f; // HD (Claude) SH3
+ if (HD::Effects::current == HD::Effects::Good) {
+     config.contact=false;
+     config.quality=0;
+ }
  Mode(config.enabled);
  config.pixelScale=1.0f;
 #ifdef WOWDECOMP_FSR

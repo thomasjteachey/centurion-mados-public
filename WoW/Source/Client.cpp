@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "Client.h"
+#include "WoW/Source/CenturionGraphicsPacks.h"
 #include "Engine/Source/Base/Base.h"
 #include "Engine/Source/Base/CmdLine.h"
 #include "Engine/Source/BlizzardCore/OggDecompress.h"
@@ -678,12 +679,14 @@ static void CheckAvailableLocales(char* locale) {
 }
 // VERIFY: 979d57c4 manual
 // OFFSET: 0x00402F60
-static void LoadMopaqFileSigningData(const char* locale) {
+static void LoadMopaqFileSigningData(const char* locale, bool resetChecks = true) {
 #ifdef DISABLE_SIGNATURE_CHECKS
     return;
 #endif
 
-    SFileClearAllFileFlags();
+    if (resetChecks) {
+        SFileClearAllFileFlags();
+    }
 
     char* data;
     uint32_t size;
@@ -765,6 +768,12 @@ int ForEveryRunOnceWTF::FileNameCompare(const void* a, const void* b) {
 
 // VERIFY: f04c040b auto
 // OFFSET: 0x00403340
+void ClientApplyGraphicsPackSelection(uint32_t selection) {
+    SFile::SetAssetPackSelection(selection, [] {
+        LoadMopaqFileSigningData(CVar::Lookup("locale")->m_stringValue.m_str, false);
+    });
+}
+
 static int32_t ClientIdle(const void* data, void* param) {
     ClientGameTimeTickHandler(data, param);
     Player_C_ZoneUpdateHandler(data, param);
@@ -1010,7 +1019,9 @@ static void InitializeClient() {
     SysMsgInitialize();
     WowSysMessageOutput::Initialize();
     ClientRegisterConsoleCommands();
+    CenturionGraphicsPacks::TraceStartup("Loading client tables");
     ClientDBInitialize();
+    CenturionGraphicsPacks::TraceStartup("Client tables loaded");
     LoadingScreenInitialize();
     FrameScript_Initialize(0);
     SI2::Init(0);
@@ -1352,6 +1363,7 @@ void ClientInitializeGame(uint32_t mapId, C3Vector position) {
 // VERIFY: a768ccd6 manual
 // OFFSET: 0x00405DD0
 static void OpenArchives() {
+    CenturionGraphicsPacks::TraceStartup("Opening archives");
     int32_t availability = CheckDataFilesExist() + 1;
 
     for (uint32_t i = 0; i < sizeof(s_archives) / sizeof(s_archives[0]); i++) {
@@ -1364,16 +1376,25 @@ static void OpenArchives() {
 
     int32_t priority = 64;
     uint32_t slot = 0;
-    s_archiveHandles.SetCount(64);
-
+    std::vector<CenturionGraphicsPacks::Mount> mounts;
     for (uint32_t i = patches.m_files.Count(); i; i--) {
-        if (SFile::OpenArchive(patches.m_files[i - 1], priority, 0xC00, &s_archiveHandles[slot])) {
-            if (SStrStrI(patches.m_files[i - 1], "Start.MPQ")) {
+        const char* path = patches.m_files[i - 1];
+        mounts.push_back({path, path});
+    }
+    const bool managed = CenturionGraphicsPacks::BuildMountPlan(mounts);
+    s_archiveHandles.SetCount(3 * mounts.size() + sizeof(s_archives) / sizeof(s_archives[0]));
+
+    for (const auto& mount : mounts) {
+        if (SFile::OpenArchive(mount.path.c_str(), priority, 0xC00, &s_archiveHandles[slot])) {
+            if (SStrStrI(mount.path.c_str(), "Start.MPQ")) {
                 s_startArchivePriority = priority;
             }
+            CenturionGraphicsPacks::RegisterArchive(s_archiveHandles[slot], mount);
 
             slot++;
             priority++;
+        } else if (managed && (mount.required || mount.excluded)) {
+            SErrDisplayAppFatal("Could not open optional archive %s.", mount.path.c_str());
         }
     }
 
@@ -1472,6 +1493,8 @@ static void OpenArchives() {
     }
 
     s_archiveHandles.SetCount(slot);
+    CenturionGraphicsPacks::FinishMounts();
+    CenturionGraphicsPacks::TraceStartup("Archive plan applied");
 
     if (s_archiveHandles[s_firstBaseArchive + 16]) {
         s_expansionLevel = 2;
@@ -1533,7 +1556,10 @@ static void OpenArchives() {
 
     ProfileClose(profile);
     ClientServices::InitLoginServerCVars(1, locale);
+    CenturionGraphicsPacks::TraceStartup("Authenticating the mounted data");
     LoadMopaqFileSigningData(locale);
+    CenturionGraphicsPacks::TraceStartup("Mounted data authenticated");
+    CenturionGraphicsPacks::VerifyStartupSelections();
 }
 // VERIFY: 18427c91 manual
 // OFFSET: 0x004064A0

@@ -808,7 +808,8 @@ class CGUnit_C : public CGObject_C, public CGUnit {
     void UpdateMissileTrajectory();
     void OnVehicleCameraPossiblyUnneeded();
     int32_t UpdateUnitCollisionBox(int32_t a2, int32_t a3);
-    void CreateUnitMount(int32_t a2, int32_t a3);
+    void CreateUnitMount(int32_t a2, int32_t a3, bool replaceModel = false);
+    void RefreshGraphicsPackModels();
     void ShowLootEffect();
     void CompleteMountTransition();
     void RefreshComponentItem(int32_t itemSlot);

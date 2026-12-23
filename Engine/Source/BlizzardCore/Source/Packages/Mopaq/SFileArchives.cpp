@@ -523,6 +523,30 @@ bool Blizzard::Mopaq::SFileSetBasePath(const char* path) {
     return true;
 }
 
+namespace {
+uint32_t s_assetPackSelection = 0;
+}
+
+void Blizzard::Mopaq::SetAssetPackSelection(uint32_t selection, void (*authenticate)()) {
+    Blizzard::Lock::ScopedMutex lock(System_MPQGlobals::GetArchiveLock()->m_mutex);
+    s_assetPackSelection = selection;
+    if (authenticate) {
+        authenticate();
+    }
+}
+
+bool Blizzard::Mopaq::AssetPackHasFile(const char* name, uint32_t mask) {
+    Blizzard::Lock::ScopedMutex lock(System_MPQGlobals::GetArchiveLock()->m_mutex);
+    for (auto* archive : *System_MPQGlobals::GetArchiveList()) {
+        const auto* root = archive->m_parent ? archive->m_parent : archive;
+        if (((root->m_assetPackRequired | root->m_assetPackExcluded) & mask)
+            && SFileFileExists(archive, name, 0, nullptr)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // VERIFY: 17798d55 manual
 // OFFSET: 0x00458880
 System_SFile::ARCHIVEREC* System_SFile::GetArchivePtr(ARCHIVEREC* handle, bool addRef) {
@@ -1716,7 +1740,13 @@ int32_t GetFileBlockEntry(System_SFile::ARCHIVEREC* handle, const char* name, co
                 System_MPQGlobals::ArchiveList* list = System_MPQGlobals::GetArchiveList();
 
                 for (System_MPQGlobals::ArchiveList::iterator it = list->begin(); it != list->end(); ++it) {
-                    result = FindFileInOneArchive(*it, name, hash, md5, flags, &lookup);
+                    auto* selected = *it;
+                    auto* root = selected->m_parent ? selected->m_parent : selected;
+                    if ((s_assetPackSelection & root->m_assetPackRequired) != root->m_assetPackRequired
+                        || (s_assetPackSelection & root->m_assetPackExcluded) != 0) {
+                        continue;
+                    }
+                    result = FindFileInOneArchive(selected, name, hash, md5, flags, &lookup);
 
                     if (result) {
                         handle = *it;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HD: extracted policy from wowdecomp15595; no backend-specific graphics calls.
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "HdCataViewDistance.h"
 #include <cmath>
 #include <cstdio>
@@ -40,6 +41,22 @@ void Rescale(){if(CWorldParam::cvar_environmentDetail)CWorldScene::ScaleFadeDist
 bool ObjDist(CVar*,const char*,const char*value,void*){uint32_t n;if(!ParseLevel(value,n))return false;objLevel=n;if(initialized)Rescale();return true;}
 bool LitObjDist(CVar*,const char*,const char*value,void*){uint32_t n;if(!ParseLevel(value,n))return false;litLevel=n;if(initialized)Rescale();return true;}
 }
+// The video panel commits several CVars in arbitrary order. Re-evaluate once
+// at the world boundary, after all callbacks have finished. Never write the
+// user's HD preferences back to the settings file.
+void RefreshEffects(){
+    if (!initialized) return;
+    const auto* far = CWorldParam::cvar_farClip;
+    const auto* env = CWorldParam::cvar_environmentDetail;
+    const auto* grass = CWorldParam::cvar_groundEffectDensity;
+    const auto* range = CWorldParam::cvar_groundEffectDist;
+    if (!far || !env || !grass || !range) return;
+    const auto next = Effects::Detect(far->m_floatValue, env->m_floatValue,
+                                      grass->m_floatValue, range->m_floatValue);
+    if (next == Effects::current) return;
+    Effects::current = next;
+    Apply();
+}
 void Initialize(){
  if(initialized)return;
  toggle=Register("hdCataViewDistance","HD: Cata terrain/horizon/large-object view policy, 0 native / 1 Cata","0",Toggle);
@@ -53,25 +70,27 @@ void Initialize(){
  initialized=true;uint32_t n=0;enabled=toggle&&Parse(toggle->m_stringValue.m_str,1,n)&&n!=0;
  preset=4;if(quality&&Parse(quality->m_stringValue.m_str,4,n))preset=n;
  customFar=0;if(farOverride)ParseFar(farOverride->m_stringValue.m_str,customFar);
+ RefreshEffects();
  if(enabled)Apply();else Status("off; native settings active");
  if(!enabled&&objLevel)Rescale(); // Claude LV11: a saved hdObjDist counts from the start
 }
-void Shutdown(){if(!initialized)return;enabled=false;objLevel=litLevel=0;Apply();initialized=false;toggle=quality=info=farOverride=objDist=litObjDist=nullptr;previousInfo[0]=0;}
+void Shutdown(){if(!initialized)return;enabled=false;objLevel=litLevel=0;Effects::current=Effects::Custom;Apply();initialized=false;toggle=quality=info=farOverride=objDist=litObjDist=nullptr;previousInfo[0]=0;}
 bool Enabled(){return initialized&&enabled;}
 float ResolveFarClip(float requested,int32_t mapId,uint64_t memoryBytes,bool mapKnown,bool restricted,float nativeMaximum){
  if(!Enabled())return requested;
- float result=customFar>0?ClampFar(customFar,memoryBytes,restricted,ExtendedFar):ClampFar(Profiles[preset].farClip,memoryBytes,restricted);
+ float result=CataFarClip(requested,preset,customFar,memoryBytes,restricted);
+ if (Effects::current < Effects::Ultra) result=std::min(result, Profiles[Effects::current].farClip);
  // The 15595 Map.dbc flag 0x10000 cannot be assumed to have the same meaning in 12340.
  // Keep a conservative native cap until a 3.3.5 map record is available. Non-outdoor maps use 727.
  if(mapId>=0&&!mapKnown)result=std::min(result,nativeMaximum);
  auto pool=EstimatePools(result,sizeof(CGxVertexPNC));char text[256];
- std::snprintf(text,sizeof text,"Cata q=%u%s map=%d far=%.2f horizon=%.2f largeM2=2050 poolPNC=%.2fMiB%s",preset,customFar>0?" custom":"",mapId,result,result*4,double(pool.vertexBytes+pool.indexBytes)/(1024*1024),restricted?" restricted-map":"");
+ std::snprintf(text,sizeof text,"Cata q=%u%s map=%d far=%.2f horizon=%.2f largeM2=%.0f poolPNC=%.2fMiB%s effects=%s",preset,customFar>0?" custom":"",mapId,result,result*4,LargeObjectFadeEnd(1250.f),double(pool.vertexBytes+pool.indexBytes)/(1024*1024),restricted?" restricted-map":"",Effects::Name());
  Status(text);return result;
 }
 float StreamingDistance(float farClip,float cornerDistance,float nativeDistance){return Enabled()?CataStreamDistance(farClip,cornerDistance):nativeDistance;}
-float EnvironmentScale(float nativeScale){return Enabled()?Profiles[preset].environmentScale:nativeScale;}
+float EnvironmentScale(float nativeScale){return Enabled()?Profiles[std::min(preset, unsigned(Effects::current))].environmentScale:nativeScale;}
 float HorizonScale(float nativeScale){return Enabled()?4.0f:nativeScale;}
-float LargeObjectFadeEnd(float nativeEnd){return Enabled()?FadeEnds[4]:nativeEnd;}
-float ObjFadeEnd(uint32_t level){return initialized&&level<3?ObjEnds[objLevel][level]:0.0f;} // Claude LV11
-float LitFadeEnd(){return initialized?LitEnds[litLevel]:0.0f;} // Claude LV11
+float LargeObjectFadeEnd(float nativeEnd){return Enabled() && Effects::current >= Effects::Good?FadeEnds[4]:nativeEnd;}
+float ObjFadeEnd(uint32_t level){return initialized&&level<3?ObjEnds[Effects::ObjectLevel(objLevel)][level]:0.0f;} // Claude LV11
+float LitFadeEnd(){return initialized?LitEnds[Effects::ObjectLevel(litLevel)]:0.0f;} // Claude LV11
 }

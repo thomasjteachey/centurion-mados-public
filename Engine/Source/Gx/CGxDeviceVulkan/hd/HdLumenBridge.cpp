@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Claude 2026-11-02, kit commun R1 lot L1. See HdLumenBridge.h. Compiled only with WOWDECOMP_LUMEN.
 #ifdef WOWDECOMP_LUMEN
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "HdLumenBridge.h"
 #include "HdVulkanFog.h"
 #include "lumen/LvClient.h"
@@ -171,7 +172,7 @@ void RegisterOnce() {
 uint32_t AllowedClasses();
 // Claude LV39: see lightsLumen. Called by HdLights while it gathers the frame's native lights.
 bool LumenLightsGround(const float* p) {
-    if(!lightsLumen||lightsLumen->m_intValue!=1||lumenMap<0||!p) return false;
+    if(!HD::Effects::UseLumenLights() || !lightsLumen||lightsLumen->m_intValue!=1||lumenMap<0||!p) return false;
     if(lampForever&&lampForever->m_intValue!=0) return false; // For Ever mode: recognised lamps leave the ground to the natives
     static CVar* lamps=nullptr;if(!lamps) lamps=CVar::LookupRegistered("hdLvLamps");
     if(!lamps||lamps->m_intValue==0||!(AllowedClasses()&kTerrain)) return false;
@@ -462,11 +463,17 @@ void Frame() {
     VkFormat format{};VkExtent2D extent{};
     if(!wxlvk::native::present::BackBufferInfo(format,extent)||!extent.width||!extent.height) return; // no world image this frame
     RegisterOnce();
-    const bool any=AnyCaseOn();
+    const bool any=HD::Effects::UseLumenLights() && AnyCaseOn();
     if(!any&&!lastAny) return; // everything off: no snapshot, no cost
     lastAny=any;
     frame=HD::Lumen::NativeFrame{};
-    if(!any) {HD::Lumen::Client::Prepare(frame,extent,{{0,0},extent},wxlvk::native::present::Completed());return;}
+    if (!any) {
+        // Missiles that disappear while lighting is off must not flash on re-enable.
+        missilesSeen.clear();
+        gameSpellLights.clear();
+        HD::Lumen::Client::Prepare(frame,extent,{{0,0},extent},wxlvk::native::present::Completed());
+        return;
+    }
     const auto& dn=DayNight::g_dnInfo;
     // Claude 2026-11-13 lot LV3: zone reelle = CGGameUI::m_areaID (STATIC 0x00BD080C, ecrite par NewZoneFeedback 0x005204C0),
     // exactement ce que lit Lumenveil 0.1.1 (kZoneId) : ID de ZONE (1519 Stormwind, 12 Elwynn), pas de sous-zone. Avant : 0.

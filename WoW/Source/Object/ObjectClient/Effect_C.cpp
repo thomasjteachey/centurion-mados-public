@@ -1749,3 +1749,75 @@ void CEffect::AddMountTransition(uint32_t spellId, const SpellVisualKitRec* kit,
         unit->StartMountTransition(this->m_mountTransition, this);
     }
 }
+
+void CEffect::RefreshOrphanedPackModels() {
+    for (auto* effect = s_orphanedEffects; effect; effect = effect->m_next) {
+        effect->RefreshPackModel();
+    }
+}
+
+void CEffect::RefreshPackModel() {
+    if (!m_model || !m_effectNameRec || !m_spellId || m_mountTransition) {
+        return;
+    }
+
+    const auto oldKit = m_kitRec;
+    const auto newKit = oldKit ? g_spellVisualKitDB.GetRecord(oldKit->m_id) : nullptr;
+    const auto newAttach = m_attachRec ? g_spellVisualKitModelAttachDB.GetRecord(m_attachRec->m_id) : nullptr;
+    const auto oldEffect = m_effectNameRec->m_id;
+    int32_t effectId = newAttach ? newAttach->m_spellVisualEffectNameID : oldEffect;
+    if (!newAttach && newKit && oldKit) {
+        constexpr int32_t SpellVisualKitRec::* fields[] = {
+            &SpellVisualKitRec::m_headEffect, &SpellVisualKitRec::m_chestEffect,
+            &SpellVisualKitRec::m_baseEffect, &SpellVisualKitRec::m_leftHandEffect,
+            &SpellVisualKitRec::m_rightHandEffect, &SpellVisualKitRec::m_breathEffect,
+            &SpellVisualKitRec::m_leftWeaponEffect, &SpellVisualKitRec::m_rightWeaponEffect,
+            &SpellVisualKitRec::m_worldEffect,
+        };
+        for (const auto field : fields) {
+            if (oldKit->*field == oldEffect) {
+                effectId = newKit->*field;
+                break;
+            }
+        }
+        for (int i = 0; i < 3; ++i) {
+            if (oldKit->m_specialEffect[i] == oldEffect) {
+                effectId = newKit->m_specialEffect[i];
+                break;
+            }
+        }
+    }
+
+    const auto* replacement = effectId > 0 ? g_spellVisualEffectNameDB.GetRecord(effectId) : nullptr;
+    if (!replacement || !replacement->m_fileName || !*replacement->m_fileName) {
+        return;
+    }
+    auto* model = World::s_m2Scene->CreateModel(replacement->m_fileName, 0);
+    if (!model) {
+        return;
+    }
+    model->WaitForLoad(nullptr);
+    if (!model->IsLoaded(0, 0)) {
+        model->Release();
+        return;
+    }
+
+    auto* previous = m_model;
+    model->SetWorldTransform(previous->m_worldTransform);
+    model->SetSequenceCallback(previous->m_sequenceCallback, previous->m_sequenceCallbackParam);
+    model->SetEventCallback(previous->m_eventCallback, previous->m_eventCallbackParam);
+    previous->SetSequenceCallback(nullptr, 0);
+    previous->SetEventCallback(nullptr, 0);
+    previous->SetLoadedCallback(nullptr, nullptr);
+    DetachFromParent();
+    m_model = model;
+    m_effectNameRec = replacement;
+    m_kitRec = newKit;
+    m_attachRec = newAttach;
+    model->SetLoadedCallback(&CEffect::CreateModelFromEffect, this);
+    if (m_mapEntity) {
+        World::ObjectSetModel(m_mapEntity, model);
+    }
+    previous->Release();
+    UpdateAttachment();
+}

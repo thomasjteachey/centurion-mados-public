@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HdBloom.cpp formulas and HDR intermediate formats, isolated from water/fog/grade modules.
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "HdVulkanBloom.h"
 #if defined(WOWDECOMP_LUMEN) && !defined(HD_BLOOM_STANDALONE)
 #include "lumen/LvClient.h" // Claude 2026-11-02 kit R1 lot L1: R2 boundary (point 7)
@@ -181,10 +182,12 @@ bool Init(){
     WXL_VkStageDesc desc{};desc.structSize=sizeof desc;desc.point=Point;desc.order=100;desc.flags=WXL_VK_STAGE_WRITES_COLOR;desc.Wanted=Wanted;desc.Run=Stage;
     stage=api->RegisterStage(&desc,"HD.Bloom");if(!stage){effect.Shutdown(0);Info("Vulkan bloom: exact before-grade point not installed");return false;}Info("off");return true;
 }
-void Resize(){if(!stage || !((bloom&&bloom->m_intValue)||(rays&&rays->m_intValue)))return;VkFormat format{};VkExtent2D extent{};if(wxlvk::native::present::BackBufferInfo(format,extent) && !effect.Resize(extent.width,extent.height))Info(effect.Error());}
+bool BloomEnabled(){return HD::Effects::current != HD::Effects::Low && bloom && bloom->m_intValue;}
+bool RaysEnabled(){return HD::Effects::current >= HD::Effects::Good && rays && rays->m_intValue;}
+void Resize(){if(!stage || !(BloomEnabled() || RaysEnabled()))return;VkFormat format{};VkExtent2D extent{};if(wxlvk::native::present::BackBufferInfo(format,extent) && !effect.Resize(extent.width,extent.height))Info(effect.Error());}
 void World(){
     if(!g_theGxDevicePtr || g_theGxDevicePtr->DeviceApi()!=GxApi_Vulkan){HD::BloomWorld();return;}
-    wanted=false;if(!stage)return;config={};config.bloom=bloom&&bloom->m_intValue;config.rays=rays&&rays->m_intValue;if(!config.bloom && !config.rays&&!LumenNeedsAfterSpells()){Info("off");return;}
+    wanted=false;if(!stage)return;config={};config.bloom=BloomEnabled();config.rays=RaysEnabled();if(!config.bloom && !config.rays&&!LumenNeedsAfterSpells()){Info("off");return;}
     config.strength=Value(strength,1,5);config.threshold=Value(threshold,.7f,1);config.rayStrength=Value(rayStrength,1,5);config.debug=debug?std::clamp(debug->m_intValue,0,3):0;
     auto&dn=DayNight::g_dnInfo;auto sun=DayNight::g_planets.m_sun.m_position-dn.m_cameraPos;config.sunDirection[0]=sun.x;config.sunDirection[1]=sun.y;config.sunDirection[2]=sun.z;
     config.cameraForward[0]=dn.m_cameraDir.x;config.cameraForward[1]=dn.m_cameraDir.y;config.cameraForward[2]=dn.m_cameraDir.z;config.farClip=dn.m_farClip>50?dn.m_farClip:1000;config.extraJitterX=extraX;config.extraJitterY=extraY;

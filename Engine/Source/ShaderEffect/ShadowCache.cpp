@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -43,14 +42,7 @@ namespace {
     // Claude 2026-11-04 lot S3 (hdShadowFarEvery): cascaded mode only. The 640 yd cascade (band 2) is gathered, queried and
     // drawn every N frames; between them it keeps its texture, its centre (m_lastPos) and the sun it was drawn with, so
     // the matrices PostUpdate builds still match the texture. 1 = every frame, the original path.
-    int32_t s_farEvery = 1;
-    uint32_t s_farCounter = 0;
-    bool s_farValid = false;
-
-    void RefreshFarBand() {
-        s_farValid = false;
-        s_farCounter = 0;
-    }
+    int32_t s_farEvery=1;uint32_t s_farCounter=0;bool s_farValid=false;C3Vector s_farSun;
 #ifdef WOWDECOMP_VULKAN
     // GPT CACHE1: the reference is private to the proof and never published to samplers.
     CTexture* s_farCheckTexture = nullptr;
@@ -77,7 +69,7 @@ namespace {
         bool hasSun = false;
         int32_t pending = 4; // GPT CACHE1b: why the layer must be rebuilt (1 sun, 4 settings), 0 = nothing special
         C44Matrix view;          // Claude CACHE1c: camera view when the layer was drawn (diagnostic of a failure)
-        uint32_t builtFrame = 0;
+        uint32_t builtFrame = 0; // Claude CACHE1c: s_staticCheckFrame when the layer was drawn
     };
     StaticShadowLayer s_staticLayers[3];
     int32_t s_staticShow = 0;
@@ -105,8 +97,7 @@ namespace {
     float s_staticDegrees = 0.01f;
     double s_staticChordSquared = 0.0;
     int32_t s_staticMap = 0;
-    uint32_t s_staticFrame = 0;
-    uint32_t s_staticCheckSamples[3] = {};
+    uint32_t s_staticCheckFrame = 0;
 
     void InvalidateStaticLayers() {
         for (auto& layer : s_staticLayers) {
@@ -114,7 +105,6 @@ namespace {
             layer.hasSun = false;
             layer.pending = 4;
         }
-        RefreshFarBand();
     }
 
     void ReleaseStaticLayers() {
@@ -162,9 +152,12 @@ namespace {
     }
     void ResetSunBands(){for(auto& b:s_sunBands)b=SunBandState{};s_nextSunBand=0;}
     const C3Vector& ReadSun(int32_t i){
-        // A held cascade must use the light direction that produced its published texture.
+#ifdef WOWDECOMP_VULKAN
+        if (s_staticActive && s_staticLayers[i].hasSun) return s_staticLayers[i].sun;
+#endif
+        if(i==2&&s_farEvery>1&&s_farValid&&CShadowCache::GetShadowMode()>=SHADOW_VERY_HIGH)return s_farSun; // Claude 2026-11-04 lot S3
         auto& b=CShadowCache::s_extShadowBands[i];auto& meta=s_sunBands[i];
-        return meta.valid[b.m_current]?meta.texture[b.m_current]:CShadowCache::s_sunDir;
+        return s_sunCache&&meta.valid[b.m_current]?meta.texture[b.m_current]:CShadowCache::s_sunDir;
     }
     const C3Vector& RenderSun(int32_t i){
 #ifdef WOWDECOMP_VULKAN
@@ -191,20 +184,13 @@ void CShadowCache::ConfigureSunCache(bool enabled,float degrees){
     s_refreshDegrees=std::isfinite(degrees)?(degrees<.01f?.01f:(degrees>5?5:degrees)):.5f;
     if(enabled!=s_sunCache){
         ResetSunBands();
-        RefreshFarBand();
         if(enabled)for(auto& b:s_extShadowBands)b.m_updateCount=0; // discard an old mixed-direction partial build
         s_sunCache=enabled;
     }
 }
 C3Vector CShadowCache::BandSunDirection(int32_t band){return band>=0&&band<3?ReadSun(band):s_sunDir;}
 void CShadowCache::ConfigureTexelSnap(bool enabled){s_texelSnap=enabled;}
-void CShadowCache::ConfigureFarEvery(int32_t every) {
-    every = std::clamp(every, 1, 8);
-    if (every != s_farEvery) {
-        s_farEvery = every;
-        RefreshFarBand();
-    }
-}
+void CShadowCache::ConfigureFarEvery(int32_t every){every=every<1?1:(every>8?8:every);if(every!=s_farEvery){s_farEvery=every;s_farCounter=0;s_farValid=false;}} // Claude 2026-11-04 lot S3
 
 void CShadowCache::ConfigureFarCheck(int32_t mode) {
 #ifdef WOWDECOMP_VULKAN
@@ -286,18 +272,14 @@ void CShadowCache::ConfigureStaticLayers(bool enabled, float degrees, bool check
         s_staticChordSquared = chord * chord;
     }
     if (!enabled) s_staticRejected = false;
-    if (check != s_staticCheck) {
-        for (auto& samples : s_staticCheckSamples) samples = 0;
-    }
+    if (check != s_staticCheck) s_staticCheckFrame = 0;
     s_staticEnabled = enabled;
     s_staticDegrees = degrees;
     s_staticCheck = check;
     s_staticMap = mapId;
     s_staticKey = key;
     s_staticStats = stats;
-    const int32_t staticShow = show < 0 || show > 2 ? 0 : show;
-    if (staticShow != s_staticShow) RefreshFarBand();
-    s_staticShow = staticShow;
+    s_staticShow = show < 0 || show > 2 ? 0 : show;
     s_staticKeepOnFailure = keepOnFailure;
 #else
     (void)enabled; (void)degrees; (void)check; (void)mapId; (void)key; (void)stats; (void)show;
@@ -778,7 +760,7 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
 #ifdef WOWDECOMP_VULKAN
     s_drawFarReference = false;
     s_splitCheckFrame = false;
-    const bool staticActive = s_staticEnabled && !s_staticRejected && s_staticKey && !s_farCheckMode
+    const bool staticActive = s_staticEnabled && !s_staticRejected && s_staticKey && s_farEvery == 1 && !s_farCheckMode
         && !CShaderEffect::s_usePcfFiltering && GetShadowMode() == SHADOW_VERY_HIGH;
     if (staticActive != s_staticActive) InvalidateStaticLayers();
     s_staticActive = s_collectStatic = staticActive;
@@ -893,7 +875,7 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
         // Claude 2026-11-04 lot S3: on a held frame band 2 is left out (m_lastBand stays 1: not queried, not drawn).
         const bool hdFarHold = s_farEvery > 1 && s_farValid && (++s_farCounter % static_cast<uint32_t>(s_farEvery)) != 0;
         if(g_hdShadowTrace){g_hdShadowTrace("sh.farHold",hdFarHold?1.f:0.f);g_hdShadowTrace("sh.farValid",s_farValid?1.f:0.f);g_hdShadowTrace("sh.farEvery",float(s_farEvery)); // Claude LT2
-         HdTrace3("sh.sun.x","sh.sun.y","sh.sun.z",CShadowCache::s_sunDir);HdTrace3("sh.farSun.x","sh.farSun.y","sh.farSun.z",ReadSun(2));
+         HdTrace3("sh.sun.x","sh.sun.y","sh.sun.z",CShadowCache::s_sunDir);HdTrace3("sh.farSun.x","sh.farSun.y","sh.farSun.z",s_farSun);
          for(int b=0;b<3;++b){char k[3][24];for(int c=0;c<3;++c)std::snprintf(k[c],24,"sh.b%d.last.%c",b,'x'+c);HdTrace3(k[0],k[1],k[2],CShadowCache::s_extShadowBands[b].m_lastPos);}}
 
 #ifdef WOWDECOMP_VULKAN
@@ -939,7 +921,7 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
 #ifdef WOWDECOMP_VULKAN
             if (i == 2 && s_drawFarReference && s_farCheckMode == 1) {
                 band.m_pos = band.m_lastPos;
-                querySun = ReadSun(2);
+                querySun = s_farSun;
             }
 #endif
 
@@ -968,6 +950,10 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
             frustum = data.m_frustums[i];
             frustum.InvertPlanes();
 
+#ifdef WOWDECOMP_VULKAN
+            if (i != 2 || !s_drawFarReference)
+#endif
+                band.m_lastPos = band.m_pos;
             data.m_active[i] = 1;
             data.m_lastBand = i;
             useCullFrustum = 1;
@@ -975,7 +961,7 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
     }
 
 #ifdef WOWDECOMP_VULKAN
-    s_hdSunQuery = true;
+    s_hdSunQuery = !s_staticActive;   // Claude voie B
 #endif
     CShadowCache::s_queryCallback(data, frame);
 #ifdef WOWDECOMP_VULKAN
@@ -1001,7 +987,7 @@ static CGxTex* ShadowCheckTarget(CTexture*& texture, uint32_t size, EGxTexFormat
 static bool RenderCachedShadowBand(CShadowCacheQueryData& data, int32_t bandIndex, CGxTex* target,
                                   CShadowBand& band, const C3Vector& sun) {
     uint64_t key = 0;
-    if (s_staticRejected || !target || !s_staticKey(data, bandIndex, key)) {
+    if (s_staticRejected || !target || !s_staticKey(bandIndex, key)) {
         s_staticLayers[bandIndex].valid = false;
         return false;
     }
@@ -1047,7 +1033,7 @@ static bool RenderCachedShadowBand(CShadowCacheQueryData& data, int32_t bandInde
             {
                 CGxMatrixStack& stack = device->m_xforms[GxXform_View];
                 layer.view = stack.m_mtx[stack.m_level];
-                layer.builtFrame = s_staticFrame;
+                layer.builtFrame = s_staticCheckFrame;
             }
         }
     }
@@ -1079,11 +1065,11 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
     EShadowMode mode = CShadowCache::GetShadowMode();
 #ifdef WOWDECOMP_VULKAN
     s_collectStatic = false;
-    if (s_staticActive) ++s_staticFrame;
+    const bool checkStatic = s_staticActive && s_staticCheck && (s_staticCheckFrame++ % 120 == 0);
 #endif
 
 #ifdef WOWDECOMP_VULKAN
-    s_hdSunRender = true;
+    s_hdSunRender = !s_staticActive;   // Claude voie B
 #endif
     for (int32_t i = 0; i <= data.m_lastBand; i++) {
         if (!data.m_active[i]) {
@@ -1094,7 +1080,7 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
         CShadowBand& band = CShadowCache::s_extShadowBands[i];
 #ifdef WOWDECOMP_VULKAN
         if (i == 2 && s_drawFarReference) {
-            const C3Vector referenceSun = s_farCheckMode == 1 ? ReadSun(i) : RenderSun(i);
+            const C3Vector referenceSun = s_farCheckMode == 1 ? s_farSun : RenderSun(i);
             CGxTex* reference = ShadowCheckTarget(s_farCheckTexture, s_shadowSize, GxTex_R32F);
             CGxTex* held = TextureGetGxTex(band.m_textures[0], 1, nullptr);
             uint64_t count = 0, different = 0, nonFinite = 0;
@@ -1127,7 +1113,7 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
                             matrix.a1, matrix.b1, matrix.c1, matrix.d1,
                             matrix.a2, matrix.b2, matrix.c2, matrix.d2);
                     };
-                    writeProjection("gardee", band.m_lastPos, ReadSun(i));
+                    writeProjection("gardee", band.m_lastPos, s_farSun);
                     writeProjection("controle", data.m_pos[i], referenceSun);
                 } else {
                     std::fprintf(log, "PREUVE bande soleil (CACHE1) : comparaison indisponible (mode %d)\n",
@@ -1191,19 +1177,17 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
         }
 #endif
         const uint64_t hdPerf=HDShadowDiag::PerfBegin(); // Claude 2026-11-04 lot S1
-        const C3Vector renderSun = RenderSun(i);
 #ifdef WOWDECOMP_VULKAN
         const bool renderedFromLayers = s_staticActive && !colorTarget
-            && RenderCachedShadowBand(data, i, target, band, renderSun);
+            && RenderCachedShadowBand(data, i, target, band, RenderSun(i));
 #else
         constexpr bool renderedFromLayers = false;
 #endif
         const int32_t rendered = renderedFromLayers ? 1
-            : s_renderCallback(data, i, target, colorTarget, band.m_dir, renderSun);
+            : s_renderCallback(data, i, target, colorTarget, band.m_dir, RenderSun(i));
         HDShadowDiag::PerfEnd(2+i,hdPerf);
 #ifdef WOWDECOMP_VULKAN
-        // Sample each cascade's compositions, including a far cascade that skips frames.
-        if (renderedFromLayers && s_staticCheck && (s_staticCheckSamples[i]++ % 120 == 0)) {
+        if (checkStatic && renderedFromLayers) {
             CGxTex* original = ShadowCheckTarget(s_farCheckTexture, s_shadowSize, GxTex_R32F);
             uint64_t count = 0, different = 0, nonFinite = 0, detail[6] = {};
             float maxDelta = 0.0f;
@@ -1221,7 +1205,7 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
             if (compared && original) {
                 auto& info = s_prevReferenceInfo[i];
                 uint64_t keyNow = 0;
-                const bool haveKey = s_staticKey && s_staticKey(data, i, keyNow);
+                const bool haveKey = s_staticKey && s_staticKey(i, keyNow);
                 CGxMatrixStack& stack = g_theGxDevicePtr->m_xforms[GxXform_View];
                 const C44Matrix viewNow = stack.m_mtx[stack.m_level];
                 CGxTex* previous = ShadowCheckTarget(s_prevReference[i], s_shadowSize, GxTex_R32F);
@@ -1287,7 +1271,7 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
                     if (k >= 12) { if (d > viewTranslation) viewTranslation = d; }
                     else if (d > viewRotation) viewRotation = d;
                 }
-                layerAge = s_staticFrame - layer.builtFrame;
+                layerAge = s_staticCheckFrame - layer.builtFrame;
                 CGxTex* freshColour = ShadowCheckTarget(s_staticCheckColour, s_shadowSize, GxTex_R32F);
                 CGxTex* freshDepth = ShadowCheckTarget(s_staticCheckDepth, s_shadowSize, GxTex_D24X8);
                 CGxTex* kept = layer.colour ? TextureGetGxTex(layer.colour, 1, nullptr) : nullptr;
@@ -1360,7 +1344,7 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
                         std::fflush(log);
                         uint64_t unused = 0;
                         for (int k = 0; k < 4; ++k) CShadowCache::s_failBox[k] = static_cast<int32_t>(detail[2 + k]); // Claude CACHE1d
-                        if (s_staticKey) s_staticKey(data, -1 - i, unused); // the query side adds its own line (lists, groups)
+                        if (s_staticKey) s_staticKey(-1 - i, unused); // the query side adds its own line (lists, groups)
                     }
                     // GPT CACHE1b: running summary in the format asked for by the plan (section 5, P5).
                     ++s_staticProof.bands;
@@ -1409,32 +1393,19 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
             }
         }
 #endif
-        if (mode >= SHADOW_VERY_HIGH) {
-            if (rendered) {
-                // The sampling transform must describe the completed map, including on held far frames.
-                band.m_lastPos = data.m_pos[i];
-                band.m_current = 0;
-                s_sunBands[i].texture[0] = renderSun;
-                s_sunBands[i].valid[0] = true;
-            }
-            if (i == 2) {
-                s_farValid = rendered != 0;
-                s_farCounter = 0;
-            }
-        } else if (s_sunCache && rendered) {
-            auto& meta = s_sunBands[i];
-            ++band.m_updateCount;
-            if (band.m_updateCount >= (i < 2 ? 9u : 25u)) {
-                const uint32_t texture = data.m_textureIndex[i];
-                meta.texture[texture] = meta.rendering;
-                meta.valid[texture] = true;
-                band.m_lastPos = band.m_pos;
-                band.m_current = texture;
-                band.m_updateCount = 0;
-                meta.building = false;
-                s_nextSunBand = (i + 1) % 3;
-            }
+        if(s_sunCache&&rendered){
+            auto& meta=s_sunBands[i];
+            if(mode<SHADOW_VERY_HIGH){
+                ++band.m_updateCount;
+                if(band.m_updateCount>=(i<2?9u:25u)){
+                    const uint32_t texture=data.m_textureIndex[i];
+                    meta.texture[texture]=meta.rendering;meta.valid[texture]=true;
+                    band.m_lastPos=band.m_pos;band.m_current=texture;band.m_updateCount=0;
+                    meta.building=false;s_nextSunBand=(i+1)%3;
+                }
+            }else{meta.texture[0]=s_sunDir;meta.valid[0]=true;}
         }
+        if(i==2&&mode>=SHADOW_VERY_HIGH){s_farValid=rendered!=0;s_farSun=RenderSun(2);s_farCounter=0;} // Claude 2026-11-04 lot S3
         if(g_hdShadowTrace){char k[24];std::snprintf(k,sizeof k,"sh.b%d.drawn",i);g_hdShadowTrace(k,rendered?1.f:-1.f);} // Claude LT2
     }
     HDShadowDiag::Zone(-1);   // Claude GPU0 (mesure)
@@ -1539,7 +1510,7 @@ void CShadowCache::ClearBandTextures() {
     InvalidateStaticLayers();
 #endif
     ResetSunBands(); // HD: metadata cannot outlive the textures it describes
-    RefreshFarBand();
+    s_farValid=false;s_farCounter=0; // Claude 2026-11-04 lot S3: a cleared band 2 is redrawn at once
     if (CShadowCache::s_shadowMode <= SHADOW_MEDIUM) {
         CShadowCache::s_needsRebuild = 0;
         return;

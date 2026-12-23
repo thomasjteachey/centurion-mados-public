@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HD: Vulkan AO port. XeGTAO (MIT) algorithm; existing engine entry points preserved.
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "HdVulkanAO.h"
 #include "HdPassTimer.h" // HD (Claude) lot D1
 #include <cstring>
@@ -313,11 +314,13 @@ bool Init() {
 }
 void Resize() {
     if(!registration) return;
-    config.enabled=enabled && enabled->m_intValue!=0;
+    config.enabled=HD::Effects::current != HD::Effects::Low && enabled && enabled->m_intValue!=0;
     config.radius=radius?radius->m_floatValue:1;config.strength=strength?strength->m_floatValue:.85f;
     config.quality=quality?uint32_t(std::clamp(quality->m_intValue,0,3)):1;
     config.temporal=!temporal || temporal->m_intValue!=0;
     config.debug=debug && debug->m_intValue!=0;config.halfResolution=half && half->m_intValue!=0;
+    config.quality=HD::Effects::AOQuality(config.quality);
+    if (HD::Effects::current <= HD::Effects::Good) config.halfResolution=true;
     config.useGBufferNormals=normals && normals->m_intValue!=0;
     bool want=config.enabled && config.useGBufferNormals;
     bool gbApi=renderApi->structSize>=offsetof(WXL_VkRenderApi,RequestGBuffer)+sizeof(renderApi->RequestGBuffer) && renderApi->RequestGBuffer;

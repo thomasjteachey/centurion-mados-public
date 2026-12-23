@@ -112,6 +112,9 @@ hooksecurefunc("TutorialFrame_Update", function(id)
         ShowMovement()
     elseif id == 3 then
         LayoutLookAround()
+        if GetLocale() == "enUS" or GetLocale() == "enGB" then
+            TutorialFrameText:SetText("Hold the |cffffd200right mouse button|r and drag to turn your character.\n\nHold the |cffffd200left mouse button|r and drag to look around.")
+        end
     elseif id == 17 then
         UpdateReplyText()
     end

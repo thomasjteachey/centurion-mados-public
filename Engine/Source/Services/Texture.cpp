@@ -1766,7 +1766,7 @@ void UpdateTgaTexture(EGxTexCommand command, uint32_t width, uint32_t height, ui
 
 // VERIFY: c0a503e5 manual
 // OFFSET: 0x004B7BD0
-int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
+int32_t PumpBlpTextureAsync(CTexture* texture, void* data, bool preserveGxHandle) {
     CBLPFile image;
 
     if (!image.Source(data)) {
@@ -1831,12 +1831,21 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
     }
 
     if (!texture->m_atlas) {
-        if (texture->m_gxTex) {
-            TextureFreeGxTex(texture->m_gxTex, texture->m_filename);
-            texture->m_gxTex = nullptr;
+        if (texture->m_gxTex && preserveGxHandle) {
+            auto* gx = texture->m_gxTex;
+            gx->m_target = target;
+            gx->m_width = faceWidth;
+            gx->m_height = height;
+            gx->m_format = gxTexFormat;
+            gx->m_dataFormat = texture->m_dataFormat;
+            gx->m_flags = texture->m_gxTexFlags;
+            gx->m_needsCreation = 1;
+        } else {
+            if (texture->m_gxTex) {
+                TextureFreeGxTex(texture->m_gxTex, texture->m_filename);
+            }
+            texture->m_gxTex = TextureAllocGxTex(texture->m_gxTexTarget, texture->m_gxWidth, texture->m_gxHeight, 0, texture->m_gxTexFormat, texture->m_gxTexFlags, texture, UpdateBlpTextureAsync, texture->m_dataFormat, texture->m_filename);
         }
-
-        texture->m_gxTex = TextureAllocGxTex(texture->m_gxTexTarget, texture->m_gxWidth, texture->m_gxHeight, 0, texture->m_gxTexFormat, texture->m_gxTexFlags, texture, UpdateBlpTextureAsync, texture->m_dataFormat, texture->m_filename);
 
         if (!texture->m_gxTex) {
             s_pumping = 0;
@@ -1854,6 +1863,37 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
 
 // VERIFY: 85a7ce70 manual
 // OFFSET: 0x004B7E80
+void TextureRefreshAssetPacks(uint32_t changed) {
+    AsyncFileReadWaitAll();
+    for (auto* texture = s_textureList.Head(); !s_textureList.IsEnd(texture); texture = s_textureList.RawNext(texture)) {
+        if (texture->m_asyncObject || (!texture->m_atlas
+                && (!texture->m_gxTex || texture->m_gxTex->m_userFunc != UpdateBlpTextureAsync))) {
+            continue;
+        }
+        char path[260];
+        uint32_t length = SStrCopy(path, texture->m_filename, sizeof(path));
+        if (length + 4 >= sizeof(path)) {
+            continue;
+        }
+        SStrCopy(path + length, ".blp", sizeof(path) - length);
+        if (!SFile::AssetPackHasFile(path, changed)) {
+            continue;
+        }
+        void* data = nullptr;
+        uint32_t size = 0;
+        if (!SFile::LoadFile(path, &data, &size, 0, nullptr)) {
+            continue;
+        }
+        if (texture->m_atlas) {
+            CTextureAtlas::Free(texture->m_atlas, texture);
+            texture->m_atlas = nullptr;
+        }
+        texture->m_flags &= ~1;
+        PumpBlpTextureAsync(texture, data, true);
+        SFile::Unload(data);
+    }
+}
+
 void AsyncTextureSuccessCallback(CTexture* texture) {
     if (!PumpBlpTextureAsync(texture, texture->m_asyncObject->m_buffer)) {
         if (!texture->m_status.IsEmpty()) {

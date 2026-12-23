@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #ifdef WOWDECOMP_VULKAN
 namespace HD::VulkanModelLights { void InspectAndFilter(LocalLights&, uint32_t); } // HD: hdModelLightTest (GxVulkan)
@@ -88,9 +89,10 @@ void CShaderEffect::ComputeLocalLights(LocalLights* localLights, uint32_t lightC
             CM2Light* light = lights[i];
 
             if (light->m_type == M2LIGHT_POINT) {
-                localLights->m_color[i].x = light->m_dirColor.x;
-                localLights->m_color[i].y = light->m_dirColor.y;
-                localLights->m_color[i].z = light->m_dirColor.z;
+                const float strength = HD::Effects::pointLightStrength;
+                localLights->m_color[i].x = light->m_dirColor.x * strength;
+                localLights->m_color[i].y = light->m_dirColor.y * strength;
+                localLights->m_color[i].z = light->m_dirColor.z * strength;
                 localLights->m_color[i].w = 1.0f;
 
                 C3Vector position;

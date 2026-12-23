@@ -31,6 +31,12 @@ struct SArchive {
     /* 0004 */ System_SFile::ARCHIVEREC* m_archive;
 };
 
+struct SAssetPackArchive {
+    SArchive* archive;
+    uint32_t required;
+    uint32_t excluded;
+};
+
 struct SFileLock {
     /* 0000 */ Blizzard::Lock::Mutex m_mutex;
     /* 0018 */ uint32_t unused_0018;
@@ -101,6 +107,9 @@ class SFile {
     static int32_t STORMAPI OpenArchive(const char* path, int32_t priority, uint32_t flags, SArchive** archive);
     static int32_t STORMAPI OpenEx(SArchive* archive, const char* name, uint32_t flags, SFileImpl** result);
     static int32_t STORMAPI OpenPathAsArchive(SArchive* archive, const char* path, int32_t priority, uint32_t flags, SArchive** result);
+    static void SetAssetPackArchiveRules(const SAssetPackArchive* rules, std::size_t count);
+    static void SetAssetPackSelection(uint32_t selection, void (*authenticate)() = nullptr);
+    static bool AssetPackHasFile(const char* name, uint32_t mask);
     static int32_t STORMAPI ReadFile(SArchive* archive, const char* name, void** data, uint32_t* size, uint32_t extra, uint32_t flags, SOVERLAPPED* overlapped);
     static void RebuildHash();
     static int32_t STORMAPI SetBasePath(const char* path);

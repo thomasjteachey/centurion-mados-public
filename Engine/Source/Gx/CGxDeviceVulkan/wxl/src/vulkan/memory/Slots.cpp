@@ -212,6 +212,9 @@ namespace wxlvk::vk::memory::detail
         VkResult r = d.AllocateMemory(s.device, &info, nullptr, &memory);
         if (r != VK_SUCCESS)
         {
+            if (where == Where::Stream && r == VK_ERROR_OUT_OF_DEVICE_MEMORY &&
+                (s.props.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+                s.fullStreamHeaps |= 1u << s.props.memoryTypes[type].heapIndex;
             wxl::ScriptMgr::Log(WXL_LOG_WARN,
                                 "vulkan: memory: vkAllocateMemory of %llu MiB (type %u, %s) failed: %s; "
                                 "%llu MiB already reserved",

@@ -49,7 +49,11 @@ static int32_t Script_SetCooldown(lua_State* L) {
         return 0;
     }
 
-    int32_t start = static_cast<int32_t>(lua_tonumber(L, 2) * 1000.0);
+    // GetTime uses an unsigned millisecond clock. Also accept starts computed
+    // from an expiry and duration on the other side of its 32-bit wrap.
+    double startMs = lua_tonumber(L, 2) * 1000.0;
+    uint32_t start = (startMs >= -4294967296.0 && startMs < 8589934592.0)
+        ? static_cast<uint32_t>(static_cast<int64_t>(startMs)) : 0;
     int32_t duration = static_cast<int32_t>(lua_tonumber(L, 3) * 1000.0);
     cooldown->SetCooldown(start, duration);
     return 0;

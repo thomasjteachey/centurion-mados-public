@@ -1,3 +1,4 @@
+#include "Engine/Source/BlizzardCore/Source/Packages/Mopaq/MPQGlobals.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -1362,4 +1363,21 @@ bool System_SFile2::InitSoundCache(SOUNDCACHECALLBACK callback) {
     }
 
     return result;
+}
+
+void SFile::SetAssetPackArchiveRules(const SAssetPackArchive* rules, std::size_t count) {
+    Blizzard::Lock::ScopedMutex lock(System_MPQGlobals::GetArchiveLock()->m_mutex);
+    for (std::size_t i = 0; i < count; ++i) {
+        auto* record = rules[i].archive->m_archive;
+        record->m_assetPackRequired = rules[i].required;
+        record->m_assetPackExcluded = rules[i].excluded;
+    }
+}
+
+void SFile::SetAssetPackSelection(uint32_t selection, void (*authenticate)()) {
+    Blizzard::Mopaq::SetAssetPackSelection(selection, authenticate);
+}
+
+bool SFile::AssetPackHasFile(const char* name, uint32_t mask) {
+    return Blizzard::Mopaq::AssetPackHasFile(name, mask);
 }

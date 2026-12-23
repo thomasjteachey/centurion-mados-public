@@ -1,7 +1,10 @@
+#include "WoW/Source/CenturionGraphicsPacks.h"
+#include "WoW/Source/CenturionVideoOptions.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
-#include "CenturionTutorials.h"
+#include "CenturionGameplay.h"
 #include "CenturionWhisper.h"
+#include "CenturionTutorials.h"
 #include "WoW/Source/DB/Rec/FileDataRec.h"
 #include "WoW/Source/DB/Rec/MovieFileDataRec.h"
 #include "WoW/Source/DB/Rec/MovieRec.h"
@@ -27,6 +30,7 @@
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
 #include "Engine/Source/FrameXML/FrameXML.h"
 #include "Engine/Source/FrameXML/LoadXML.h"
+#include "Engine/Source/FrameXML/XMLTree.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
@@ -1822,6 +1826,23 @@ void CGGameUI::InitializeFrameXML() {
     FrameScript_Execute(CenturionClient::QuickKeybindScript, "CenturionQuickKeybind", nullptr);
     FrameScript_Execute(CenturionClient::WhisperScript, "CenturionWhisper", nullptr);
     FrameScript_Execute(CenturionClient::TutorialsScript, "CenturionTutorials", nullptr);
+    FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
+
+    for (const auto& script : CenturionClient::GameplayScripts) {
+        FrameScript_Execute(reinterpret_cast<const char*>(script.source), script.name, nullptr);
+    }
+
+    constexpr char bindingsName[] = "Centurion/Gameplay/Bindings.xml";
+    auto* bindings = XMLTree_Load(reinterpret_cast<const char*>(CenturionClient::GameplayBindings),
+        sizeof(CenturionClient::GameplayBindings) - 1);
+    if (bindings) {
+        for (auto* binding = XMLTree_GetRoot(bindings)->m_child; binding; binding = binding->m_next) {
+            CGUIBindings::s_bindings->LoadBinding(bindingsName, binding, &status);
+        }
+        XMLTree_Free(bindings);
+    } else {
+        status.Add(STATUS_ERROR, "Couldn't parse %s", bindingsName);
+    }
 
     BugReportRegister();
     LoadAddOns(&status);
@@ -2033,6 +2054,10 @@ int32_t CGGameUI::Idle(const void* data, void* param) {
     if (player && !(player->m_unit->m_unitFieldFlags & 0x80000)) {
         HD::CataRenderPerf::Scope hdPerfGc(HD::CataRenderPerf::Stage::LuaGc); // HD: hdCataRenderPerf
         lua_gc(L, LUA_GCSTEP, 1);
+    }
+
+    if (!CGGameUI::m_reloadUIRequested && !CGGameUI::m_inCinematic) {
+        CenturionGraphicsPacks::ApplyPending();
     }
 
     if (CGGameUI::m_reloadUIRequested && !CGGameUI::m_inCinematic) {

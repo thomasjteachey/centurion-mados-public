@@ -10,12 +10,29 @@ foreach(script IN ITEMS Options ComboPoints GamePadOptions QuickKeybind)
 endforeach()
 configure_file(Centurion/Scripts.h.in CenturionScripts.h @ONLY)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(centurion_gameplay "${CMAKE_CURRENT_SOURCE_DIR}/Centurion/Gameplay")
+set(centurion_order "${centurion_gameplay}/LoadOrder.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${centurion_order}")
+file(STRINGS "${centurion_order}" centurion_modules)
+list(TRANSFORM centurion_modules PREPEND "${centurion_gameplay}/")
+set(centurion_bindings "${centurion_gameplay}/Bindings.xml")
+set(centurion_generator "${CMAKE_CURRENT_SOURCE_DIR}/Centurion/embed_gameplay.py")
+set(centurion_header "${CMAKE_CURRENT_BINARY_DIR}/CenturionGameplay.h")
+add_custom_command(
+    OUTPUT "${centurion_header}"
+    COMMAND Python3::Interpreter "${centurion_generator}" "${centurion_order}" "${centurion_header}"
+    DEPENDS "${centurion_generator}" "${centurion_order}" "${centurion_bindings}" ${centurion_modules}
+    VERBATIM
+)
+
 if (NOT WIN32)
     list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/UILCD/Windows/")
 endif ()
 
 add_library(Ui STATIC
     ${PRIVATE_SOURCES}
+    "${centurion_header}"
 )
 
 target_include_directories(Ui

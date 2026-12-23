@@ -9,11 +9,22 @@ local ROW_X, ROW_Y = 165.5, -70
 local owned = false
 local lastPoints = 0
 
-local row = CreateFrame("Frame", "CenturionPlayerComboFrame", PlayerFrame)
-row:SetScale(SCALE)
+-- One Edit Mode anchor for the two displays. Keep it measurable even with
+-- no target or zero points. The stock ComboFrame is 256 wide but its five
+-- pips form a small arc around ComboPoint3, near its right edge.
+local anchor = CreateFrame("Frame", "CenturionComboPointsAnchor", UIParent)
+local targetPoint, targetFrame, targetRelative, targetX, targetY = ComboFrame:GetPoint(1)
+-- ComboPoint3's centre relative to ComboFrame's TOPRIGHT in ComboFrame.xml.
+local MID_X, MID_Y = 6, -24
+ComboFrame:SetParent(anchor)
+ComboFrame:SetFrameStrata("MEDIUM")
+ComboFrame:ClearAllPoints()
+ComboFrame:SetPoint(targetPoint, anchor, "CENTER", -MID_X, -MID_Y)
+
+local row = CreateFrame("Frame", "CenturionPlayerComboFrame", anchor)
 row:SetWidth(PIP_STEP * MAX_COMBO_POINTS - 3)
 row:SetHeight(16)
-row:SetPoint("TOP", PlayerFrame, "TOPLEFT", ROW_X / SCALE, ROW_Y / SCALE)
+row:SetPoint("CENTER")
 row:Hide()
 
 for i = 1, MAX_COMBO_POINTS do
@@ -71,6 +82,27 @@ local function Active()
 	end
 	return owned
 end
+
+function anchor:UpdatePosition()
+	self.playerSide = Active()
+	-- Preserve the player frame's scale without inheriting its visibility.
+	local scale = self.playerSide and PlayerFrame:GetScale() or 1
+	row:SetScale(SCALE * scale)
+	self:SetSize(row:GetWidth() * row:GetScale(), row:GetHeight() * row:GetScale())
+	if self.placed then return end
+	self:ClearAllPoints()
+	if self.playerSide then
+		self:SetPoint("TOP", PlayerFrame, "TOPLEFT", ROW_X * scale, ROW_Y * scale)
+	else
+		self:SetPoint("CENTER", targetFrame, targetRelative, targetX + MID_X, targetY + MID_Y)
+	end
+end
+function anchor:Home()
+	self.placed = false
+	self:UpdatePosition()
+end
+anchor:Home()
+hooksecurefunc(PlayerFrame, "SetScale", function() anchor:UpdatePosition() end)
 
 local function CurrentPoints()
 	local points = GetComboPoints("player", "target")
@@ -130,6 +162,12 @@ end
 -- The stock target-frame pips stand down while the row is in charge.
 local StockComboFrameUpdate = ComboFrame_Update
 function ComboFrame_Update()
+	if anchor.playerSide ~= Active() then
+		anchor:UpdatePosition()
+		if CenturionEditModeOverlays and CenturionEditModeOverlays:IsShown() then
+			EditMode_RefreshOverlays()
+		end
+	end
 	if Active() then
 		ComboPoint1Highlight:SetAlpha(0)
 		ComboPoint1Shine:SetAlpha(0)
@@ -163,10 +201,10 @@ row:SetScript("OnEvent", function(self, event, unit)
 end)
 
 -- The Centurion page registers before this module is loaded.
-local panel = CenturionOptionsPanel
+local panel = CenturionUnitFrameOptionsPanel
 if panel then
 	local header = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-	header:SetPoint("TOPLEFT", CenturionIconSnapCheck, "BOTTOMLEFT", 2, -16)
+	header:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -16)
 	header:SetText("Combo points")
 
 	local dropDown = CreateFrame("Frame", "CenturionComboPointsDropDown", panel, "UIDropDownMenuTemplate")
@@ -222,3 +260,4 @@ if panel then
 	panel:HookScript("OnShow", Refresh)
 	Refresh()
 end
+

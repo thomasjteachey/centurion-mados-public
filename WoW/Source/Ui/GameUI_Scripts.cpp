@@ -1,3 +1,4 @@
+#include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Common/CenturionClient.h"
 #include "GameUI.h"
 #include <algorithm>
@@ -5432,6 +5433,27 @@ static int32_t Script_GameMovieFinished(lua_State* L) {
 
 // VERIFY: f280f677 auto
 // OFFSET: 0x005222E0
+static int32_t Script_CenturionGetGraphicsPacks(lua_State* L) {
+    if (!CenturionGraphicsPacks::Available()) {
+        return 0;
+    }
+    lua_pushnumber(L, CenturionGraphicsPacks::Active());
+    lua_pushstring(L, CenturionGraphicsPacks::Status());
+    lua_pushnumber(L, CenturionGraphicsPacks::Requested());
+    lua_pushnumber(L, CenturionGraphicsPacks::Supported());
+    return 4;
+}
+
+static int32_t Script_CenturionSetGraphicsPack(lua_State* L) {
+    const double value = lua_tonumber(L, 1);
+    if (!(value >= 1 && value <= 9) || value != static_cast<int32_t>(value)) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    lua_pushboolean(L, CenturionGraphicsPacks::Request(1u << (static_cast<int32_t>(value) - 1), lua_toboolean(L, 2) != 0));
+    return 1;
+}
+
 static int32_t Script_ReloadUI(lua_State* L) {
     if (lua_tainted && CGGameUI::m_simpleTop && !CGGameUI::m_simpleTop->unused_1250) {
         CGGameUI::ShowBlockedActionFeedback(nullptr, 1);
@@ -6180,6 +6202,8 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "FrameXML_Debug", &Script_FrameXML_Debug },
     { "GetBuildInfo", &Script_GetBuildInfo },
     { "ReloadUI", &Script_ReloadUI },
+    { "CenturionGetGraphicsPacks", &Script_CenturionGetGraphicsPacks },
+    { "CenturionSetGraphicsPack", &Script_CenturionSetGraphicsPack },
     { "RegisterForSave", &Script_RegisterForSave },
     { "RegisterForSavePerCharacter", &Script_RegisterForSavePerCharacter },
     { "SetLayoutMode", &Script_SetLayoutMode },

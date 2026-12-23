@@ -1,4 +1,5 @@
 // Claude voie B (23 nov 2026): the registry of the fixed sun-shadow casters. See HdGpuFixed.h.
+#include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
 #include "WoW/Source/WorldClient/HD/HdGpuFixed.h"
 #include "WoW/Source/WorldClient/HD/HdGpuScene.h"
 #include "WoW/Source/WorldClient/HD/HdParallel.h"
@@ -258,6 +259,7 @@ namespace
     bool     s_listProof = false;
     std::vector<long> s_bits;       // 3 x chunk words, then the disabled words
     uint32_t s_chunkWords = 1;
+    bool     s_frameOk = false;
     bool     s_bandOn[3] = {};
     bool     s_forgotSinceEnd = false;
     std::vector<uint32_t> s_expected[3];
@@ -848,7 +850,7 @@ namespace HD::GpuFixed
             ClearAll(false);
         }
         ++s_queryNo;
-        if (mode && (s_queryNo % 1800) == 0)
+        if (mode && (s_queryNo % 1800) == 0 && (mode > 1 || HD::CataRenderPerf::Enabled()))
             if (FILE* f = std::fopen("Logs\\preuve-soleil.txt", "a"))
             {
                 uint32_t cpuLive = 0;
@@ -870,7 +872,9 @@ namespace HD::GpuFixed
         }
         s_inQuery = false;
         s_active = s_proof = s_listProof = false;
+        // A skipped query must not expose models from the previous world to RenderBands.
         s_meshesOk = false;
+        s_frameOk = false;
         s_bandOn[0] = s_bandOn[1] = s_bandOn[2] = false;
         if (!mode)
         {
@@ -1002,26 +1006,21 @@ namespace HD::GpuFixed
         return true;
     }
 
-    bool EndQuery(const BandIn bands[3])
+    void EndQuery(const BandIn bands[3])
     {
-        if (!s_inQuery) return true;
+        if (!s_inQuery) return;
         s_inQuery = false;
+        s_frameOk = false;
         const bool anyCpu = !s_cpuChosen[0].empty() || !s_cpuChosen[1].empty() || !s_cpuChosen[2].empty();
         if (!s_tablesUp || !s_tableCommands)
         {
             s_meshesOk = anyCpu && HdGpuFixedDevUploadMeshes();
-            if (s_meshesOk || !anyCpu) return true;
-            s_active = false;
-            return false;
+            return;
         }
         const CM2Scene* scene = nullptr;
         for (uint32_t i = 0; i < s_tableObjects && i < s_reg.size(); ++i)
             if (!s_reg[i].dead) { scene = s_reg[i].scene; break; }
-        if (!scene)
-        {
-            s_active = false;
-            return false;
-        }
+        if (!scene) return;
 
         FrameF f = {};
         std::memcpy(f.view, &scene->m_view, sizeof f.view);
@@ -1056,16 +1055,11 @@ namespace HD::GpuFixed
         }
         const bool readback = s_listProof;
         ++s_tag;
-        if (!HdGpuFixedDevFrame(&f, sizeof f, reinterpret_cast<const uint32_t*>(s_bits.data()),
-                                static_cast<uint32_t>(s_bits.size()), readback, s_tag))
-        {
-            // Skip() and Take() already removed GPU-owned casters from the CPU lists.
-            s_active = false;
-            return false;
-        }
-        for (int b = 0; b < 3; ++b) s_bandOn[b] = bands[b].on || bands[b].onAnim;
-        s_meshesOk = true;
-        if (readback)
+        s_frameOk = HdGpuFixedDevFrame(&f, sizeof f, reinterpret_cast<const uint32_t*>(s_bits.data()),
+                                       static_cast<uint32_t>(s_bits.size()), readback, s_tag);
+        for (int b = 0; b < 3; ++b) s_bandOn[b] = s_frameOk && (bands[b].on || bands[b].onAnim);
+        s_meshesOk = s_frameOk || (anyCpu && HdGpuFixedDevUploadMeshes());
+        if (s_frameOk && readback)
         {
             s_pending.tag = s_tag;
             for (int b = 0; b < 3; ++b) s_pending.expected[b] = s_expected[b];
@@ -1073,10 +1067,9 @@ namespace HD::GpuFixed
             s_pending.objects = s_tableObjects;
             s_pending.waiting = true;
         }
-        if (s_proof)
+        if (s_frameOk && s_proof)
             for (uint32_t i = 0; i < s_tableObjects && i < s_reg.size(); ++i)
                 if (!s_reg[i].dead && !((s_bits[3u * s_chunkWords + (i >> 5)] >> (i & 31u)) & 1)) s_gpuModels.insert(s_reg[i].model);
-        return true;
     }
 
     bool CpuBandOn(int band) { return CShadowCache::HdSunRender() && band >= 0 && band < 3 && s_meshesOk && !s_cpuChosen[band].empty(); }

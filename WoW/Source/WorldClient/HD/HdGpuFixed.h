@@ -39,7 +39,7 @@ namespace HD::GpuFixed
 
     int Mode();
 
-    /// Start of a sun query. `sunBands`: a sun-band query that can hand off casters to the GPU;
+    /// Start of a sun query. `sunBands`: the band query of the sun (not the dynamic one, no frustum query, no cache);
     /// `splitCheck`: CShadowCache's texel proof frame; `skipGen`: HdSkipBigRock's cache generation (a change empties
     /// the registry).
     /// `threads`: workers for the registry's sweep (Claude B4).
@@ -57,8 +57,8 @@ namespace HD::GpuFixed
     /// Main thread, at the gather of the doodad in this band (registration; the proof's expected lists). True: voie B
     /// draws it (a CPU-chosen caster: animated here, its bone rows written at the draw), the caller does not gather it.
     bool Take(int band, CMapDoodadDef* doodad);
-    /// End of the sun query. Returns false if the GPU-owned casters need to be collected again on the CPU.
-    bool EndQuery(const BandIn bands[3]);
+    /// End of the sun query: the GPU's choice is recorded (compute in the frame's pre-pass).
+    void EndQuery(const BandIn bands[3]);
 
     /// RenderBands is drawing the sun bands (CShadowCache::HdSunRender) and the GPU chose this band's doodads this frame.
     bool BandOn(int band);

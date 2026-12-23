@@ -5455,6 +5455,26 @@ void CCharacterComponent::AddCape() {
     }
 }
 
+static void FreeSectionLookup(st_race* lookup, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        for (int32_t variation = 0; variation < NUM_COMPONENT_VARIATIONS; variation++) {
+            CharVariationList& list = lookup[i].m_variation[variation];
+            for (int32_t j = 0; j < list.m_numVariations; j++) {
+                delete[] list.m_variation[j].m_color;
+            }
+            delete[] list.m_variation;
+        }
+    }
+    delete[] lookup;
+}
+
+void CCharacterComponent::RefreshSectionLookup() {
+    st_race* lookup = nullptr;
+    BuildComponentArray(s_chrVarArrayLength, &lookup);
+    FreeSectionLookup(s_chrVarArray, s_chrVarArrayLength);
+    s_chrVarArray = lookup;
+}
+
 // VERIFY: c90ee445 manual
 // OFFSET: 0x004F2320
 bool CCharacterComponent::Destroy() {
@@ -5482,19 +5502,7 @@ bool CCharacterComponent::Destroy() {
         s_threadTextureBuffer = nullptr;
     }
 
-    for (uint32_t i = 0; i < CCharacterComponent::s_chrVarArrayLength; i++) {
-        for (int32_t variation = 0; variation < NUM_COMPONENT_VARIATIONS; variation++) {
-            CharVariationList& list = CCharacterComponent::s_chrVarArray[i].m_variation[variation];
-
-            for (int32_t j = 0; j < list.m_numVariations; j++) {
-                delete[] list.m_variation[j].m_color;
-            }
-
-            delete[] list.m_variation;
-        }
-    }
-
-    delete[] CCharacterComponent::s_chrVarArray;
+    FreeSectionLookup(CCharacterComponent::s_chrVarArray, CCharacterComponent::s_chrVarArrayLength);
     CCharacterComponent::s_chrVarArray = nullptr;
     CCharacterComponent::s_chrVarArrayLength = 0;
     TextureCacheDestroy();

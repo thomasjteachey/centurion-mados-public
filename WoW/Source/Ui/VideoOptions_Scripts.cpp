@@ -12,6 +12,7 @@
 #include "Engine/Source/Gx/CGxDevice/Types.h"
 #include "Engine/Source/Gx/CGxFormat.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Gx/GxGraphicsProfile.h"
 #include "Engine/Source/Gx/Types.h"
 #include "Engine/Source/Os/System.h"
 #include "Engine/Source/Storm/H/stpl.h"
@@ -529,8 +530,29 @@ static int32_t Script_SetMultisampleFormat(lua_State* L) {
     return 0;
 }
 
+#ifdef WOWDECOMP_VULKAN
+// Return a preview only. Let the regular Video Options controls commit changes.
+static int32_t Script_GetMadosVideoRecommendation(lua_State* L) {
+    MadosGraphics::Hardware hw;
+    if (!MadosGraphics::QueryHardware(hw)) return 0;
+    const auto level = MadosGraphics::Recommend(hw);
+    lua_pushnumber(L, level + 1);
+    lua_createtable(L, 0, 5);
+    for (const auto& option : MadosGraphics::settings) {
+        if (option.name[0] != 'h' || option.name[1] != 'd') continue;
+        if (!CVar::LookupRegistered(option.name)) continue;
+        lua_pushstring(L, option.values[level]);
+        lua_setfield(L, -2, option.name);
+    }
+    return 2;
+}
+#endif
+
 // STATIC: 0x00ACD320
 static FrameScript_Method s_scriptFunctions[] = {
+#ifdef WOWDECOMP_VULKAN
+    { "GetMadosVideoRecommendation", &Script_GetMadosVideoRecommendation },
+#endif
     { "GetScreenResolutions", &Script_GetScreenResolutions },
     { "GetCurrentResolution", &Script_GetCurrentResolution },
     { "SetScreenResolution", &Script_SetScreenResolution },

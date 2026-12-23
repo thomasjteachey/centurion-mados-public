@@ -17,6 +17,9 @@
 
 #include <Windows.h>
 #include <Xinput.h>
+#if defined(WOWDECOMP_ARCH_64)
+#include "Engine/Source/Os/Win64/DualSense.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -71,6 +74,8 @@ constexpr char defaultBindings[] =
 
 CVar *enabled, *faceMovement, *followCamera, *invertY, *cameraSpeed;
 CVar *leftDeadzone, *rightDeadzone, *cameraCurve, *cursorSpeed, *stateVar, *menuVar, *bindingsVar;
+CVar *dualSenseVar;
+bool dualSenseActive;
 
 struct HeldButton {
     std::string command;
@@ -166,7 +171,7 @@ void ReadBindings() {
     }
 }
 
-bool ReadPad(uint32_t now, XINPUT_STATE& state) {
+bool ReadXInput(uint32_t now, XINPUT_STATE& state) {
     using GetState = DWORD (WINAPI*)(DWORD, XINPUT_STATE*);
     static const auto getState = []() -> GetState {
         HMODULE module = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -197,6 +202,21 @@ bool ReadPad(uint32_t now, XINPUT_STATE& state) {
     return false;
 }
 
+bool ReadPad(HWND window, uint32_t now, XINPUT_STATE& state) {
+#if defined(WOWDECOMP_ARCH_64)
+    // Prefer an existing XInput slot (including Steam Input or DS4Windows).
+    // Stay with one source until disconnect so a physical pad cannot fire twice.
+    if (!dualSenseActive && ReadXInput(now, state)) {
+        DualSense::Stop();
+        return true;
+    }
+    dualSenseActive = DualSense::Poll(window, now, state.Gamepad);
+    return dualSenseActive;
+#else
+    return ReadXInput(now, state);
+#endif
+}
+
 C2Vector Stick(SHORT x, SHORT y, float deadzone) {
     const float sx = std::clamp(x / 32767.0f, -1.0f, 1.0f);
     const float sy = std::clamp(y / 32767.0f, -1.0f, 1.0f);
@@ -221,6 +241,7 @@ void NotifyLayer(int layer) {
     }
     hudContext = context;
     previousLayer = layer;
+    dualSenseVar->Set(dualSenseActive ? 1 : 0, true, false, false, false);
     stateVar->Set(layer, true, false, false, false);
     char code[128];
     std::snprintf(code, sizeof(code), "if CenturionGamePadHUD_SetState then CenturionGamePadHUD_SetState(%d) end", layer);
@@ -360,7 +381,7 @@ void GamePad::RegisterCVars() {
     const auto setting = [](const char* name, const char* value, bool persist = true) {
         return CVar::Register(name, nullptr, persist ? 1 : 0x80, value, nullptr, CATEGORY_GAME, false, nullptr, false);
     };
-    enabled = setting("gamepadEnabled", "1");
+    enabled = setting("gamepadEnabled", "0");
     faceMovement = setting("gamepadFaceMovement", "1");
     followCamera = setting("gamepadFollowCamera", "1");
     invertY = setting("gamepadInvertY", "0");
@@ -382,6 +403,7 @@ void GamePad::RegisterCVars() {
         bindingsVar->InternalSet(initial, true, false, false, false);
     }
     bindingsVar->m_callback = SaveBindings;
+    dualSenseVar = setting("gamepadDualSense", "0", false);
     stateVar = setting("gamepadState", "-1", false);
     menuVar = setting("gamepadMenu", "0", false);
 #endif
@@ -395,6 +417,7 @@ void GamePad::Reset(CGInputControl& input, bool dispatchReleases) {
         return;
     }
     needNeutral = true;
+    dualSenseActive = false;
     previousButtons = 0;
     leftTrigger = rightTrigger = cursorMode = false;
     cursorX = cursorY = 0;
@@ -419,8 +442,15 @@ void GamePad::Update(CGInputControl& input, CGUnit_C* mover, float elapsed) {
     const uint32_t now = OsGetAsyncTimeMs();
     XINPUT_STATE state = {};
     if (!mover || !enabled->m_intValue || GetJoystick() != 0xFFFFFFFF || s_cvCinematicJoystick->m_intValue
-        || !window || GetForegroundWindow() != window || !ReadPad(now, state)) {
+        || !window || GetForegroundWindow() != window) {
+#if defined(WOWDECOMP_ARCH_64)
+        DualSense::Stop();
+#endif
         GamePad::Reset(input, mover && window && GetForegroundWindow() == window);
+        return;
+    }
+    if (!ReadPad(window, now, state)) {
+        GamePad::Reset(input, true);
         return;
     }
 

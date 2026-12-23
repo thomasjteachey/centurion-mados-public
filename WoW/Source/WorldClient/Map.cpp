@@ -5944,44 +5944,49 @@ void CMap::RenderFootprints() {
 
 // VERIFY: 331b297f manual
 // OFFSET: 0x007C3830
-void CMap::Unload() {
+void CMap::Unload(bool keepWorldObjects) {
     CMap::PurgeMaps();
     CMap::s_lowDetail.Unload();
 
     for (CMapBaseObjLink* link = CMap::mapObjDefLinkList.Head(); link;) {
         CMapBaseObjLink* next = CMap::mapObjDefLinkList.Next(link);
         CMapObjDef* mapObjDef = static_cast<CMapObjDef*>(link->m_owner);
-        CMap::FreeBaseObjLink(link);
-        CMap::PurgeMapObjDef(mapObjDef);
+        if (!keepWorldObjects || !mapObjDef->m_objectGuid) {
+            CMap::FreeBaseObjLink(link);
+            CMap::PurgeMapObjDef(mapObjDef);
+        }
         link = next;
     }
 
     for (CMapBaseObjLink* link = CMap::s_unk_ADFBF8.Head(); link;) {
         CMapBaseObjLink* next = CMap::s_unk_ADFBF8.Next(link);
         CMapBaseObj* owner = link->m_owner;
-        CMap::FreeBaseObjLink(link);
-
-        if (!(owner->m_type & 0x200)) {
-            CMapDoodadDef::Purge(static_cast<CMapDoodadDef*>(owner));
+        if (!keepWorldObjects || !(owner->m_type & 0x200)) {
+            CMap::FreeBaseObjLink(link);
+            if (!(owner->m_type & 0x200)) {
+                CMapDoodadDef::Purge(static_cast<CMapDoodadDef*>(owner));
+            }
         }
 
         link = next;
     }
 
-    CDestructibleProxy* proxy = CMap::s_destructibleProxyList.Head();
+    if (!keepWorldObjects) {
+        CDestructibleProxy* proxy = CMap::s_destructibleProxyList.Head();
 
-    while (!CMap::s_destructibleProxyList.IsEnd(proxy)) {
-        CDestructibleProxy* next = CMap::s_destructibleProxyList.RawNext(proxy);
+        while (!CMap::s_destructibleProxyList.IsEnd(proxy)) {
+            CDestructibleProxy* next = CMap::s_destructibleProxyList.RawNext(proxy);
 
-        if (proxy->m_uniqueId) {
-            CMap::s_destructibleProxyList.UnlinkNode(proxy);
-            CMap::s_destructibleProxyList.DeleteNode(proxy);
+            if (proxy->m_uniqueId) {
+                CMap::s_destructibleProxyList.UnlinkNode(proxy);
+                CMap::s_destructibleProxyList.DeleteNode(proxy);
+            }
+
+            proxy = next;
         }
 
-        proxy = next;
+        CMap::s_destructibleProxyList.Clear();
     }
-
-    CMap::s_destructibleProxyList.Clear();
     CMapObj::ClearCache(1);
     World::s_m2Scene->PurgeModelCache();
     CMap::ClearAllFootprints();

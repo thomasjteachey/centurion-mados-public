@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampOwner.h"
 #include "WoW/Source/WorldClient/World.h"
@@ -49,6 +50,9 @@ namespace
 
     void __fastcall WorldScene(void* worldFrame, void* edx)
     {
+        HD::CataViewDistance::RefreshEffects();
+        const float previousStrength = HD::Effects::pointLightStrength;
+        HD::Effects::pointLightStrength = HD::Effects::ReadPointLightStrength();
         auto lampCamera=DayNight::g_dnInfo.m_cameraPos;
         HD::Lamp::Native::BeginFrame(wxlvk::native::present::Serial(),reinterpret_cast<uintptr_t>(World::s_m2Scene),lampCamera.x,lampCamera.y,lampCamera.z);
         HD::Lamp::Owner::Prepare();
@@ -79,6 +83,7 @@ namespace
 #endif
         HD::VulkanOutline::SetResolvedJitter(resolvedJitter);
         wxlvk::stages::chain::Run(wxlvk::stages::Point::AfterWorldUpscale);
+        HD::Effects::pointLightStrength = previousStrength;
     }
 }
 

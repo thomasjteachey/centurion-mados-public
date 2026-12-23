@@ -64,6 +64,11 @@ namespace wxlvk::native::present
             Fail("vkWaitForFences (frame slot)", r);
             return false;
         }
+        // This fence is about to represent a new submission. Its previous images
+        // are complete, even when the swapchain has more images than frame slots.
+        for (VkFence& owner : s.imagesInFlight)
+            if (owner == slot.fence) owner = VK_NULL_HANDLE;
+
         // One queue, submitted in order: this slot's last frame finishing proves every earlier one did.
         if (slot.serial > s.completed) s.completed = slot.serial;
         Poll();   // the other slot may have finished as well

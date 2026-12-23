@@ -501,10 +501,10 @@ function CenturionQuickKeybind_AddButton()
 end
 CenturionQuickKeybind_AddButton();
 
-if CenturionComboPointsDropDown then
-	local button = CreateFrame("Button", "CenturionOptionsQuickKeybind", CenturionOptionsPanel, "UIPanelButtonTemplate");
+if CenturionControlOptionsPanel then
+	local button = CreateFrame("Button", "CenturionOptionsQuickKeybind", CenturionControlOptionsPanel, "UIPanelButtonTemplate");
 	button:SetSize(160, 22);
-	button:SetPoint("TOPLEFT", CenturionComboPointsDropDown, "BOTTOMLEFT", 16, -40);
+	button:SetPoint("TOPLEFT", CenturionControlOptionsPanel, "TOPLEFT", 16, -54);
 	button:SetText("Quick Keybind Mode");
 	button:SetScript("OnClick", CenturionQuickKeybind_Start);
 	button:SetScript("OnEnter", function(self)
@@ -514,3 +514,4 @@ if CenturionComboPointsDropDown then
 	end);
 	button:SetScript("OnLeave", GameTooltip_Hide);
 end
+

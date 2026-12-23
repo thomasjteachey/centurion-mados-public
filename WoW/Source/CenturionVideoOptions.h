@@ -1,0 +1,239 @@
+#pragma once
+
+namespace CenturionClient {
+inline constexpr const char* VideoOptionsScript = R"lua(
+local frame, effects = VideoOptionsFrame, VideoOptionsEffectsPanel
+local triple = VideoOptionsResolutionPanelTripleBuffer
+local defaults = VideoOptionsFrameDefaults or VideoOptionsFrameDefault
+local login = frame and frame:GetParent() == GlueParent
+if not frame or not effects or not triple or not defaults
+    or not GetMadosVideoRecommendation or VideoOptionsFrameAutoDetect then return end
+
+local button = CreateFrame("Button", "VideoOptionsFrameAutoDetect", frame,
+    login and "GlueButtonSmallTemplateBlue" or "UIPanelButtonTemplate")
+button:SetSize(login and 126 or 132, login and 38 or 22)
+button:SetPoint("LEFT", defaults, "RIGHT", login and 0 or 6, 0)
+button:SetText("Auto Detect")
+local result = button:CreateFontString(nil, "OVERLAY", login and "GlueFontNormalSmall" or "GameFontNormalSmall")
+result:SetPoint("LEFT", button, "RIGHT", login and 0 or 8, 0)
+
+-- The glue API throws for missing renderer CVars. In game it returns nil.
+local function Read(name)
+    local ok, value = pcall(GetCVar, name)
+    if ok then return tonumber(value) end
+end
+
+local pending, edits, sliders = {}, {}, {}
+local function Refresh()
+    for _, slider in ipairs(sliders) do slider:Refresh() end
+end
+local function ClearPreview()
+    pending = {}
+    result:SetText("")
+end
+local function Discard()
+    edits = {}
+    ClearPreview()
+end
+local function Commit(values)
+    for name, value in pairs(values) do
+        if Read(name) ~= nil then SetCVar(name, value) end
+    end
+end
+
+button:SetScript("OnClick", function()
+    local quality, hd = GetMadosVideoRecommendation()
+    if not quality then
+        result:SetText("Unavailable")
+        return
+    end
+    PlaySound("igMainMenuOption")
+    VideoOptionsEffectsPanel_SetVideoQuality(quality)
+    triple:SetChecked(true)
+    BlizzardOptionsPanel_CheckButton_SetNewValue(triple)
+    pending = hd
+    -- Auto Detect owns only the keys it recommends. Keep other manual edits.
+    for name in pairs(hd) do edits[name] = nil end
+    Refresh()
+    result:SetText(_G["VIDEO_QUALITY_LABEL"..quality] or tostring(quality))
+    VideoOptionsFrameApply:Enable()
+end)
+
+-- Use the same panel callbacks on the login screen and in the world.
+-- Stock controls own their own pending values and graphics restart flags.
+local okay, default = effects.okay, effects.default
+effects.okay = function(self)
+    okay(self)
+    Commit(pending)
+    ClearPreview()
+end
+effects.default = function(self)
+    ClearPreview()
+    default(self)
+    Refresh()
+end
+frame:HookScript("OnHide", Discard)
+
+if not frame.panelContainer or not OptionsFrame_AddCategory then return end
+local panel = CreateFrame("Frame", "VideoOptionsMadosPanel", frame.panelContainer)
+panel:Hide()
+panel.name = "Mados HD"
+local title = panel:CreateFontString(nil, "ARTWORK", login and "OptionsFontLarge" or "GameFontNormalLarge")
+title:SetPoint("TOPLEFT", 16, -16)
+title:SetText(panel.name)
+local note = panel:CreateFontString(nil, "ARTWORK", login and "OptionsFontHighlightSmall" or "GameFontHighlightSmall")
+note:SetPoint("TOPLEFT", 16, -42)
+note:SetWidth(380)
+note:SetJustifyH("LEFT")
+note:SetText("Lower Effects presets can limit these settings. Your choices are saved when you click Apply or OK.")
+
+local function Preview(name)
+    return tonumber(edits[name] or pending[name]) or Read(name)
+end
+local function Stage(name, value)
+    pending[name] = nil
+    edits[name] = tostring(value)
+end
+
+-- Positions are integers, including percentages. This avoids rounding errors
+-- in the native slider and keeps integer-only CVars free of decimal suffixes.
+local function AddSlider(column, row, label, key, spec, tip)
+    local name = "VideoOptionsMadosPanel"..key
+    local slider = CreateFrame("Slider", name, panel, "OptionsSliderTemplate")
+    sliders[#sliders + 1] = slider
+    slider.key, slider.toggle = key, spec.toggle
+    slider.tooltipText = tip
+    slider:SetPoint("TOPLEFT", 18 + column * 200, -88 - row * 38)
+    slider:SetWidth(177)
+    -- Quality zero is a real level. Strength sliders use zero for Off.
+    local minimum = spec.toggle and spec.levels and -1 or 0
+    slider:SetMinMaxValues(minimum, spec.max or #(spec.levels or spec.values) - 1)
+    slider:SetValueStep(spec.step or 1)
+    local caption, value = _G[name.."Text"], _G[name.."High"]
+    _G[name.."Low"]:Hide()
+    caption:ClearAllPoints()
+    caption:SetPoint("BOTTOMLEFT", slider, "TOPLEFT", 0, 1)
+    caption:SetText(label)
+    value:ClearAllPoints()
+    value:SetPoint("BOTTOMRIGHT", slider, "TOPRIGHT", 0, 1)
+    value:SetTextColor(1, .82, 0)
+
+    local function Display(pos, raw)
+        if spec.levels then return spec.levels[pos + 1] end
+        if spec.percent then return math.floor(raw * 100 + .5).."%" end
+        if spec.values then return raw == 0 and "Preset" or raw.." yd" end
+        return tostring(raw)
+    end
+    slider:SetScript("OnValueChanged", function(self, pos)
+        if self.loading then return end
+        local off = spec.toggle and pos == minimum
+        if spec.toggle then Stage(spec.toggle, off and 0 or 1) end
+        if off then
+            -- Dragging through lower levels to Off must preserve the saved level.
+            edits[key] = nil
+            value:SetText(spec.off or "Off")
+        else
+            local raw = spec.values and spec.values[pos + 1] or pos
+            if spec.percent then raw = raw / 100 end
+            Stage(key, raw)
+            value:SetText(Display(pos, raw))
+        end
+        VideoOptionsFrameApply:Enable()
+    end)
+    function slider:Refresh()
+        local raw = Preview(key)
+        local enabled = spec.toggle and Preview(spec.toggle)
+        if not raw or (spec.toggle and not enabled) then
+            self:Disable()
+            self:SetAlpha(.5)
+            value:SetText("N/A")
+            return
+        end
+        self:Enable()
+        self:SetAlpha(1)
+        local pos = spec.percent and raw * 100 or raw
+        if spec.values then
+            pos = 0
+            for i, candidate in ipairs(spec.values) do
+                if math.abs(candidate - raw) < math.abs(spec.values[pos + 1] - raw) then pos = i - 1 end
+            end
+        end
+        self.loading = true
+        self:SetValue(enabled == 0 and minimum or pos)
+        self.loading = nil
+        -- A saved console value can fall between the slider stops.
+        value:SetText(enabled == 0 and (spec.off or "Off") or Display(self:GetValue(), raw))
+    end
+end
+
+local distance = {levels = {"Normal", "High", "Extreme"}}
+AddSlider(0, 0, "HD view", "hdCataViewQuality",
+    {toggle = "hdCataViewDistance", levels = {"Low", "Fair", "Good", "High", "Ultra"}},
+    "Sets terrain and horizon detail. Off uses the view distance from Effects.")
+AddSlider(0, 1, "Draw distance", "hdCataViewFar",
+    {values = {0, 185, 250, 375, 507, 625, 727, 875, 1000, 1057, 1125, 1250, 1375, 1500, 1583}},
+    "Overrides the HD view distance in yards. Preset follows HD view quality. Low and some maps limit the range.")
+AddSlider(0, 2, "Object distance", "hdObjDist", distance, "Keeps smaller scenery visible farther away.")
+AddSlider(0, 3, "Light distance", "hdLitObjDist", distance, "Keeps lamps and lanterns lit farther away.")
+AddSlider(0, 4, "Lighting quality", "hdLvQuality",
+    {values = {3, 2, 1}, levels = {"Low", "Medium", "High"}},
+    "Sets the quality of dynamic lights. Requires Good or higher Effects.")
+AddSlider(0, 5, "Point lights", "hdPointLightStrength",
+    {toggle = "hdPointLights", percent = true, max = 200, step = 5},
+    "Controls how brightly torches, fires, lamps and spells light nearby surfaces and characters. Off keeps your lamp and spell settings.")
+AddSlider(0, 6, "Dynamic lamps", "hdLvLampCount",
+    {toggle = "hdLvLamps", max = 256, step = 8},
+    "Limits the number of dynamic lamps. Good allows 32 and High allows 64.")
+AddSlider(0, 7, "Spell lighting", "hdLvSpellGain",
+    {toggle = "hdLvSpells", percent = true, max = 400, step = 10},
+    "Controls the brightness of light cast by spells. Requires Good or higher Effects.")
+AddSlider(0, 8, "Forever fog", "hdFogDensity",
+    {percent = true, max = 500, step = 10},
+    "100% follows the zone, time of day and weather. Set to 0% to keep only distance fog. Low Effects disables volumetric fog.")
+
+AddSlider(1, 0, "Ambient occlusion", "hdAOQuality",
+    {toggle = "hdAO", levels = {"Low", "Medium", "High", "Ultra"}},
+    "Adds shading where surfaces meet. Low Effects disables this effect.")
+AddSlider(1, 1, "Occlusion strength", "hdAOStrength",
+    {percent = true, max = 300, step = 5}, "Adjusts the darkness of ambient occlusion.")
+AddSlider(1, 2, "Sun shadows", "hdSunQuality",
+    {toggle = "hdSunShadows", levels = {"Low", "High"}},
+    "Softens sun shadow edges. Requires Good or higher Effects.")
+AddSlider(1, 3, "Shadow strength", "hdSunStrength",
+    {percent = true, max = 100, step = 5}, "Adjusts the darkness of HD sun shadows.")
+AddSlider(1, 4, "Contact shadows", "hdSunContactStrength",
+    {toggle = "hdSunContact", percent = true, max = 100, step = 5},
+    "Adds fine shadows beneath objects. Requires sun shadows and High or higher Effects.")
+AddSlider(1, 5, "Bloom", "hdBloomStrength",
+    {toggle = "hdBloom", percent = true, max = 500, step = 10},
+    "Adds a glow around bright areas. Low Effects disables bloom.")
+AddSlider(1, 6, "Sun rays", "hdRaysStrength",
+    {toggle = "hdRays", percent = true, max = 500, step = 10},
+    "Adjusts the brightness of rays from the sun. Requires Good or higher Effects.")
+AddSlider(1, 7, "Color grading", "hdGradeStrength",
+    {percent = true, max = 200, step = 5}, "Adjusts the strength of each zone's color palette.")
+
+panel.refresh = Refresh
+panel.cancel = Discard
+panel.okay = function()
+    Commit(edits)
+    edits = {}
+    Refresh()
+end
+panel.default = function()
+    -- Like the stock panels, this runs only after confirming Defaults.
+    Discard()
+    local function Reset(name)
+        if name and Read(name) ~= nil then
+            local value = GetCVarDefault(name)
+            if value then SetCVar(name, value) end
+        end
+    end
+    for _, slider in ipairs(sliders) do
+        Reset(slider.key)
+        Reset(slider.toggle)
+    end
+end
+OptionsFrame_AddCategory(frame, panel)
+)lua";
+}

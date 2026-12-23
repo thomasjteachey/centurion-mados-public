@@ -203,6 +203,8 @@ class ARCHIVEREC {
     void SetBlockFileTime(uint32_t index, uint64_t fileTime);
     void SetBlockMd5(uint32_t index, const Blizzard::Util::Digest<16>& md5);
     void SetMD5Check(uint32_t index, bool enabled);
+    uint32_t m_assetPackRequired = 0;
+    uint32_t m_assetPackExcluded = 0;
 };
 
 struct FileLookup {
@@ -282,6 +284,8 @@ int32_t SFileFileIsLocal(const char* name, int32_t flags);
 bool SFileGetIsLocalAmount(const char* name, int64_t& local, int64_t& total);
 bool SFileMakeFileLocal(const char* name, int32_t priority, bool wait);
 uint32_t SFileGetLastError();
+void SetAssetPackSelection(uint32_t selection, void (*authenticate)());
+bool AssetPackHasFile(const char* name, uint32_t mask);
 bool SFileOpenArchive(const char* path, int32_t priority, uint32_t flags, System_SFile::ARCHIVEREC** result);
 bool SFileOpenArchive(IOUnit* file, const char* name, int32_t priority, uint32_t flags, System_SFile::ARCHIVEREC** result);
 bool SFileOpenArchiveView(System_SFile::ARCHIVEREC* handle, const char* name, int32_t priority, System_SFile::ARCHIVEREC** result);

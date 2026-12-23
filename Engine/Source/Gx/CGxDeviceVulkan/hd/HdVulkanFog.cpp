@@ -1,3 +1,4 @@
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "WoW/Source/WorldClient/HD/HdTime.h"
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HD: HdFog.cpp port. No dependency on the Cata water or the AO module.
@@ -276,7 +277,7 @@ namespace {
 Effect effect;
 const WXL_VkRenderApi* api=nullptr;
 void* stage=nullptr;
-CVar *enabled=nullptr,*density=nullptr,*sunScale=nullptr,*ambient=nullptr,*shadow=nullptr,*debug=nullptr,*info=nullptr;
+CVar *density=nullptr,*sunScale=nullptr,*ambient=nullptr,*shadow=nullptr,*debug=nullptr,*info=nullptr;
 Parameters current;
 ShadowMaps currentMaps;
 bool wanted=false;
@@ -292,11 +293,15 @@ float Clamp(float x,float lo,float hi) {return std::isfinite(x)?std::clamp(x,lo,
 
     // HD: Forever's fog for one light, clear weather blended to storm like the client's colours.
     bool LightFog(const LightRec* light, float time, float storm, HD::ForeverFog& out) {
-        if (!HD::ForeverFogAt(light, 0, time, &out)) return false;
-        if (storm > 0.0f) {
-            HD::ForeverFog stormFog;
-            if (HD::ForeverFogAt(light, 2, time, &stormFog)) LerpFog(out, stormFog, storm);
+        // Some lights have a storm track but no clear-weather volume.
+        const bool clear = HD::ForeverFogAt(light, 0, time, &out);
+        HD::ForeverFog stormFog;
+        if (storm <= 0.0f || !HD::ForeverFogAt(light, 2, time, &stormFog)) return clear;
+        if (!clear) {
+            out = {};
+            out.setting = stormFog.setting;
         }
+        LerpFog(out, stormFog, storm);
         return true;
     }
 
@@ -387,12 +392,10 @@ ShadowMaps Maps(uint64_t serial) {
     }
     result.serial=serial;return result;
 }
-// AR1: never no fog of ours: the For Ever fog is on with hdFog 1, and also whenever Lumenveil's fog is off.
 bool On() {
-    if(!enabled) return false;
-    if(enabled->m_intValue!=0) return true;
-    const CVar* lumen=CVar::LookupRegistered("hdLvFog");
-    return !lumen || lumen->m_intValue==0;
+    // Low keeps only world distance fog. An old hdFog=0 meant "automatic".
+    return HD::Effects::current != HD::Effects::Low &&
+        ((density && density->m_floatValue > 0) || (debug && debug->m_intValue > 0));
 }
 bool BuildLive() {
     current={};currentMaps={};wanted=On();
@@ -426,8 +429,7 @@ bool BuildLive() {
 }
 bool Init() {
     if(stage) return true;
-    enabled=Var("hdFog","Azeroth Remastered: For Ever volumetric fog, 1 on / 0 off when Lumenveil fog is on (never no fog: AR1)","0");
-    density=Var("hdFogDensity","HD: fog density multiplier, 0..5","1");sunScale=Var("hdFogSun","HD: sun scattering multiplier, 0..5","1");
+    density=Var("hdFogDensity","Forever volumetric fog density, 0 off, 1 authored, 5 maximum","1");sunScale=Var("hdFogSun","HD: sun scattering multiplier, 0..5","1");
     ambient=Var("hdFogAmbient","HD: ambient fog multiplier, 0..5","1");shadow=Var("hdFogShadow","HD: sun shadow cascades in the fog","1");
     debug=Var("hdFogDebug","HD: 1 distance, 2 depth, 3 fog alone, 4 sun shadows","0",0);info=Var("hdFogInfo","HD: fog status","off",0);
     api=wxl::ScriptMgr::GetInterface<const WXL_VkRenderApi>(WXL_VK_RENDER_API_NAME,WXL_VK_RENDER_API_VERSION);

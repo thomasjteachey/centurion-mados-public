@@ -6404,6 +6404,10 @@ int32_t CMovement_C::OnStrafeStart(uint32_t time, const CMovementStatus& status,
 }
 
 bool CMovement_C::JumpFromInput() {
+    if (this->m_unit->IsActivePlayer() && this->m_unit->HasAuraBySpellId(CenturionMovement::BurrowAura)) {
+        return false;
+    }
+
     if (this->Jump(1)) {
         this->m_airJumpPhase = AirJumpPhase::Ready;
         this->m_moonkinFlap = false;

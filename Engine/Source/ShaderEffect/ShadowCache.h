@@ -18,7 +18,7 @@ typedef void (*ShadowMatrixCallback)(C3Vector& center, float radius, C44Matrix& 
 typedef void (*ShadowFrustumCallback)(CFrustum& frustum, C44Matrix& matrix, const C3Vector& direction, CShadowCacheQueryData& data, int32_t band, const C3Vector& sun);
 typedef int32_t (*ShadowQueryCallback)(CShadowCacheQueryData& data, uint32_t frame);
 typedef int32_t (*ShadowRenderCallback)(CShadowCacheQueryData& data, int32_t band, CGxTex* target, CGxTex* colorTarget, C3Vector& direction, const C3Vector& sun);
-typedef bool (*ShadowStaticKeyCallback)(const CShadowCacheQueryData& data, int32_t band, uint64_t& key);
+typedef bool (*ShadowStaticKeyCallback)(int32_t band, uint64_t& key);
 // GPT CACHE1b: 0 = layer reused, 1 = rebuilt because the sun moved, 2 = band centre or direction, 3 = list or content, 4 = settings or recreated targets.
 typedef void (*ShadowStaticStatsCallback)(int32_t cause);
 
@@ -96,7 +96,7 @@ class CShadowCache {
     static void ConfigureFarCheck(int32_t mode);
     static bool IsSplitCheckFrame();
     static bool IsDrawingSplitReference();
-    // True during the sun-band query or render, including cached compositions.
+    // Claude voie B: the query running is the sun bands' (GatherBands, no static layers), and RenderBands is drawing them.
     static bool HdSunQuery();
     static bool HdSunRender();
     // 0: both lists; 1: static layer; 2: dynamic overlay.

@@ -1128,6 +1128,19 @@ void LoadAddOns(CStatus* status) {
 // VERIFY: b8ed8d06 manual
 // OFFSET: 0x005F86A0
 static void LoadAddOnInfo(const char* name) {
+    // The executable loads these modules. Skip previous copies on disk and
+    // in old archives so their frames and handlers are only created once.
+    constexpr const char* nativeModules[] = {
+        "CENTURION_Balin", "CENTURION_BotStats", "CENTURION_ForeverPane",
+        "CENTURION_GMOnline", "CENTURION_Nameplates", "CENTURION_RemasteredUI",
+        "WaystoneHD",
+    };
+    for (const char* module : nativeModules) {
+        if (!SStrCmpI(name, module, STORM_MAX_STR)) {
+            return;
+        }
+    }
+
     if (s_addons.Ptr(name)) {
         return;
     }

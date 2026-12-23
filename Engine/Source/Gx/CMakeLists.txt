@@ -42,7 +42,7 @@ if (WOWDECOMP_VULKAN)
         # /std:c++20 turns on /permissive- by default; the engine headers are written for the C++17 build.
         target_compile_options(GxVulkan PRIVATE /utf-8 /bigobj /Zc:__cplusplus /permissive)
         # Limit MSVC memory use when compiling the large FSR wind-motion cache.
-        set_source_files_properties("${GX_VULKAN_DIR}/hd/fsr/HdFsrWind.cpp" PROPERTIES COMPILE_OPTIONS "/Od")
+        set_source_files_properties("${GX_VULKAN_DIR}/hd/fsr/HdFsrWind.cpp" "${GX_VULKAN_DIR}/hd/fsr/HdFsrSkin.cpp" PROPERTIES COMPILE_OPTIONS "/Od")
     endif ()
     target_sources(Gx PRIVATE $<TARGET_OBJECTS:GxVulkan>)
 endif ()
@@ -64,3 +64,4 @@ if (WIN32)
             opengl32.lib
     )
 endif ()
+

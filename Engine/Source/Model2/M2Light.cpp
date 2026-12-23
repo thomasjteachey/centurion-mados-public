@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "Engine/Source/Model2/M2Light.h"
 #include "Engine/Source/Model2/HdExtraLamps.h" // Claude LV15: hdLampStable
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -60,7 +61,7 @@ int32_t CM2Lighting::GetPointLight(uint32_t index, C3Vector& pos, C3Vector& colo
 
     CM2Light* light = this->m_lights[index];
     pos = light->m_pos;
-    color = light->m_dirColor;
+    color = light->m_dirColor * HD::Effects::pointLightStrength;
     attenuation.x = light->m_constantAttenuation;
     attenuation.y = light->m_linearAttenuation;
     attenuation.z = light->m_quadraticAttenuation;
@@ -349,7 +350,7 @@ void CM2Lighting::SetupGxLights(const C3Vector* origin) {
             light.m_dir = point->m_viewPos;
         }
 
-        light.m_dirColor = point->m_dirColor;
+        light.m_dirColor = point->m_dirColor * HD::Effects::pointLightStrength;
         light.m_constantAttenuation = point->m_constantAttenuation;
         light.m_linearAttenuation = point->m_linearAttenuation;
         light.m_quadraticAttenuation = point->m_quadraticAttenuation;

@@ -1,8 +1,0 @@
-## Interface: 30300
-## Title: Waystone HD
-## Notes: English HD graphics settings panel (/hd)
-## Author: Waystone HD
-## SavedVariables: WaystoneHDMine, WaystoneHDHeures, WaystoneHDMesures, WaystoneHDPicture
-WaystoneHD.lua
-WaystoneHD_Bouton.lua
-WaystoneHD_Heures.lua

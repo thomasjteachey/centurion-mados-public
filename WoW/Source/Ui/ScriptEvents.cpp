@@ -1,4 +1,5 @@
 #include <cstdint>
+#include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/stpl.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
@@ -1075,7 +1076,11 @@ int32_t PushUnitAura(lua_State* L, ScriptAuraInfo* info) {
 
             if (aura->m_duration > 0) {
                 lua_pushnumber(L, aura->m_duration * 0.001);
-                lua_pushnumber(L, aura->m_endTime * 0.001);
+                // Express expiry on the same clock as Lua GetTime(), including
+                // a buff that expires across the 32-bit millisecond wrap.
+                uint32_t now = OsGetAsyncTimeMs();
+                int32_t remaining = static_cast<int32_t>(static_cast<uint32_t>(aura->m_endTime) - now);
+                lua_pushnumber(L, (static_cast<int64_t>(now) + remaining) * 0.001);
             } else {
                 lua_pushnumber(L, 0.0);
                 lua_pushnumber(L, 0.0);

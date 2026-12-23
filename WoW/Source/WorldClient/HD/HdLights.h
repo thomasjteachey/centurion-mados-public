@@ -32,6 +32,8 @@ namespace HD {
 
     // hdLights (0..3).
     int32_t LightsMode();
+    // Use the same falloff cutoff for a held light on terrain and buildings.
+    float PointLightRadius(float strength);
 
     // Up to kLightsMax of this frame's point lights that reach `sphere` (world), strongest first, packed for the
     // pixel shader in out[16 * kLightsMax] (4 float4 per light, layout in HdLights.cpp), positions relative to

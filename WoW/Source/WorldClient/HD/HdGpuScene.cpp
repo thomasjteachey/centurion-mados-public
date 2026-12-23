@@ -1,4 +1,5 @@
 // Claude voie B, B2 (23 nov 2026): the registry of the fixed doodads of the main scene, its frame. See HdGpuScene.h.
+#include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
 #include "WoW/Source/WorldClient/HD/HdGpuScene.h"
 
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
@@ -528,9 +529,9 @@ namespace
         return i;
     }
 
-    void Log()
+    void Log(bool diagnostic)
     {
-        if (FILE* f = std::fopen("Logs\\preuve-scene.txt", "a"))
+        if (FILE* f = diagnostic ? std::fopen("Logs\\preuve-scene.txt", "a") : nullptr)
         {
             const double n = s_frames ? double(s_frames) : 1.0;
             std::fprintf(f, "voie B2 scene (mode %d) : %u inscrits, %u groupes connus, %u commandes connues ; par image : %.1f objets pris, "
@@ -896,7 +897,7 @@ namespace HD::GpuScene
         s_wideTotal += s_wide;
         s_commandsTotal += s_commands + s_wide;
         s_groupsTotal += s_activeUses.size();
-        if (mode && ++s_frames >= 600) Log();
+        if (mode && ++s_frames >= 600) Log(mode > 1 || HD::CataRenderPerf::Enabled());
         ++s_frame;
         if (!s_frame) s_frame = 1;
     }

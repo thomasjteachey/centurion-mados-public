@@ -1,3 +1,4 @@
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "LvSuite.h"
 #include "Engine/Source/Gx/GxSeam.h" // Claude LV28: the Cata water's waves (g_gxCataWater)
 #include <algorithm>
@@ -41,6 +42,18 @@ bool Suite::Opaque(const WXL_VkStageContext&ctx){opaque_=false;fogWanted_=false;
 if(neutralFog_.layout==VK_IMAGE_LAYOUT_UNDEFINED)gpu_.Clear(neutralFog_,{0,0,0,0});
  if(controls_.fog&&!noise_.Ready()){noise_.RecordUploads();if(!noise_.Ready()){status_="preparing noise; reference retained";return true;}}
  Source::FrameInputs tileFrame=frame_;auto&source=lamps_.Record(tileFrame,controls_,config_,fog_,controls_.spells?&MergedSpells():nullptr);table_=source;
+ // Scale the frame copy once, after lamp and spell gains. Keep reach, shadows,
+ // class masks and the source data used for selecting lights unchanged.
+ const float strength = HD::Effects::pointLightStrength;
+ if (strength != 1.0f) {
+     for (int k = 0; k < table_.slots; ++k) {
+         for (int channel = 0; channel < 3; ++channel) {
+             table_.texels[Source::kLampSurfaceRow][k][channel] *= strength;
+             table_.texels[Source::kLampLightRow][k][channel] *= strength;
+             table_.texels[Source::kLampCoreRow][k][channel] *= strength;
+         }
+     }
+ }
  for(int k=0;k<table_.slots;++k){uint32_t identity=lamps_.Identity(unsigned(k));uint32_t canonical=identity&~0x40000000u;uint32_t mask=native_.defaultAppliedClasses;for(unsigned p=0;p<native_.policyCount;++p)if(native_.policies[p].catalogueIdentity==canonical)mask|=native_.policies[p].alreadyAppliedClasses;if(native_.effectsAllClasses&&identity!=0xFFFFFFFFu&&(identity&0x30000000u))mask=0;table_.texels[Source::kLampCoreRow][k][3]=float(mask&0x3Eu);}
  // Claude 2026-11-15 lot LV22 hdLvLampCubes, Claude LV34: EVERY fixed light lighting surfaces with a shadow (each catalogue lamp
  // and each lit window; not the spells or the lantern; Claude LV35: and the far lamps on the water) has its own shadow cube; the
@@ -122,7 +135,7 @@ bool Suite::BeforeSpells(const WXL_VkStageContext&ctx){if(!opaque_||ctx.serial!=
  bool halos=controls_.halos&&tableUploaded_&&canHalo&&!frame_.inLiquid;if(halos){auto common=common_;common.r[9][1]=Source::FarCoreAnglePerTexel(frame_,int(lampGpu_.Halos().extent.height));if(!lampGpu_.RecordHalos(common,{ctx.depthView,ctx.depthLayout},fogTexture,lamps_.VisibilityBlend(),fogTransmittance,controls_.tileLists,fogUV))return Fail("halo pass failed");}
  if(fogWanted_||halos){CompositeSettings cfg{false,fogWanted_,halos,1};Texture ownFog=fogWanted_?fogTexture:gpu_.Sample(neutralFog_);if(!composite_.Record(ctx,common_,nullptr,{},ownFog,halos?gpu_.Sample(lampGpu_.Halos()):Texture{},lampGpu_.Halos().extent,cfg))return Fail("fog/halo composite rejected; reference retained");if(fogWanted_)composedFog_=ctx.serial;}
 
- float currentToWorld[16],worldToView[16];std::memcpy(currentToWorld,&common_.r[4],sizeof currentToWorld);if(Source::Invert4x4(currentToWorld,worldToView)){Source::Mul4x4(worldToView,frame_.glProjection,previousVP_);previousValid_=true;}if(controls_.halos&&!canHalo)status_="halos need current reference fog opacity";return true;
+ float currentToWorld[16],worldToView[16];std::memcpy(currentToWorld,&common_.r[4],sizeof currentToWorld);if(Source::Invert4x4(currentToWorld,worldToView)){Source::Mul4x4(worldToView,frame_.glProjection,previousVP_);previousValid_=true;}return true;
 }
 bool Suite::AfterReferenceFog(const WXL_VkStageContext&ctx){
  if(ctx.structSize<sizeof ctx||ctx.point!=5||!prepared_||!opaque_||ctx.serial!=serial_||finalSerial_==ctx.serial)return false;
@@ -130,12 +143,14 @@ bool Suite::AfterReferenceFog(const WXL_VkStageContext&ctx){
  // Native fog was retained (candidate disabled or failed): sample its CURRENT opacity
  // after order 100, never a previous frame or the future candidate result.
  if(!ComposedFog(ctx.serial)&&native_.nativeFogEnabled&&controls_.halos&&tableUploaded_&&!frame_.inLiquid){
-  FogSnapshot shared;
-  if(native_.readReferenceFog&&native_.readReferenceFog(native_.fogUser,ctx.serial,shared)&&shared.image.view){
-   auto u=common_;u.r[9][1]=Source::FarCoreAnglePerTexel(frame_,int(lampGpu_.Halos().extent.height));
-   if(!lampGpu_.RecordHalos(u,{ctx.depthView,ctx.depthLayout},shared.image,lamps_.VisibilityBlend(),shared.transmittance,controls_.tileLists,shared.uv))return Fail("reference-fog halo pass failed");
-   if(!composite_.Record(ctx,common_,nullptr,{},gpu_.Sample(neutralFog_),gpu_.Sample(lampGpu_.Halos()),lampGpu_.Halos().extent,{false,false,true,1}))return Fail("reference-fog halo composite failed");
-  }else status_="halos need current reference fog opacity";
+  FogSnapshot shared{};
+  // A zone without a Forever profile has no scatter image. Keep its lights
+  // visible using the same zero opacity as the no-fog path in BeforeSpells.
+  if(!native_.readReferenceFog || !native_.readReferenceFog(native_.fogUser,ctx.serial,shared) || !shared.image.view)
+   shared = FogSnapshot{gpu_.Sample(neutralFog_)};
+  auto u=common_;u.r[9][1]=Source::FarCoreAnglePerTexel(frame_,int(lampGpu_.Halos().extent.height));
+  if(!lampGpu_.RecordHalos(u,{ctx.depthView,ctx.depthLayout},shared.image,lamps_.VisibilityBlend(),shared.transmittance,controls_.tileLists,shared.uv))return Fail("reference-fog halo pass failed");
+  if(!composite_.Record(ctx,common_,nullptr,{},gpu_.Sample(neutralFog_),gpu_.Sample(lampGpu_.Halos()),lampGpu_.Halos().extent,{false,false,true,1}))return Fail("reference-fog halo composite failed");
  }
  if(controls_.spells&&!captures_.Before(ctx,common_,frame_))return Fail("spell baseline unavailable");
  return true;

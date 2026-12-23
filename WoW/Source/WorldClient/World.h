@@ -390,7 +390,7 @@ namespace World {
     void GetFrustumCorners(C3Vector* corners);
     void PrepareAreaOfInterest(const C3Vector& position);
     void SetLoadProgressCallback(CALLBACK_FUNC callback, void* param);
-    void UnloadMap();
+    void UnloadMap(bool keepWorldObjects = false);
 
     class ObjectCollisionData {
         public:

@@ -1,3 +1,4 @@
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "LvClient.h"
 #ifdef LV_CLIENT_TEST_CVARS
 #include "ClientCvarShim.h"
@@ -87,6 +88,8 @@ void __cdecl Finish(void*,const WXL_VkStageContext*ctx){if(ctx){suite.AfterRefer
 }
 bool Startup(const WXL_VkRenderApi*a,const char*path,const char*regions){if(api)return api==a;if(!a||a->structSize<offsetof(WXL_VkRenderApi,UnregisterStage)+sizeof(a->UnregisterStage)||!a->RegisterStage||!a->UnregisterStage)return false;api=a;
  size_t count=0;auto*spec=ControlSpecs(count);for(size_t i=0;i<count;++i){char value[32];std::snprintf(value,sizeof value,"%.9g",spec[i].initial);Register(spec[i].name,spec[i].label,value);}Register("hdLvLanternR","Lantern red","1");Register("hdLvLanternG","Lantern green",".55");Register("hdLvLanternB","Lantern blue",".2");
+ // Retain the former switch for saved profiles and add-ons. It no longer selects a fog pass.
+ StatusValue("hdLvFog","0");
  Source::Config defaults;for(int i=0;i<Source::LiveSettingCount();++i){auto&s=Source::LiveSettingAt(i);if(!SafeSetting(s.key))continue;std::string name="hdLvCfg_"+std::string(s.key);char value[32];std::snprintf(value,sizeof value,"%.9g",Source::LiveSettingValue(defaults,i));if(auto*v=Register(name.c_str(),s.key,value))advanced.push_back({i,v});}
  Register("hdLvSkyColors","Lumen: 0 = every colour Lumenveil takes from the sky is the For Ever fog colour (as before LV3, no white wall), 1 = the real sky bands (LV3)","0"); // Claude 2026-11-13 lot LV6
  Register("hdLvHorizonFogColor","Lumen: 1 = the open-land distance fog (green/dry zones) takes the For Ever fog colour, 0 = the sky colour (before); density and distances unchanged","1"); // Claude 2026-11-13 lot LV5-SH1b
@@ -131,7 +134,11 @@ bool Startup(const WXL_VkRenderApi*a,const char*path,const char*regions){if(api)
  Publish();return true;
 }
 namespace {struct Lv10State {bool on=false;float user=1.0f;Source::AdaptiveDensityInfo info{};};Lv10State lv10;} // Claude 2026-11-13 lot LV10
-bool Prepare(NativeFrame frame,VkExtent2D extent,VkRect2D world,uint64_t done){if(!api)return false;auto controls=Read();bool needGbuffer=controls.lamps||controls.spells;bool needDepth=controls.fog&&controls.shafts&&!frame.environment.inLiquid;
+bool Prepare(NativeFrame frame,VkExtent2D extent,VkRect2D world,uint64_t done){if(!api)return false;auto controls=Read();
+ // Also run this on the bridge's final empty frame, releasing both requests
+ // and deactivating every stage when transitioning from High to Low.
+ HD::Effects::LimitLighting(controls);
+ bool needGbuffer=controls.lamps||controls.spells;bool needDepth=controls.fog&&controls.shafts&&!frame.environment.inLiquid;
  if(api->structSize>=offsetof(WXL_VkRenderApi,GetGBuffer)+sizeof(api->GetGBuffer)&&api->RequestGBuffer&&gbuffer!=needGbuffer){api->RequestGBuffer(needGbuffer?1:0);gbuffer=needGbuffer;}
  if(api->structSize>=offsetof(WXL_VkRenderApi,GetOpaqueDepth)+sizeof(api->GetOpaqueDepth)&&api->RequestOpaqueDepth&&opaqueDepth!=needDepth){api->RequestOpaqueDepth(needDepth?1:0);opaqueDepth=needDepth;}
  frameWanted=controls.lamps||controls.fog||controls.halos||controls.spells;for(auto&v:advanced)if(std::isfinite(v.var->m_floatValue))Source::SetLiveSettingValue(frame.numericBase,v.index,v.var->m_floatValue);frame.numericBase.foreverColors=Value("hdLvForeverColors",1)!=0;frame.numericBase.horizonFogFogColor=Value("hdLvHorizonFogColor",1)!=0;/* Claude 2026-11-13 lot LV5-SH1b */if(Value("hdLvSkyColors",0)==0)frame.environment.skyHorizonColor=frame.environment.skyAboveHorizonColor=frame.environment.fogColor;/* Claude 2026-11-13 lot LV6: the ONLY place the sky colours enter Lumenveil (HazeFromSky, horizon fog, open-land haze, sky haze all read them): 0 = For Ever fog colour (with INT1) *//* Claude 2026-11-13 lot LV2 *//* Claude 2026-11-13 lot LV10: hdLvDensityAdapt = the density multiplier follows the day of this place (fog_model AdaptiveDensity) */lv10.on=Value("hdLvDensityAdapt",0)!=0;lv10.user=controls.density;lv10.info=Source::AdaptiveDensityInfo{};if(lv10.on&&controls.fog&&frame.dayCurveValid)controls.density=Source::AdaptiveDensity(frame.numericBase,controls.density,frame.dayAuthoredNear,frame.dayFogDistance,frame.environment.dayFraction,Source::GlobalZoneClimate().Weights().dry,&lv10.info);bool result=suite.Prepare(frame,controls,extent,world,done);if(!result)frameWanted=false;

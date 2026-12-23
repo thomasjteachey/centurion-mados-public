@@ -105,7 +105,7 @@ namespace wxlvk::vk::memory::detail
      * @param string& why : receives the reason, for the Init() log
      * @return uint32 type : the index, or kNoType
      */
-    uint32_t Resolve(uint32_t bits, Where where, const char*& why)
+    uint32_t Resolve(uint32_t bits, Where where, const char*& why, VkDeviceSize bytes)
     {
         if (where == Where::Stream)
         {
@@ -122,11 +122,25 @@ namespace wxlvk::vk::memory::detail
                 for (const Slot& slot : s.slots)
                     if (slot.memory != VK_NULL_HANDLE && s.props.memoryTypes[slot.typeIndex].heapIndex == heap)
                         held += slot.capacity;
-                if (held + BlockSize(Where::Stream) <= s.props.memoryHeaps[heap].size / 2)
+                const VkDeviceSize capacity = bytes > BlockSize(where) ? bytes : BlockSize(where);
+                const VkDeviceSize limit = s.props.memoryHeaps[heap].size / 2;
+                if (!(s.fullStreamHeaps & (1u << heap)) && held <= limit && capacity <= limit - held)
                 {
                     why = "first type with DEVICE_LOCAL|HOST_VISIBLE|HOST_COHERENT (the BAR window / ReBAR)";
                     return t;
                 }
+                // Preserve all resource restrictions and the coherent mapping contract.
+                // A unified adapter may have no alternative, in which case keep its only type.
+                uint32_t others = bits;
+                for (uint32_t i = 0; i < s.props.memoryTypeCount; ++i)
+                    if (s.props.memoryTypes[i].heapIndex == heap) others &= ~(1u << i);
+                const auto host = FindType(others, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                if (host != kNoType)
+                {
+                    why = "coherent host memory outside the limited BAR heap";
+                    return host;
+                }
+                return t;
             }
             // Fall through: the host-visible answer.
         }

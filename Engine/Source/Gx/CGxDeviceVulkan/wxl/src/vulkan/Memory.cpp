@@ -36,6 +36,7 @@ namespace wxlvk::vk::memory
         }
         if (!HaveEntryPoints(*h->iapi, *h->dapi)) return false;
 
+        s.fullStreamHeaps = 0;
         s.device = h->device;
         s.dapi   = h->dapi;
 
@@ -102,15 +103,6 @@ namespace wxlvk::vk::memory
             return false;
         }
 
-        const char*    why  = "";
-        const uint32_t type = Resolve(req.memoryTypeBits, where, why);
-        if (type == kNoType)
-        {
-            wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: memory: no %s type in memoryTypeBits 0x%08X",
-                                WhereName(where), req.memoryTypeBits);
-            return false;
-        }
-
         // Alignment. req.alignment is the offset the resource must be bound at, and it is not a
         // suggestion: bind a buffer at a misaligned offset and vkBindBufferMemory is invalid usage
         // that most drivers accept silently, after which the GPU reads from the rounded-down
@@ -131,48 +123,56 @@ namespace wxlvk::vk::memory
         const VkDeviceSize align  = req.alignment > s.granularity ? req.alignment : s.granularity;
         const VkDeviceSize padded = RoundUp(req.size, s.granularity);
 
+        const char*    why  = "";
+        uint32_t type = Resolve(req.memoryTypeBits, where, why, padded);
+        if (type == kNoType)
+        {
+            wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: memory: no %s type in memoryTypeBits 0x%08X",
+                                WhereName(where), req.memoryTypeBits);
+            return false;
+        }
+
         uint32_t     slot   = kMaxSlots;
         VkDeviceSize offset = 0;
+        const bool dedicated = padded > BlockSize(where);
+        const VkDeviceSize capacity = dedicated ? padded : BlockSize(where);
 
-        if (padded > BlockSize(where))
+        for (;;)
         {
-            // Bigger than a block: its own VkDeviceMemory, sized to the request rather than rounded
-            // to a block multiple, because the slack of a dedicated block is never reused.
-            slot = NewSlot(type, where, padded, true);
-            if (slot == kMaxSlots) return false;
-            if (!Carve(s.slots[slot], padded, align, offset))
+            if (!dedicated)
             {
+                for (uint32_t i = 0; i < kMaxSlots; ++i)
+                {
+                    Slot& candidate = s.slots[i];
+                    if (candidate.memory == VK_NULL_HANDLE || candidate.dedicated) continue;
+                    if (candidate.where != where || candidate.typeIndex != type) continue;
+                    if (candidate.capacity - candidate.inUse < padded) continue;
+                    if (Carve(candidate, padded, align, offset))
+                    {
+                        slot = i;
+                        break;
+                    }
+                }
+                if (slot != kMaxSlots) break;
+            }
+
+            const uint32_t previous = s.fullStreamHeaps;
+            slot = NewSlot(type, where, capacity, dedicated);
+            if (slot != kMaxSlots)
+            {
+                if (Carve(s.slots[slot], padded, align, offset)) break;
                 DropSlot(*s.dapi, slot);
                 return false;
             }
-        }
-        else
-        {
-            for (uint32_t i = 0; i < kMaxSlots; ++i)
-            {
-                Slot& candidate = s.slots[i];
-                if (candidate.memory == VK_NULL_HANDLE || candidate.dedicated) continue;
-                if (candidate.where != where || candidate.typeIndex != type) continue;
-                if (candidate.capacity - candidate.inUse < padded) continue;
-                if (Carve(candidate, padded, align, offset))
-                {
-                    slot = i;
-                    break;
-                }
-            }
 
-            if (slot == kMaxSlots)
-            {
-                slot = NewSlot(type, where, BlockSize(where), false);
-                if (slot == kMaxSlots) return false;
-                if (!Carve(s.slots[slot], padded, align, offset))
-                {
-                    // Unreachable for a fresh block -- padded <= capacity and offset 0 is aligned to
-                    // anything -- but cheap to keep honest.
-                    DropSlot(*s.dapi, slot);
-                    return false;
-                }
-            }
+            // Retry the same resource only on a newly exhausted BAR heap. Reuse
+            // existing host blocks before allocating another one. Never re-enter
+            // Allocate while holding the record-thread memory guard.
+            if (previous == s.fullStreamHeaps) return false;
+            const uint32_t fallback = Resolve(req.memoryTypeBits, where, why, padded);
+            if (fallback == kNoType || fallback == type) return false;
+            wxl::ScriptMgr::Log(WXL_LOG_INFO, "vulkan: Stream memory fallback from type %u to %u: %s", type, fallback, why);
+            type = fallback;
         }
 
         const Slot& owner = s.slots[slot];

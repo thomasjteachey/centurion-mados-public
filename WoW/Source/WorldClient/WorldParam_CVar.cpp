@@ -3,7 +3,9 @@
 #include "WoW/Source/WorldClient/HD/HdCataWmoStreaming.h"
 #include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
 #include "WoW/Source/WorldClient/HD/HdCataViewDistance.h" // HD: Cata view policy
+#include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "WorldParam.h"
+#include <cmath>
 #include <cstdio>
 #include <new>
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -20,6 +22,15 @@
 #include "Engine/Source/ConsoleBase/IConsole.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/ConsoleDevice/ConsoleDevice.h"
+
+static CVar* s_pointLights;
+static CVar* s_pointLightStrength;
+
+float HD::Effects::ReadPointLightStrength() {
+    if (s_pointLights && !s_pointLights->m_intValue) return 0.0f;
+    const float strength = s_pointLightStrength ? s_pointLightStrength->m_floatValue : 1.0f;
+    return std::isfinite(strength) ? std::clamp(strength, 0.0f, 2.0f) : 1.0f;
+}
 
 // STATIC: 0x00D1C414
 static uint32_t s_mapObjLightLOD;
@@ -635,6 +646,9 @@ bool CWorldParam::GxTextureCacheSizeCallback(CVar* var, const char* oldValue, co
 // VERIFY: 9acf82a1 auto
 // OFFSET: 0x0078E400
 void CWorldParam::Initialize() {
+    // Register before login Video Options, even when the world has never been drawn.
+    s_pointLights = CVar::Register("hdPointLights", "Enable world point lights", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+    s_pointLightStrength = CVar::Register("hdPointLightStrength", "World point light brightness (0-2)", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     CWorldParam::cvar_farClipOverride = CVar::Register("farClipOverride", "Override old world graphic settings", 1, "0", CWorldParam::FarClipOverrideCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     CWorldParam::cvar_lod = CVar::Register("lod", "Video option: Toggle Lod", 1, "0", CWorldParam::LodCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     CWorldParam::cvar_mapShadows = CVar::Register("mapShadows", "Video option: Toggle map shadows", 1, "1", CWorldParam::MapShadowsCallback, CATEGORY_GRAPHICS, false, nullptr, false);

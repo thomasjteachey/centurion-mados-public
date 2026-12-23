@@ -1,4 +1,5 @@
 #include "CGlueMgr.h"
+#include "WoW/Source/CenturionVideoOptions.h"
 #include <cmath>
 #include <cstdarg>
 #include <cstring>
@@ -74,10 +75,6 @@
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/FileDownload.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/Types.h"
-
-#ifdef MADOS_DEV_CLIENT_AUTOMATION
-#include "WoW/Source/Glue/DevClientAutomation.h"
-#endif
 
 // STATIC: 0x009E2C28
 const uint8_t InterfaceKey[256] = {
@@ -770,6 +767,7 @@ void CGlueMgr::Resume() {
             FrameScript_Execute(CenturionClient::CharacterRacesScript, "CenturionCharacterRaces", nullptr);
             FrameScript_Execute(CenturionClient::CharacterModesScript, "CenturionCharacterModes", nullptr);
             FrameScript_Execute(CenturionClient::CharacterNamesScript, "CenturionCharacterNames", nullptr);
+            FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
             FrameScript_SignalEvent(GLUE_EVENT_FRAMES_LOADED, nullptr);
             CGlueMgr::InitializeFFX();
 
@@ -1131,12 +1129,6 @@ int32_t CGlueMgr::Idle(const void* data, void* param) {
     CKBPage::UpdateLoadingQueue();
 
     if (CGlueMgr::m_idleState == IDLE_NONE) {
-#ifdef MADOS_DEV_CLIENT_AUTOMATION
-        if (!std::strcmp(CGlueMgr::m_currentScreen, "login") && CGlueMgr::m_scandllOkayToLogIn
-                && CGlueMgr::m_acceptedTOS && CGlueMgr::m_acceptedEULA) {
-            DevClientAutomation::StartLogin();
-        }
-#endif
         if (CGlueMgr::m_reload) {
             if (!CGlueMgr::m_suspended) {
                 CGlueMgr::Suspend();
@@ -1511,9 +1503,6 @@ int32_t CGlueMgr::Idle(const void* data, void* param) {
                 CGlueMgr::m_accountMsgAvailable = 0;
             }
 
-#ifdef MADOS_DEV_CLIENT_AUTOMATION
-            DevClientAutomation::OnCharacterList();
-#endif
             return 1;
         }
 

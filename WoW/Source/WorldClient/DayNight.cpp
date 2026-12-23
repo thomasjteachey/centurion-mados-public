@@ -2,11 +2,13 @@
 #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
 #include <cmath>
 #include <new>
+#include <string>
 #include <typeinfo>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include "Engine/Source/Base/CDataAllocator.h"
+#include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h" // HD lot LV8: CATEGORY_GRAPHICS
@@ -2611,6 +2613,15 @@ DayNight::DNOverrideSky* DayNight::GetOverrideSky(const char* path, uint32_t fla
         s_skySceneTimeMs = OsGetAsyncTimeMs();
     }
 
+    // Only the mounted Forever pack contains models in this namespace.
+    auto foreverModel = std::string("Environments/ForeverSkyboxes/") + path;
+    const auto extension = foreverModel.find_last_of('.');
+    if (extension != std::string::npos) {
+        foreverModel.replace(extension, std::string::npos, ".m2");
+    }
+    if (SFile::FileExists(foreverModel.c_str())) {
+        path = foreverModel.c_str();
+    }
     sky->m_model = s_skyScene->CreateModel(path, 0);
     sky->m_flags = flags;
 

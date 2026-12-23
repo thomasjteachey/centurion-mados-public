@@ -22,6 +22,14 @@ inline float ClampFar(float requested,uint64_t memoryBytes,bool restricted,float
  if(!std::isfinite(requested))requested=MinimumFar;
  return std::clamp(requested,MinimumFar,maximum);
 }
+// Stock Low requests a 177-yard far clip, below the engine minimum. Keep the
+// archived custom distance available when the player leaves either Low setting.
+inline float CataFarClip(float requested, uint32_t quality, float custom, uint64_t memoryBytes, bool restricted) {
+ if (requested <= MinimumFar) return MinimumFar;
+ const float target = custom > 0 ? custom : Profiles[quality].farClip;
+ const float maximum = quality == 0 ? Profiles[0].farClip : (custom > 0 ? ExtendedFar : MaximumFar);
+ return ClampFar(std::min(target, maximum), memoryBytes, restricted, maximum);
+}
 inline float CataStreamDistance(float farClip,float cornerDistance) {
  // Cata World::PrepareAreaOfInterest: 1.33 rather than 3.3.5's 1.25, 2*far maximum, 266.66666 floor.
  float distance=std::isfinite(cornerDistance)&&cornerDistance>=0?cornerDistance:farClip;

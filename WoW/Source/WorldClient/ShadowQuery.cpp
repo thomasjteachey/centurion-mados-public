@@ -362,13 +362,6 @@ namespace {
     CVar* s_shadowStaticShow = nullptr;
     CVar* s_shadowStaticGroups = nullptr;
 
-    bool ShadowScissorEnabled() {
-#ifdef WOWDECOMP_VULKAN
-        if (HD::VulkanShadows::FullCasters()) return false;
-#endif
-        return g_shadowScissor->m_intValue != 0;
-    }
-
     struct ShadowCandidateFlags {
         std::vector<uint8_t> untextured;
         std::vector<uint8_t> textured;
@@ -997,7 +990,7 @@ namespace {
         std::fclose(log);
     }
 
-    bool StaticShadowKey(const CShadowCacheQueryData& data, int32_t band, uint64_t& key) {
+    bool StaticShadowKey(int32_t band, uint64_t& key) {
         if (band < 0) { StaticShadowDiagnostic(-1 - band); return false; }
         const auto& flags = s_shadowCandidateFlags[band].untextured;
         const auto& list = CShadowQuery::s_bandBuffers[band].m_untextured;
@@ -1015,15 +1008,6 @@ namespace {
         mix(g_shadowInstancing->m_intValue);
         for (const auto state : { GxRs_DepthTest, GxRs_DepthFunc, GxRs_DepthWrite, GxRs_ColorWrite })
             mix(g_theGxDevicePtr->m_appRenderStates.m_data[state].m_value.m_data.i[0]);
-
-        const bool scissored = ShadowScissorEnabled();
-        mix(scissored);
-        if (scissored) {
-            // The standard Vulkan shadow pass clips to this rectangle. A changed crop needs a fresh layer.
-            uint32_t rectBits[4];
-            std::memcpy(rectBits, data.m_cullRects[band], sizeof(rectBits));
-            for (uint32_t bits : rectBits) mix(bits);
-        }
 
         bool found = false;
         // GPT CACHE1b: untextured then alpha-tested batches, each in collection order. Bone 0 is world * view
@@ -1169,8 +1153,8 @@ void CShadowQuery::Initialize() {
         "Compte les lots candidats au cache statique des ombres dans CataRenderPerf",
         0, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     s_shadowStaticCache = CVar::Register("hdShadowStaticCache",
-        "Reuse static casters in full-quality Vulkan R32F sun shadows",
-        1, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+        "Reutilise le calque des ombres fixes opaques du soleil (Vulkan)",
+        0, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     s_shadowStaticSunDeg = CVar::Register("hdShadowStaticSunDeg",
         "Deplacement maximum du soleil de bande avant rafraichissement, en degres",
         0, "0.01", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
@@ -1265,7 +1249,7 @@ void CShadowQuery::Update() {
     CShadowCache::ConfigureFarCheck(s_farShadowCheck && HD::VulkanShadows::FullCasters()
         ? s_farShadowCheck->m_intValue : 0);
     CShadowCache::ConfigureStaticLayers(s_shadowStaticCache && s_shadowStaticCache->m_intValue
-            && g_theGxDevicePtr && g_theGxDevicePtr->m_api == GxApi_Vulkan,
+            && HD::VulkanShadows::FullCasters(),
         s_shadowStaticSunDeg ? s_shadowStaticSunDeg->m_floatValue : 0.01f,
         s_shadowStaticCheck && s_shadowStaticCheck->m_intValue, s_mapId, &StaticShadowKey,
         [](int32_t cause) {
@@ -1559,7 +1543,7 @@ namespace {
 }
 
 // Claude voie B: the end of the sun query, the band parameters of the GPU's tests.
-static bool HdGpuFixedEnd(CShadowCacheQueryData& data) {
+static void HdGpuFixedEnd(CShadowCacheQueryData& data) {
     HD::GpuFixed::BandIn bands[3];
     int32_t flags = 0;
     for (int32_t i = 0; i <= data.m_lastBand && i < 3; i++) flags |= data.m_queryFlags[i];
@@ -1599,7 +1583,7 @@ static bool HdGpuFixedEnd(CShadowCacheQueryData& data) {
             for (int lv = 0; lv < 5; ++lv) in.fade[lv] = CWorldScene::s_fadeDistMinSqr[lv];
         }
     }
-    return HD::GpuFixed::EndQuery(bands);
+    HD::GpuFixed::EndQuery(bands);
 }
 
 namespace { uint32_t HdQueryThreads(); }   // Claude B4
@@ -1608,55 +1592,49 @@ int32_t CShadowQuery::QueryCallback(CShadowCacheQueryData& data, uint32_t frame)
     // Claude CACHE1d: camera-independent fixed models while the static cache is on (every pass, the cached layer
     // and the original draw used by the proof alike).
     s_worldFrame = CShadowCache::IsCollectingStaticLayers();
-    const auto resetQuery = [] {
-        ++s_worldStamp;
-        if (CShadowCache::IsSplitCheckFrame() || CShadowCache::IsCollectingStaticLayers()) {
-            for (auto& flags : s_shadowCandidateFlags) {
-                flags.untextured.clear();
-                flags.textured.clear();
-            }
+    ++s_worldStamp; // Claude CACHE1e: forgets the fixed models of the previous frame
+    if (CShadowCache::IsSplitCheckFrame() || CShadowCache::IsCollectingStaticLayers()) {
+        for (auto& flags : s_shadowCandidateFlags) {
+            flags.untextured.clear();
+            flags.textured.clear();
         }
-        CShadowQuery::AllocBuffers();
-        if (!++CShadowQuery::s_stamp) CShadowQuery::s_stamp = 1;
-    };
+    }
 #ifdef WOWDECOMP_VULKAN
     if (HD::VulkanShadows::FullCasters()) {
         data.m_useFrustum = 0;
         for (int i=0; i<3; ++i) data.m_useCullFrustum[i] = 0;
     }
 #endif
-    resetQuery();
-    const uint32_t hdGatherThreads = HdGatherThreads();
-    const bool gatherProof = hdGatherThreads && s_hdGatherCheck->m_intValue;
-    // GPU-owned casters stay out of the cached CPU layer. GPU proof modes keep CPU copies
-    // and run separately from the cache; the gather proof also needs a CPU-only query.
-    const bool hdGpuFixed = CShadowCache::HdSunQuery() && !data.m_useFrustum && g_shadowInstancing->m_intValue
-        && !s_hdBigRockFile && HdCasterKind(1) && !gatherProof
-        && (!s_worldFrame || HD::GpuFixed::Mode() == 1);
+    CShadowQuery::AllocBuffers();
+
+    if (!++CShadowQuery::s_stamp) {
+        CShadowQuery::s_stamp = 1;
+    }
+
+    // Claude voie B: the sun bands' query (not the dynamic shadow's, not the static layers'): the registered fixed
+    // doodads are left to the GPU (HD/HdGpuFixed.h).
+    const bool hdGpuFixed = CShadowCache::HdSunQuery() && !data.m_useFrustum && !s_worldFrame && g_shadowInstancing->m_intValue
+        && !s_hdBigRockFile && HdCasterKind(1);
     HD::GpuFixed::BeginQuery(hdGpuFixed, CShadowCache::IsSplitCheckFrame(), hdGpuFixed ? HdGpuFixedSkipGen() : 0u, HdQueryThreads());
 
     // Claude PARQ2: the gathers of this query are written down and done at its end on several cores (see
     // HdRunDeferredGathers); hdShadowGatherThreads 0 = done inside the query as before.
-    if (hdGatherThreads) {
-        s_hdReqs.clear();
-        s_hdDefer = true;
+    const uint32_t hdGatherThreads = HdGatherThreads();
+    if (!hdGatherThreads) {
         CShadowQuery::QueryBands(data);
-        s_hdDefer = false;
-        HdRunDeferredGathers(hdGatherThreads);
-        s_hdDefer = false;
-    } else {
-        CShadowQuery::QueryBands(data);
+        HdGpuFixedEnd(data);
+        return 1;
     }
-    if (!HdGpuFixedEnd(data)) {
-        // The GPU did not take the job. Recollect its casters before rendering or hashing the cache.
-        resetQuery();
-        CShadowQuery::QueryBands(data);
-    }
-    if (!hdGatherThreads) return 1;
+    s_hdReqs.clear();
+    s_hdDefer = true;
+    CShadowQuery::QueryBands(data);
+    s_hdDefer = false;
+    HdRunDeferredGathers(hdGatherThreads);
+    s_hdDefer = false;
     HdMeasureBandReuse(data); // Claude MESB1 (mesure)
 
     static uint32_t s_hdGatherChecks = 0;
-    if (gatherProof && (s_hdGatherChecks++ % 121) == 0) { // 121: several queries a frame (one per band), all of them in turn
+    if (s_hdGatherCheck->m_intValue && (s_hdGatherChecks++ % 121) == 0) { // 121: several queries a frame (one per band), all of them in turn
         // The proof: the same query again the original way (gathers inside the query), from the same world, with fresh
         // stamps; its lists are the ones kept. Every list and flag of the parallel path must be the same.
         static std::vector<CModelBatch> gotU[3], gotT[3];
@@ -1671,7 +1649,15 @@ int32_t CShadowQuery::QueryCallback(CShadowCacheQueryData& data, uint32_t frame)
         }
         s_chkReqs += s_hdReqs.size();
         for (const HdGatherReq& r : s_hdReqs) s_chkWorkers += r.part != kHdParts;
-        resetQuery();
+        if (CShadowCache::IsSplitCheckFrame() || CShadowCache::IsCollectingStaticLayers()) {
+            for (auto& f : s_shadowCandidateFlags) {
+                f.untextured.clear();
+                f.textured.clear();
+            }
+        }
+        CShadowQuery::AllocBuffers();
+        if (!++CShadowQuery::s_stamp) CShadowQuery::s_stamp = 1;
+        ++s_worldStamp; // the CACHE1e decisions are made again too
         CShadowQuery::QueryBands(data);
         ++s_chkQueries;
         for (int b = 0; b < 3; ++b) {
@@ -1686,6 +1672,7 @@ int32_t CShadowQuery::QueryCallback(CShadowCacheQueryData& data, uint32_t frame)
             std::fclose(f);
         }
     }
+    HdGpuFixedEnd(data);
     return 1;
 }
 
@@ -1963,10 +1950,6 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
     // Claude CACHE1c (diagnostic): pass 4 = pass 1 drawn with the light matrix (c14..c16) of the last real pass 1.
     const bool keptLightMatrix = layerPass == 4;
     if (keptLightMatrix) layerPass = 1;
-    const bool splitReference = CShadowCache::IsDrawingSplitReference();
-    // Draw GPU casters over the cached layer, or in the full pass when the cache is bypassed.
-    const bool hdGpuDraw = layerPass != 1 && HD::GpuFixed::BandOn(band)
-        && !(splitReference && HD::GpuFixed::ProofFrame());
     if (HDShadowDiag::calls < 8) { // HD diagnostic (temporary): casters per render call this frame
         HDShadowDiag::groups[HDShadowDiag::calls] = buffers.m_groupCount;
         HDShadowDiag::m2[HDShadowDiag::calls++] = buffers.m_untextured.m_count + buffers.m_textured.m_count;
@@ -1980,7 +1963,8 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
     const bool staticDraw = CShadowCache::IsDrawingStaticLayers();
     const uint32_t groupsInPass = !staticDraw ? ((layerPass == 2 || layerPass == 3) ? 0 : buffers.m_groupCount)
         : ((layerPass == 1) == groupsInLayer ? buffers.m_groupCount : 0);
-    if (layerPass != 1 && !groupsInPass && !buffers.m_untextured.m_count && !buffers.m_textured.m_count && !hdGpuDraw) {
+    if (layerPass != 1 && !groupsInPass && !buffers.m_untextured.m_count && !buffers.m_textured.m_count
+        && !(layerPass == 0 && HD::GpuFixed::BandOn(band))) { // Claude voie B: the GPU may have doodads to draw
         if (layerPass != 2) CShadowQuery::Clear(target, colorTarget, data.m_texBounds[band]);
         return 1;
     }
@@ -2057,7 +2041,11 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
     g_theGxDevicePtr->DeviceSetRenderTarget(GxBuffers_Color, target, 0);
     if (layerPass != 2) GxSceneClear(3, CImVector(0xFF, 0xFF, 0xFF, 0xFF));
 
-    if (ShadowScissorEnabled()) {
+    if (g_shadowScissor->m_intValue
+#ifdef WOWDECOMP_VULKAN
+        && !HD::VulkanShadows::FullCasters()
+#endif
+    ) {
         GxRsSet(GxRs_ScissorTest, 1);
         float* rect = data.m_cullRects[band];
         CRect scissor;
@@ -2134,6 +2122,8 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
 
     // Claude voie B: on its proof frames the CPU lists hold every doodad (the reference draws them all); the real pass
     // leaves out those the GPU draws.
+    const bool hdGpuDraw = !worldPath && layerPass == 0 && HD::GpuFixed::BandOn(band)
+        && !(CShadowCache::IsDrawingSplitReference() && HD::GpuFixed::ProofFrame());
     if (hdGpuDraw && HD::GpuFixed::ProofFrame()) {
         for (CModelBatchList* list : { &buffers.m_untextured, &buffers.m_textured }) {
             uint32_t kept = 0;
@@ -2144,6 +2134,7 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
     }
 
     if (buffers.m_untextured.m_count || buffers.m_textured.m_count) {
+        const bool splitReference = CShadowCache::IsDrawingSplitReference();
         if (!splitReference && worldPath && g_shadowInstancing->m_intValue) {
             // Claude CACHE1d: sort copies, not the band lists: the cache flags of this frame (s_shadowCandidateFlags)
             // follow the collection order and are read again after this draw (proof diagnostic). Same draws.
@@ -2197,16 +2188,7 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
         } // Claude CACHE1d: else of the sorted copies
     }
 
-    if (fixedShaderState) {
-        CShaderEffect::s_lightEnabled = savedLightEnabled;
-        CShaderEffect::s_localLightCount = savedLocalLights;
-    }
-    HD::ShadowWorld::g_state.active = false;
-    HD::ShadowWorld::g_state.current = -1;
-
-    if (hdGpuDraw) {
-        // The indirect bone rows are camera-relative. The cached CPU draws may have left band-relative constants.
-        if (worldPath) g_theGxDevicePtr->ShaderConstantsSet(GxSh_Vertex, 14, &texMatrix.a0, 3);
+    if (hdGpuDraw) {   // Claude voie B: the doodads the GPU draws for this band (fixed ones, then the CPU-chosen ones)
         const std::vector<CM2Model*>& hdCpuModels = HD::GpuFixed::CpuModels(band);
         if (!hdCpuModels.empty()) {
             HD::CataRenderPerf::Scope hdRb(HD::CataRenderPerf::Stage::ShadowRBillboards);
@@ -2221,6 +2203,14 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
             HdRestoreBillboards();
         }
     }
+
+    if (fixedShaderState) {
+        CShaderEffect::s_lightEnabled = savedLightEnabled;
+        CShaderEffect::s_localLightCount = savedLocalLights;
+    }
+    // Claude CACHE1d: the camera-independent draw ends with this pass.
+    HD::ShadowWorld::g_state.active = false;
+    HD::ShadowWorld::g_state.current = -1;
 
     g_theGxDevicePtr->RsPop();
     GxXformSetViewport(viewportMinX, viewportMaxX, viewportMinY, viewportMaxY, viewportMinZ, viewportMaxZ);

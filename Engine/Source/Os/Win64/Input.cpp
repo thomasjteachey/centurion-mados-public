@@ -4,6 +4,8 @@
 #include <windows.h>
 #include <imm.h>
 #include <malloc.h>
+#include <cstddef>
+#include "Engine/Source/Os/Win64/DualSense.h"
 #include "Engine/Source/Event/Types.h"
 #include "Engine/Source/Os/Gui.h"
 #include "Engine/Source/Os/Input.h"
@@ -841,8 +843,61 @@ void OsInputInitialize() {
     s_mouseSpeed = s_savedMouseSpeed;
 }
 
+namespace {
+HWND s_dualSenseWindow;
+HANDLE s_ignoredPad;
+DualSense::Reader s_dualSense;
+}
+
+void DualSense::Stop() {
+    if (s_dualSenseWindow) {
+        const RAWINPUTDEVICE gamepad = { 0x01, 0x05, RIDEV_REMOVE, nullptr };
+        RegisterRawInputDevices(&gamepad, 1, sizeof(gamepad));
+        s_dualSenseWindow = nullptr;
+        s_ignoredPad = nullptr;
+        s_dualSense = {};
+    }
+}
+
+bool DualSense::Poll(HWND window, uint32_t now, XINPUT_GAMEPAD& pad) {
+    if (window != s_dualSenseWindow) {
+        Stop();
+        // Generic Desktop / Game Pad. No background capture or exclusive access.
+        const RAWINPUTDEVICE gamepad = { 0x01, 0x05, RIDEV_DEVNOTIFY, window };
+        if (!RegisterRawInputDevices(&gamepad, 1, sizeof(gamepad))) {
+            return false;
+        }
+        s_dualSenseWindow = window;
+    }
+    return s_dualSense.Read(now, pad);
+}
+
+static void HandleRawGamePad(const RAWINPUT& input, const BYTE* bytes, UINT size) {
+    constexpr UINT offset = offsetof(RAWINPUT, data.hid.bRawData);
+    HANDLE device = input.header.hDevice;
+    if (!s_dualSenseWindow || !device || device == s_ignoredPad || size < offset) {
+        return;
+    }
+    if (!s_dualSense.device) {
+        RID_DEVICE_INFO info = {};
+        info.cbSize = sizeof(info);
+        UINT length = sizeof(info);
+        if (GetRawInputDeviceInfoW(device, RIDI_DEVICEINFO, &info, &length) == UINT(-1)) {
+            return;
+        }
+        if (info.dwType != RIM_TYPEHID || info.hid.usUsagePage != 1 || info.hid.usUsage != 5
+            || !DualSense::Supported(info.hid.dwVendorId, info.hid.dwProductId)) {
+            s_ignoredPad = device;
+            return;
+        }
+    }
+    s_dualSense.Receive(reinterpret_cast<uintptr_t>(device), bytes + offset, size - offset,
+        input.data.hid.dwSizeHid, input.data.hid.dwCount, OsGetAsyncTimeMs());
+}
+
 // OFFSET: 0x00869760
 void OsInputDestroy() {
+    DualSense::Stop();
     StopRawMouseLook(s_appActive != 0);
 
     if (GetAsyncKeyState(VK_NUMLOCK) != s_numLockState) {
@@ -1191,10 +1246,20 @@ static void StartMouseLook(HWND hwnd) {
     s_rawMouseRegistered = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != FALSE;
 }
 
-static void HandleRawMouseLook(HRAWINPUT handle) {
-    RAWINPUT input;
-    UINT size = sizeof(input);
-    if (GetRawInputData(handle, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) != sizeof(input) ||
+static void HandleRawInput(HRAWINPUT handle) {
+    // HID packets can contain a batch of reports beyond sizeof(RAWINPUT).
+    alignas(RAWINPUT) BYTE bytes[4096];
+    UINT size = sizeof(bytes);
+    const UINT read = GetRawInputData(handle, RID_INPUT, bytes, &size, sizeof(RAWINPUTHEADER));
+    if (read < sizeof(RAWINPUTHEADER) || read > sizeof(bytes)) {
+        return;
+    }
+    const auto& input = *reinterpret_cast<const RAWINPUT*>(bytes);
+    if (input.header.dwType == RIM_TYPEHID) {
+        HandleRawGamePad(input, bytes, read);
+        return;
+    }
+    if (!s_rawMouseRegistered || read != sizeof(RAWINPUT) ||
         input.header.dwType != RIM_TYPEMOUSE || (input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
         return;
     }
@@ -1398,6 +1463,7 @@ intptr_t OsWindowProc(void* window, uint32_t message, uintptr_t wparam, intptr_t
             BOOL minimized = IsIconic(hwnd);
             s_appActive = LOWORD(wparam) != WA_INACTIVE && !minimized ? 1 : 0;
             if (!s_appActive) {
+                DualSense::Stop();
                 StopRawMouseLook(false);
                 s_mouseLookOriginValid = false;
                 s_mouseLookPositionValid = false;
@@ -1568,9 +1634,19 @@ intptr_t OsWindowProc(void* window, uint32_t message, uintptr_t wparam, intptr_t
             }
             break;
 
+        case WM_INPUT_DEVICE_CHANGE:
+            if (reinterpret_cast<HANDLE>(lparam) == s_ignoredPad) {
+                s_ignoredPad = nullptr;
+            }
+            if (wparam == GIDC_REMOVAL) {
+                s_dualSense.Remove(static_cast<uintptr_t>(lparam));
+            }
+            return 0;
+
         case WM_INPUT:
-            if (s_appActive && s_rawMouseRegistered && GET_RAWINPUT_CODE_WPARAM(wparam) == RIM_INPUT) {
-                HandleRawMouseLook(reinterpret_cast<HRAWINPUT>(lparam));
+            if (s_appActive && (s_rawMouseRegistered || s_dualSenseWindow)
+                && GET_RAWINPUT_CODE_WPARAM(wparam) == RIM_INPUT) {
+                HandleRawInput(reinterpret_cast<HRAWINPUT>(lparam));
             }
             return DefWindowProcA(hwnd, message, wparam, lparam);
 

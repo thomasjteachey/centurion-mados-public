@@ -12,6 +12,7 @@
 #include "Engine/Source/Gx/CGxDevice/Types.h"
 #include "Engine/Source/Gx/CGxFormat.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Gx/GxGraphicsProfile.h"
 #include "Engine/Source/Os/Gui.h"
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Os/System.h"
@@ -47,6 +48,58 @@ static bool s_hwChanged;
 
 // STATIC: 0x00CABCBE
 static bool s_hwDetect;
+static bool s_keepEffects;
+
+#ifdef WOWDECOMP_VULKAN
+bool MadosGraphics::QueryHardware(MadosGraphics::Hardware& hw) {
+    hw.threads = OsGetNumberOfProcessors();
+    hw.ramMiB = uint32_t(OsGetPhysicalMemory() >> 20);
+    return QueryAdapter(hw);
+}
+
+namespace {
+bool HasSavedGraphics() {
+    // Inspect Config.wtf before the engine registers defaults. The launcher
+    // can already have written gxApi and the realm into a new profile.
+    if (CVar::Lookup("videoOptionsVersion")) return true;
+    for (const auto& option : MadosGraphics::settings)
+        if (CVar::Lookup(option.name)) return true;
+    return false;
+}
+
+void ConfigureFirstLaunch(CVar* request, bool saved, const CGxFormat& format) {
+    if (!request) return;
+    const auto action = MadosGraphics::Plan(request->m_intValue, saved);
+    if (action == MadosGraphics::Skip) return;
+    if (action == MadosGraphics::Detect) {
+        MadosGraphics::Hardware hw;
+        hw.width = format.m_size.x;
+        hw.height = format.m_size.y;
+        if (!MadosGraphics::QueryHardware(hw)) {
+            GxLog("Mados auto-detect deferred, no active Vulkan adapter");
+            return;
+        }
+        const auto level = MadosGraphics::Recommend(hw);
+        // Seed unregistered variables exactly as SET lines from Config.wtf.
+        // Registration then applies normal validation, callbacks and defaults.
+        for (const auto& option : MadosGraphics::settings) {
+            const char* value = option.values[level];
+            if (CVar* var = CVar::Lookup(option.name))
+                var->Set(value, true, false, false, true);
+            else
+                CVar::Register(option.name, "", 0, value, nullptr, CATEGORY_DEFAULT, true, nullptr, false);
+        }
+        const char* names[] = {"Low", "Fair", "Good", "High", "Ultra"};
+        GxLog("Mados auto-detect %s, %ux%u, %u threads, %u MiB RAM, %u MiB local, discrete=%d",
+              names[level], hw.width, hw.height, hw.threads, hw.ramMiB, hw.localMiB, int(hw.discrete));
+    } else {
+        GxLog("Mados auto-detect preserved saved graphics settings");
+    }
+    s_keepEffects = true;
+    request->Set("0", true, false, false, true);
+}
+}
+#endif
 
 // STATIC: 0x00CABCC0
 static int32_t s_defaultsApplied;
@@ -171,7 +224,8 @@ Hardware* ConsoleGetHardware() {
 // VERIFY: a072ef73 auto
 // OFFSET: 0x00769D10
 int32_t ConsoleDeviceHardwareChanged() {
-    return s_hwDetect || s_hwChanged;
+    // The two startup default handlers would replace the detected Effects values.
+    return !s_keepEffects && (s_hwDetect || s_hwChanged);
 }
 
 // VERIFY: ce2a0330 auto
@@ -310,6 +364,18 @@ void RemoveConsoleDeviceDefaultCallback(void (*callback)(OPTION_PAGE page)) {
 // OFFSET: 0x0076AB80
 void ConsoleDeviceInitialize(const char* title, bool unused_a2, bool unused_a3) {
     GxLogOpen();
+    s_keepEffects = false;
+#ifdef WOWDECOMP_VULKAN
+    const bool savedGraphics = HasSavedGraphics();
+    const bool hadResolution = CVar::Lookup("gxResolution") != nullptr;
+    const bool hadVSync = CVar::Lookup("gxVSync") != nullptr;
+    const bool hadTriple = CVar::Lookup("gxTripleBuffer") != nullptr;
+    // A fresh launcher config includes gxVSync alone. It must not suppress desktop sizing.
+    const bool savedDisplay = hadResolution || CVar::Lookup("gxWindow") ||
+        CVar::Lookup("gxMaximize") || hadTriple;
+    CVar* detect = CVar::Register("madosAutoDetect", "Set to 1 to detect Effects and enable triple buffering on next launch",
+        1, "-1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+#endif
 
     s_cvHwDetect = CVar::Register("hwDetect", "do hardware detection", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     ConsoleDetectDetectHardware(s_hardware, s_hwChanged);
@@ -326,6 +392,9 @@ void ConsoleDeviceInitialize(const char* title, bool unused_a2, bool unused_a3) 
 
     ConsoleDetectSetDefaultsFormat(s_defaults, s_hardware);
     RegisterGxCVars();
+#ifdef WOWDECOMP_VULKAN
+    const CGxFormat configuredDisplay = s_requestedFormat;
+#endif
     ConsoleCommandRegister("gxRestart", CCGxRestart, CATEGORY_GRAPHICS, nullptr);
 
     GxAdapterMonitorModes(s_gxMonitorModes);
@@ -372,6 +441,17 @@ void ConsoleDeviceInitialize(const char* title, bool unused_a2, bool unused_a3) 
         s_requestedFormat = *s_defaults.m_format;
         s_requestedFormat.m_window = s_cvGxWindow->m_intValue != 0;
         s_requestedFormat.m_maximize = s_cvGxMaximize->m_intValue != 0;
+#ifdef WOWDECOMP_VULKAN
+        if (detect && detect->m_intValue == -1 && savedDisplay && !s_hwChanged &&
+            !CmdLineGetBool(static_cast<CMDOPT>(CMD_HW_DETECT))) {
+            if (hadResolution) s_requestedFormat.m_size = configuredDisplay.m_size;
+            if (hadTriple) s_requestedFormat.m_backBufferCount = configuredDisplay.m_backBufferCount;
+        }
+        // Keep the launcher's initial sync setting even if the Vulkan adapter
+        // differs from the previous client's and hardware detection reset the format.
+        if (detect && detect->m_intValue == -1 && hadVSync)
+            s_requestedFormat.m_vsync = configuredDisplay.m_vsync;
+#endif
         SetGxCVars(s_requestedFormat);
     }
 
@@ -405,6 +485,27 @@ void ConsoleDeviceInitialize(const char* title, bool unused_a2, bool unused_a3) 
     s_requestedFormat.m_hwTnL = !CmdLineGetBool(CMD_SW_TNL);
 
     bool window = s_cvGxWindow->m_intValue != 0;
+#ifdef WOWDECOMP_VULKAN
+    const bool detecting = api == GxApi_Vulkan && detect &&
+        MadosGraphics::Plan(detect->m_intValue, savedGraphics) == MadosGraphics::Detect;
+    if (detecting && detect->m_intValue == -1 &&
+        !savedDisplay && desktop.m_size.x > 0 && desktop.m_size.y > 0 &&
+        !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_800x600)) && !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1024x768)) &&
+        !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1280x960)) && !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1280x1024)) &&
+        !CmdLineGetBool(static_cast<CMDOPT>(CMD_RES_1600x1200)) && !CmdLineGetBool(static_cast<CMDOPT>(CMD_FULL_SCREEN))) {
+        s_requestedFormat.m_size = desktop.m_size;
+        s_requestedFormat.m_refreshRate = desktop.m_refreshRate;
+        s_requestedFormat.m_colorFormat = s_desktopFormat.m_colorFormat;
+        s_requestedFormat.m_maximize = true;
+        window = true;
+    }
+    // A new Vulkan profile starts unsynced, including windowed and explicit resolutions.
+    // An explicit Auto Detect rerun leaves the player's VSync choice alone.
+    if (detecting && detect->m_intValue == -1) s_requestedFormat.m_vsync = 0;
+    // gxTripleBuffer is latched. Set the format before creating the device
+    // so explicit detection and profiles with a saved display take effect now.
+    if (detecting) s_requestedFormat.m_backBufferCount = 2;
+#endif
 
     if (CmdLineGetBool(CMD_FULL_SCREEN)) {
         window = false;
@@ -509,6 +610,10 @@ void ConsoleDeviceInitialize(const char* title, bool unused_a2, bool unused_a3) 
             s_defaults.unk_0019 = g_theGxDevicePtr->Caps().m_shaderTargets[4] != 0;
         }
 
+#ifdef WOWDECOMP_VULKAN
+        if (g_theGxDevicePtr->DeviceApi() == GxApi_Vulkan)
+            ConfigureFirstLaunch(detect, savedGraphics, format);
+#endif
         char version[32];
         SStrPrintf(version, sizeof(version), "%d", 3);
         s_cvVideoOptionsVersion->Set(version, true, false, false, true);

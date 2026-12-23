@@ -1532,12 +1532,12 @@ void CWorldScene::ClearObjectFadeoutList() {
 
 // VERIFY: ca15b88d auto
 // OFFSET: 0x00783180
-void World::UnloadMap() {
+void World::UnloadMap(bool keepWorldObjects) {
     HD::CataWmoStreaming::Invalidate();
     CWorldScene::ClearObjectFadeoutList();
 
     if (CMap::bActive) {
-        CMap::Unload();
+        CMap::Unload(keepWorldObjects);
     }
 
     CWorldScene::s_viewerMapObjDef = nullptr;
