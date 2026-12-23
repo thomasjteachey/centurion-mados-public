@@ -32,6 +32,7 @@ std::mutex s_lock;
 std::unordered_set<const void*> s_patched; // CM2Shared
 std::unordered_set<const void*> s_object;  // CM2Model of world objects
 std::unordered_set<const void*> s_interior; // Claude J1: CM2Model of doodads in interior building groups
+std::unordered_set<const void*> s_mapDoodad; // CM2Model of map doodads (ADT and building decor)
 std::atomic<CVar*> s_lampsDay(nullptr);      // Claude J1: hdLampsDay
 std::atomic<CVar*> s_lampStable(nullptr);    // Claude LV15: hdLampStable
 // Claude LV15: CM2Light of map decor models, and their lock. Never destroyed: a static CM2Light (HdLampNative's proxies)
@@ -232,6 +233,19 @@ void HD::ExtraLamps::SetInteriorModel(const void* model, bool interior) { // Cla
     std::lock_guard<std::mutex> guard(s_lock);
     if (interior) s_interior.insert(model);
     else s_interior.erase(model);
+}
+
+void HD::ExtraLamps::SetMapDoodadModel(const void* model, bool doodad) {
+    if (!model) return;
+    std::lock_guard<std::mutex> guard(s_lock);
+    if (doodad) s_mapDoodad.insert(model);
+    else s_mapDoodad.erase(model);
+}
+
+bool HD::ExtraLamps::IsMapDoodadModel(const void* model) {
+    if (!model) return false;
+    std::lock_guard<std::mutex> guard(s_lock);
+    return s_mapDoodad.count(model) != 0;
 }
 
 float HD::ExtraLamps::DoodadLightScale(const void* model) { // Claude J1

@@ -40,6 +40,11 @@ float LightScale(const void* shared, uint32_t index, uint32_t count, const void*
 // decor (ADT and building doodads, CM2Model flag 0x8000) follow the night too, except a doodad of an interior building
 // group (MAPOBJ_FLAG_INTERIOR, set by CMapObj::CreateRefs): hdLampsDay = how much stays by day (default 0, 1 = Blizzard).
 void SetInteriorModel(const void* model, bool interior); // CMapObj::CreateRefs; false when the model is destroyed
+// 2026-12-23: flag 0x8000 only means a world transform (creatures, the items they hold, missiles and spell effects set
+// it too), so the doodad models are registered where the map creates them (Map.cpp, MapDoodadDef.cpp). Only these
+// follow the night: an NPC's torch stays lit by day.
+void SetMapDoodadModel(const void* model, bool doodad); // false when the model is destroyed
+bool IsMapDoodadModel(const void* model);
 // Colour scale (0..1) of the Blizzard lights of a map-decor model now; -1 = left to Blizzard (interior, or hdLampsDay 1).
 float DoodadLightScale(const void* model);
 

@@ -1,5 +1,6 @@
 #include "WoW/Source/WorldClient/HD/HdGpuFixed.h" // Claude B4
 #include "MapDoodadDef.h"
+#include "Engine/Source/Model2/HdExtraLamps.h"
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Light.h"
 #include "Engine/Source/Model2/M2Model.h"
@@ -241,6 +242,7 @@ void CMapDoodadDef::CreateModel(const char* fileName, CMapDoodadDef* doodadDef, 
     }
 
     model->m_fFlags |= 0x8000;
+    HD::ExtraLamps::SetMapDoodadModel(model, true); // its lights follow the night (hdLampsDay)
     model->m_worldTransform = doodadDef->m_mat;
     doodadDef->m_model->SetEventCallback(reinterpret_cast<void*>(CMapStaticEntity::ModelEventCallback), reinterpret_cast<uintptr_t>(doodadDef));
     doodadDef->m_model->m_lightingCallback = CMapStaticEntity::ModelLightingCallback;

@@ -2556,7 +2556,9 @@ void CM2Model::AnimateST() {
     }
 
     // Preview models also have world transforms. Only map decor follows the world clock.
-    const bool worldDoodad = this->m_scene == World::s_m2Scene && (this->m_fFlags & 0x8000);
+    // Map decor only: flag 0x8000 alone is any world transform (an NPC and the torch it holds too). Looked up only for
+    // models with lights.
+    const bool worldDoodad = data->m_lights.m_count && this->m_scene == World::s_m2Scene && (this->m_fFlags & 0x8000) && HD::ExtraLamps::IsMapDoodadModel(this);
 
     for (uint32_t i = 0; i < data->m_lights.m_count; i++) {
         M2ModelLight* light = &this->m_lights[i];
@@ -6915,6 +6917,7 @@ CM2Model::~CM2Model() {
 #endif
     HD::ExtraLamps::SetObjectModel(this, false); // HD
     HD::ExtraLamps::SetInteriorModel(this, false); // Claude J1
+    HD::ExtraLamps::SetMapDoodadModel(this, false);
     CM2Model* model30 = this->m_model30;
 
     if (model30 && model30->m_refCount-- == 1) {

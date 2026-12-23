@@ -3,6 +3,7 @@
 #include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
 #include "WoW/Source/WorldClient/HD/HdDetailDoodad.h"
 #include "Map.h"
+#include "Engine/Source/Model2/HdExtraLamps.h"
 #include "WoW/Source/WorldClient/HD/HdGpuFixed.h"
 #include "WoW/Source/WorldClient/HD/HdGpuScene.h" // Claude voie B
 #include "WoW/Source/WorldClient/HD/HdCataMirror.h" // Claude LV31
@@ -2672,6 +2673,7 @@ CMapDoodadDef* CMap::CreateDoodadDef(const char* fileName, SMDoodadDef* doodadDe
 
     if (model) {
         model->m_fFlags |= 0x8000;
+        HD::ExtraLamps::SetMapDoodadModel(model, true); // its lights follow the night (hdLampsDay)
         model->m_worldTransform = mapDoodadDef->m_mat;
         mapDoodadDef->m_model->SetEventCallback(reinterpret_cast<void*>(CMapStaticEntity::ModelEventCallback), reinterpret_cast<uintptr_t>(mapDoodadDef));
         mapDoodadDef->m_model->m_lightingCallback = CMapStaticEntity::ModelLightingCallback;
@@ -2755,6 +2757,7 @@ CMapDoodadDef* CMap::CreateDoodadDef(uint32_t doodadRef, SMODoodadDef* doodadDef
 
     if (model) {
         model->m_fFlags |= 0x8000;
+        HD::ExtraLamps::SetMapDoodadModel(model, true); // its lights follow the night (hdLampsDay)
         model->m_worldTransform = mapDoodadDef->m_mat;
         mapDoodadDef->m_model->SetEventCallback(reinterpret_cast<void*>(CMapStaticEntity::ModelEventCallback), reinterpret_cast<uintptr_t>(mapDoodadDef));
         mapDoodadDef->m_model->m_lightingCallback = CMapStaticEntity::ModelLightingCallback;
