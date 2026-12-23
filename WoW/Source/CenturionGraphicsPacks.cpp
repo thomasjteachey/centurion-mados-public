@@ -233,9 +233,10 @@ bool Request(uint32_t pack, bool enabled) {
     return true;
 }
 
-// Called from the world update loop after pending asset reads finish.
-extern bool Refresh(uint32_t previous, uint32_t requested);
+// Swaps the pack-dependent tables and reloads models; CenturionPackRefresh.cpp.
+bool Refresh(uint32_t previous, uint32_t requested);
 
+// Called from the world update loop after pending asset reads finish.
 bool ApplyPending() {
     if (s_requested == s_active || !ClntObjMgrGetActivePlayerObj()) {
         return false;

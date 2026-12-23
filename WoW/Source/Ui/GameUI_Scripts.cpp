@@ -5431,8 +5431,6 @@ static int32_t Script_GameMovieFinished(lua_State* L) {
     return 0;
 }
 
-// VERIFY: f280f677 auto
-// OFFSET: 0x005222E0
 static int32_t Script_CenturionGetGraphicsPacks(lua_State* L) {
     if (!CenturionGraphicsPacks::Available()) {
         return 0;
@@ -5454,6 +5452,8 @@ static int32_t Script_CenturionSetGraphicsPack(lua_State* L) {
     return 1;
 }
 
+// VERIFY: f280f677 auto
+// OFFSET: 0x005222E0
 static int32_t Script_ReloadUI(lua_State* L) {
     if (lua_tainted && CGGameUI::m_simpleTop && !CGGameUI::m_simpleTop->unused_1250) {
         CGGameUI::ShowBlockedActionFeedback(nullptr, 1);

@@ -2,9 +2,6 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrRigid.h"
 #endif
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
-#ifdef WOWDECOMP_VULKAN
-#include "Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/source/torch_lights.h"
-#endif
 #include "MapObj.h"
 #include "Engine/Source/Model2/HdExtraLamps.h" // Claude J1
 #include <cstdlib>
@@ -873,18 +870,6 @@ void CMapObj::TransformPortal(SMOPortal* portal, SPortalExt* portalExt) {
 void CWorldScene::SetupLighting(CM2Lighting* lighting, C3Vector* view) {
 #ifdef WOWDECOMP_VULKAN
     HD::Lamp::Native::Repair(lighting);
-    // Keep the original four-light path for every light except this frame's
-    // promoted torches. This lighting list is local to the WMO group.
-    const auto& torches = HD::Lumen::heldTorches;
-    if (torches.count) {
-        uint32_t kept = 0;
-        for (uint32_t i = 0; i < lighting->m_lightCount; ++i) {
-            if (torches.Contains(lighting->m_lights[i])) continue;
-            lighting->m_lights[kept] = lighting->m_lights[i];
-            lighting->m_lightDist[kept++] = lighting->m_lightDist[i];
-        }
-        lighting->m_lightCount = kept;
-    }
     HD::Lamp::Native::SnapshotDraw(HD::Lamp::Native::SlotMask(lighting,true));
 #endif
     if (CShaderEffect::s_enableShaders) {

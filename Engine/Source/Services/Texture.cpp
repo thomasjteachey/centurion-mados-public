@@ -1861,8 +1861,6 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data, bool preserveGxHandle
     return 1;
 }
 
-// VERIFY: 85a7ce70 manual
-// OFFSET: 0x004B7E80
 void TextureRefreshAssetPacks(uint32_t changed) {
     AsyncFileReadWaitAll();
     for (auto* texture = s_textureList.Head(); !s_textureList.IsEnd(texture); texture = s_textureList.RawNext(texture)) {
@@ -1894,6 +1892,8 @@ void TextureRefreshAssetPacks(uint32_t changed) {
     }
 }
 
+// VERIFY: 85a7ce70 manual
+// OFFSET: 0x004B7E80
 void AsyncTextureSuccessCallback(CTexture* texture) {
     if (!PumpBlpTextureAsync(texture, texture->m_asyncObject->m_buffer)) {
         if (!texture->m_status.IsEmpty()) {

@@ -766,14 +766,14 @@ int ForEveryRunOnceWTF::FileNameCompare(const void* a, const void* b) {
     return SStrSortUTF8I(*static_cast<char* const*>(a), *static_cast<char* const*>(b), STORM_MAX_STR);
 }
 
-// VERIFY: f04c040b auto
-// OFFSET: 0x00403340
 void ClientApplyGraphicsPackSelection(uint32_t selection) {
     SFile::SetAssetPackSelection(selection, [] {
         LoadMopaqFileSigningData(CVar::Lookup("locale")->m_stringValue.m_str, false);
     });
 }
 
+// VERIFY: f04c040b auto
+// OFFSET: 0x00403340
 static int32_t ClientIdle(const void* data, void* param) {
     ClientGameTimeTickHandler(data, param);
     Player_C_ZoneUpdateHandler(data, param);

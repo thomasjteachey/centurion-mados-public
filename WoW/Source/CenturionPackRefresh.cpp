@@ -33,6 +33,8 @@ namespace {
 constexpr uint32_t Models = HD_Creatures | HD_Players;
 constexpr uint32_t Terrain = HD_Textures | HD_Battlegrounds | Alt_World;
 constexpr uint32_t SpellAssets = HD_Creatures | HD_Spells;
+// Every Pack bit set: the largest key a TableVariants can produce.
+constexpr uint32_t AllPacks = (Forever_Skyboxes << 1) - 1;
 
 // Render objects and sounds can retain pointers into a previous table. Keep one
 // immutable set for each relevant pack combination until the client exits.
@@ -97,7 +99,7 @@ private:
 
     WowClientDB<T>& m_table;
     uint32_t m_mask;
-    std::array<std::unique_ptr<WowClientDB<T>>, 128> m_variants{};
+    std::array<std::unique_ptr<WowClientDB<T>>, AllPacks + 1> m_variants{};
 };
 
 template<class T> TableVariants(WowClientDB<T>&, uint32_t) -> TableVariants<T>;
@@ -149,17 +151,23 @@ int32_t RefreshWorldObject(WOWGUID guid, void* context) {
 
 } // namespace
 
+// CENTURION_VERIFY_GRAPHICS_PACKS=1 turns on the startup trace and pack smoke test.
+static bool VerifyRequested() {
+    static const bool requested = [] {
+        const char* value = std::getenv("CENTURION_VERIFY_GRAPHICS_PACKS");
+        return value && std::string_view(value) == "1";
+    }();
+    return requested;
+}
+
 void TraceStartup(const char* stage) {
-    const char* enabled = std::getenv("CENTURION_VERIFY_GRAPHICS_PACKS");
-    if (enabled && std::string_view(enabled) == "1") {
-        std::ofstream trace("CenturionOptions/LiveGraphics.trace.txt", std::ios::app);
-        trace << stage << char(10);
+    if (VerifyRequested()) {
+        std::ofstream("CenturionOptions/LiveGraphics.trace.txt", std::ios::app) << stage << '\n';
     }
 }
 
 void VerifyStartupSelections() {
-    const char* enabled = std::getenv("CENTURION_VERIFY_GRAPHICS_PACKS");
-    if (!enabled || std::string_view(enabled) != "1") {
+    if (!VerifyRequested()) {
         return;
     }
     std::ofstream report("CenturionOptions/LiveGraphics.smoke.txt", std::ios::trunc);

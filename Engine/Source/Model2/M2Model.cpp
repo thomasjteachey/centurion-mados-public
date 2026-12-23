@@ -2,10 +2,6 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrRigid.h"
 #endif
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
-#ifdef WOWDECOMP_VULKAN
-#include "Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/source/torch_lights.h"
-#include "WoW/Common/ComponentCore/Types.h"
-#endif
 #include "Engine/Source/Model2/HdExtraLamps.h"
 #include <algorithm>
 #include <cctype>
@@ -2606,26 +2602,6 @@ void CM2Model::AnimateST() {
         HD::ExtraLamps::NoteDoodadLight(&light->m_light, worldDoodad); // Claude LV15: hdLampStable
 #ifdef WOWDECOMP_VULKAN
         HD::Lamp::Native::Track(&light->m_light,reinterpret_cast<uintptr_t>(this));
-        // Sample the animated flame, including its colour track and the carrier's fade.
-        // This runs before WMO rendering, even on maps that never draw any terrain.
-        auto& torches = HD::Lumen::heldTorches;
-        if (torches.limit && visible && lightData->m_type == M2LIGHT_POINT && parent &&
-            this->m_scene == World::s_m2Scene &&
-            (this->m_attachmentId == ATTACH_HANDRIGHT || this->m_attachmentId == ATTACH_HANDLEFT) &&
-            this->m_shared->m_fileNameWithoutPath && torches.IsTorchModel(this->m_shared->m_fileNameWithoutPath)) {
-            const auto& p = light->m_light.m_pos;
-            const auto& c = light->m_light.m_dirColor;
-            const auto& camera = CWorldScene::s_activeWorldView;
-            const float x = p.x - camera.x, y = p.y - camera.y, z = p.z - camera.z;
-            const float peak = std::max({c.x, c.y, c.z});
-            if (peak > 0 && std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z)) {
-                const float reach = HD::PointLightRadius(peak);
-                if (std::isfinite(reach))
-                    torches.Offer(&light->m_light, x*x + y*y + z*z,
-                        {0, {p.x, p.y, p.z}, {std::max(0.f, c.x), std::max(0.f, c.y), std::max(0.f, c.z)},
-                         1.f, HD::Lumen::Source::kMinEffectNearYards, reach});
-            }
-        }
 #endif
     }
 
