@@ -831,6 +831,10 @@ frame:SetScript("OnShow", function(self)
 	Layout();
 	UpdateItems();
 	Place();
+	-- Toplevel frames are raised on show only if they overlap something, and
+	-- the first show comes before Place: raise again now that it has a spot,
+	-- or it stays under the minimap buttons (MEDIUM, above level 1).
+	self:Raise();
 	if ( updateContainerFrameAnchors ) then
 		updateContainerFrameAnchors();
 	end
@@ -1359,14 +1363,17 @@ end
 
 -- Forever keeps the Clean Up button on the backpack and the settings menu on
 -- every bag's portrait when bags are separate.
-local backpackSort = MakeSortButton("ContainerFrameBackpackSortButton", UIParent, 24, 22);
+-- On the 3.3.5 backpack it sits in the gap between the title bar and the
+-- first row: flush with the grid's right edge (items end 12 px in), under
+-- the close button, square so Forever's icon keeps its shape.
+local backpackSort = MakeSortButton("ContainerFrameBackpackSortButton", UIParent, 20, 20);
 backpackSort:Hide();
 
 hooksecurefunc("ContainerFrame_GenerateFrame", function(containerFrame, size, id)
 	if ( id == 0 ) then
 		backpackSort:SetParent(containerFrame);
 		backpackSort:ClearAllPoints();
-		backpackSort:SetPoint("TOPRIGHT", containerFrame, "TOPRIGHT", -36, -23);
+		backpackSort:SetPoint("TOPRIGHT", containerFrame, "TOPRIGHT", -12, -28);
 		backpackSort:SetFrameLevel(containerFrame:GetFrameLevel() + 5);
 		backpackSort:Show();
 	elseif ( backpackSort:GetParent() == containerFrame ) then
