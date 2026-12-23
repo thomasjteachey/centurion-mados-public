@@ -1,0 +1,10 @@
+#pragma once
+
+namespace CenturionClient {
+
+inline constexpr char OptionsScript[] = R"centurion(@CENTURION_Options@)centurion";
+inline constexpr char ComboPointsScript[] = R"centurion(@CENTURION_ComboPoints@)centurion";
+inline constexpr char GamePadOptionsScript[] = R"centurion(@CENTURION_GamePadOptions@)centurion";
+inline constexpr char QuickKeybindScript[] = R"centurion(@CENTURION_QuickKeybind@)centurion";
+
+}

@@ -1,0 +1,50 @@
+#version 450
+// The mask is white. The target clears red and the mouseover clears green.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rgba8, set = 0, binding = 0) uniform image2D frame;
+layout(set = 0, binding = 1) uniform sampler2D mask;
+layout(push_constant) uniform Params {
+    vec4 target;
+    vec4 hover;
+    vec2 maskOffset;
+    uint swapRB;
+} params;
+
+vec2 coverage(vec2 uv) {
+    return 1.0 - textureLod(mask, uv, 0.0).rg;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 extent = imageSize(frame);
+    if (any(greaterThanEqual(pixel, extent))) return;
+
+    vec2 size = vec2(extent);
+    vec2 uv = (vec2(pixel) + 0.5) / size + params.maskOffset;
+    vec2 radius = max(size.y / 540.0, 1.0) / size;
+    const float d = 0.707;
+    const vec2 directions[8] = vec2[8](
+        vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1),
+        vec2(d, d), vec2(-d, d), vec2(d, -d), vec2(-d, -d)
+    );
+    vec2 here = coverage(uv);
+    vec2 thin = vec2(0);
+    float target = 0.0;
+    float hover = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        vec2 step = directions[i] * radius;
+        target = max(target, coverage(uv + step).r);
+        thin = max(thin, coverage(uv + step * 0.5));
+        hover = max(hover, coverage(uv + step * 0.75).g);
+    }
+
+    vec2 alpha = clamp(max(vec2(target, hover), thin) - here, 0.0, 1.0);
+    alpha *= vec2(params.target.a, params.hover.a);
+    float strength = max(alpha.r, alpha.g);
+    if (strength <= 0.0) return;
+
+    vec3 color = alpha.r >= alpha.g ? params.target.rgb : params.hover.rgb;
+    if (params.swapRB != 0) color = color.bgr;
+    vec4 scene = imageLoad(frame, pixel);
+    imageStore(frame, pixel, vec4(mix(scene.rgb, color, strength), scene.a));
+}

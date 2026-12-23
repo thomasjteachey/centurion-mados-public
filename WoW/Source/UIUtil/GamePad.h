@@ -1,0 +1,10 @@
+#pragma once
+
+class CGInputControl;
+class CGUnit_C;
+
+namespace GamePad {
+void RegisterCVars();
+void Update(CGInputControl& input, CGUnit_C* mover, float elapsed);
+void Reset(CGInputControl& input, bool dispatchReleases = false);
+}
