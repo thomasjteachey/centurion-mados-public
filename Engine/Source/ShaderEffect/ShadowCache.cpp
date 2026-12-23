@@ -24,6 +24,7 @@ namespace wxlvk::native::impl {
                                  uint64_t& different, uint64_t& nonFinite, float& maxDelta, uint64_t* detail = nullptr);
     void SetSunShadowCompareDump(const char* prefix); // Claude CACHE1c: next comparison also writes both images
 }
+namespace HD::VulkanShadows { bool FullCasters(); } // Claude FARSLICE: each band queried with its own extents
 #endif
 
 // HD: texture metadata is a sidecar: keep the original x64/x86 CShadowBand layout unchanged.
@@ -43,6 +44,12 @@ namespace {
     // drawn every N frames; between them it keeps its texture, its centre (m_lastPos) and the sun it was drawn with, so
     // the matrices PostUpdate builds still match the texture. 1 = every frame, the original path.
     int32_t s_farEvery=1;uint32_t s_farCounter=0;bool s_farValid=false;C3Vector s_farSun;
+    // Claude FARSLICE (2026-12-23): with the Vulkan shadows, band 2 is rebuilt as s_farEvery vertical strips, one a frame,
+    // into its second texture at a centre and sun fixed for the whole build (s_farBuildPos/Sun); the last strip swaps
+    // it in (m_current) with that centre and sun. Each frame pays 1/N of the band instead of the whole band every Nth
+    // frame (measured 12-23: 40-50 ms frames every 4th frame against 25-30 ms). The first build after a clear, a
+    // proof mode, PCF or the static layers keep the whole-band path (texture 0, m_current 0).
+    bool s_farSlicing=false;uint32_t s_farSlice=0;C3Vector s_farBuildPos,s_farBuildSun;
 #ifdef WOWDECOMP_VULKAN
     // GPT CACHE1: the reference is private to the proof and never published to samplers.
     CTexture* s_farCheckTexture = nullptr;
@@ -190,7 +197,7 @@ void CShadowCache::ConfigureSunCache(bool enabled,float degrees){
 }
 C3Vector CShadowCache::BandSunDirection(int32_t band){return band>=0&&band<3?ReadSun(band):s_sunDir;}
 void CShadowCache::ConfigureTexelSnap(bool enabled){s_texelSnap=enabled;}
-void CShadowCache::ConfigureFarEvery(int32_t every){every=every<1?1:(every>8?8:every);if(every!=s_farEvery){s_farEvery=every;s_farCounter=0;s_farValid=false;}} // Claude 2026-11-04 lot S3
+void CShadowCache::ConfigureFarEvery(int32_t every){every=every<1?1:(every>8?8:every);if(every!=s_farEvery){s_farEvery=every;s_farCounter=0;s_farValid=false;s_farSlice=0;}} // Claude 2026-11-04 lot S3 (FARSLICE: s_farSlice)
 
 void CShadowCache::ConfigureFarCheck(int32_t mode) {
 #ifdef WOWDECOMP_VULKAN
@@ -872,8 +879,29 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
         }
     } else {
         frame = CShadowCache::s_frameCounter;
+        // Claude FARSLICE: band 2 rebuilt one strip a frame (see s_farSlicing). Only after a whole-band draw (s_farValid),
+        // with no proof mode, PCF or static layers, and with each band queried alone (FullCasters: the terrain and
+        // building queries of a band then read only that band's extents, so a strip cannot narrow bands 0 and 1).
+        CShadowBand& farBand = CShadowCache::s_extShadowBands[2];
+        if (s_farValid && s_farEvery > 1) {   // a jump (teleport) far from the shown centre: the whole band at once
+            const float dx = pos.x - farBand.m_lastPos.x, dy = pos.y - farBand.m_lastPos.y, dz = pos.z - farBand.m_lastPos.z;
+            const float limit = farBand.m_radius * 0.25f;
+            if (dx * dx + dy * dy + dz * dz > limit * limit) s_farValid = false;
+        }
+#ifdef WOWDECOMP_VULKAN
+        const bool farSlices = s_farEvery > 1 && s_farValid && !s_farCheckMode && !s_staticActive
+            && !CShaderEffect::s_usePcfFiltering && farBand.m_textures[1] && HD::VulkanShadows::FullCasters();
+#else
+        const bool farSlices = false;
+#endif
+        if (!farSlices && farBand.m_current) {   // leaving the strips: back to texture 0, drawn whole at once
+            farBand.m_current = 0;
+            s_farValid = false;
+        }
+        if (!farSlices) s_farSlice = 0;
+        s_farSlicing = farSlices;
         // Claude 2026-11-04 lot S3: on a held frame band 2 is left out (m_lastBand stays 1: not queried, not drawn).
-        const bool hdFarHold = s_farEvery > 1 && s_farValid && (++s_farCounter % static_cast<uint32_t>(s_farEvery)) != 0;
+        const bool hdFarHold = !farSlices && s_farEvery > 1 && s_farValid && (++s_farCounter % static_cast<uint32_t>(s_farEvery)) != 0;
         if(g_hdShadowTrace){g_hdShadowTrace("sh.farHold",hdFarHold?1.f:0.f);g_hdShadowTrace("sh.farValid",s_farValid?1.f:0.f);g_hdShadowTrace("sh.farEvery",float(s_farEvery)); // Claude LT2
          HdTrace3("sh.sun.x","sh.sun.y","sh.sun.z",CShadowCache::s_sunDir);HdTrace3("sh.farSun.x","sh.farSun.y","sh.farSun.z",s_farSun);
          for(int b=0;b<3;++b){char k[3][24];for(int c=0;c<3;++c)std::snprintf(k[c],24,"sh.b%d.last.%c",b,'x'+c);HdTrace3(k[0],k[1],k[2],CShadowCache::s_extShadowBands[b].m_lastPos);}}
@@ -924,6 +952,12 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
                 querySun = s_farSun;
             }
 #endif
+            const bool farStrip = i == 2 && farSlices;   // Claude FARSLICE
+            if (farStrip) {
+                if (!s_farSlice) { s_farBuildPos = band.m_pos; s_farBuildSun = sun; }   // a build starts
+                band.m_pos = s_farBuildPos;
+                querySun = s_farBuildSun;
+            }
 
             data.m_pos[i] = band.m_pos;
 
@@ -936,6 +970,19 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
             data.m_texBounds[i][1] = 1.0f;
             data.m_texBounds[i][2] = 0.0f;
             data.m_texBounds[i][3] = 1.0f;
+
+            if (farStrip) {
+                // Strip s_farSlice of s_farEvery along x, on whole texels: the strip's ortho covers exactly its texels,
+                // so each texel is written as the whole-band draw writes it. Drawn into the texture not shown.
+                const uint32_t n = static_cast<uint32_t>(s_farEvery), size = CShadowCache::s_shadowSize;
+                const uint32_t t0 = size * s_farSlice / n, t1 = size * (s_farSlice + 1) / n;
+                const float r = data.m_radius[i], texel = 2.0f * r / static_cast<float>(size);
+                data.m_bounds[i][0] = -r + static_cast<float>(t0) * texel;
+                data.m_bounds[i][1] = -r + static_cast<float>(t1) * texel;
+                data.m_texBounds[i][0] = static_cast<float>(t0) / static_cast<float>(size);
+                data.m_texBounds[i][1] = static_cast<float>(t1) / static_cast<float>(size);
+                data.m_textureIndex[i] = band.m_current == 0 ? 1 : 0;
+            }
 
             CShadowCache::s_frustumCallback(data.m_frustums[i], data.m_matrices[i], band.m_dir, data, i, querySun);
             data.m_frustums[i].Extents(data.m_extents[i]);
@@ -953,7 +1000,7 @@ void CShadowCache::GatherBands(CShadowCacheQueryData& data, const C3Vector& pos,
 #ifdef WOWDECOMP_VULKAN
             if (i != 2 || !s_drawFarReference)
 #endif
-                band.m_lastPos = band.m_pos;
+                if (!farStrip) band.m_lastPos = band.m_pos;   // Claude FARSLICE: a strip's centre is shown only at the swap
             data.m_active[i] = 1;
             data.m_lastBand = i;
             useCullFrustum = 1;
@@ -1137,7 +1184,8 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
 
             target = TextureGetGxTex(CShadowCache::s_extDynShadow.m_textures[0], 1, nullptr);
         } else if (mode >= SHADOW_VERY_HIGH) {
-            target = TextureGetGxTex(band.m_textures[0], 1, nullptr);
+            // Claude FARSLICE: a band 2 strip goes into the texture not shown (GatherBands' m_textureIndex)
+            target = TextureGetGxTex(band.m_textures[i == 2 && s_farSlicing ? data.m_textureIndex[i] : 0], 1, nullptr);
         } else {
             target = TextureGetGxTex(band.m_textures[data.m_textureIndex[i]], 1, nullptr);
         }
@@ -1184,7 +1232,8 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
         constexpr bool renderedFromLayers = false;
 #endif
         const int32_t rendered = renderedFromLayers ? 1
-            : s_renderCallback(data, i, target, colorTarget, band.m_dir, RenderSun(i));
+            : s_renderCallback(data, i, target, colorTarget, band.m_dir,
+                i == 2 && s_farSlicing ? s_farBuildSun : RenderSun(i));   // Claude FARSLICE: the build's sun
         HDShadowDiag::PerfEnd(2+i,hdPerf);
 #ifdef WOWDECOMP_VULKAN
         if (checkStatic && renderedFromLayers) {
@@ -1405,7 +1454,14 @@ void CShadowCache::RenderBands(CShadowCacheQueryData& data) {
                 }
             }else{meta.texture[0]=s_sunDir;meta.valid[0]=true;}
         }
-        if(i==2&&mode>=SHADOW_VERY_HIGH){s_farValid=rendered!=0;s_farSun=RenderSun(2);s_farCounter=0;} // Claude 2026-11-04 lot S3
+        if(i==2&&mode>=SHADOW_VERY_HIGH&&s_farSlicing){
+            // Claude FARSLICE: a failed strip restarts the build (the shown texture stays); the last strip swaps it in
+            // with the centre and sun the whole build used, for PostUpdate's matrices (m_lastPos, ReadSun = s_farSun).
+            if(!rendered)s_farSlice=0;
+            else if(++s_farSlice>=static_cast<uint32_t>(s_farEvery)){
+                band.m_current=data.m_textureIndex[i];band.m_lastPos=s_farBuildPos;s_farSun=s_farBuildSun;s_farSlice=0;
+            }
+        }else if(i==2&&mode>=SHADOW_VERY_HIGH){s_farValid=rendered!=0;s_farSun=RenderSun(2);s_farCounter=0;} // Claude 2026-11-04 lot S3
         if(g_hdShadowTrace){char k[24];std::snprintf(k,sizeof k,"sh.b%d.drawn",i);g_hdShadowTrace(k,rendered?1.f:-1.f);} // Claude LT2
     }
     HDShadowDiag::Zone(-1);   // Claude GPU0 (mesure)
@@ -1510,7 +1566,7 @@ void CShadowCache::ClearBandTextures() {
     InvalidateStaticLayers();
 #endif
     ResetSunBands(); // HD: metadata cannot outlive the textures it describes
-    s_farValid=false;s_farCounter=0; // Claude 2026-11-04 lot S3: a cleared band 2 is redrawn at once
+    s_farValid=false;s_farCounter=0;s_farSlice=0; // Claude 2026-11-04 lot S3: a cleared band 2 is redrawn at once (FARSLICE: and its build restarts)
     if (CShadowCache::s_shadowMode <= SHADOW_MEDIUM) {
         CShadowCache::s_needsRebuild = 0;
         return;
@@ -1689,7 +1745,12 @@ void CShadowCache::Init() {
                 CShadowBand& band = CShadowCache::s_extShadowBands[i];
                 band.m_textures[0] = TextureCreate(GxTex_2d, size, size, 0, format, format, flags, nullptr, ShadowCacheTextureCallback, "ShadowCache", 0);
 
-                if (CShadowCache::s_shadowMode < SHADOW_VERY_HIGH) {
+                // Claude FARSLICE: band 2 also gets its second texture in the cascaded mode, where its strips are drawn.
+                if (CShadowCache::s_shadowMode < SHADOW_VERY_HIGH
+#ifdef WOWDECOMP_VULKAN
+                    || (i == 2 && !CShaderEffect::s_usePcfFiltering)
+#endif
+                ) {
                     band.m_textures[1] = TextureCreate(GxTex_2d, size, size, 0, format, format, flags, nullptr, ShadowCacheTextureCallback, "ShadowCache", 0);
                 }
 
