@@ -72,30 +72,34 @@ namespace wxlvk::vk::context::detail
         return formats[0];
     }
 
-    // Mailbox keeps only the newest completed image for the next refresh.
-    // FIFO is the guaranteed tear-free mode when Mailbox is unavailable.
+    // Vsync on: FIFO, one image per refresh, as D3D's presentation interval 1. The spec
+    // guarantees it on every surface. Vsync off: IMMEDIATE (uncapped, may tear), else
+    // Mailbox (uncapped, no tearing), else FIFO.
     static VkPresentModeKHR PickPresentMode(bool vsync, const std::vector<VkPresentModeKHR>& modes,
                                             const char*& why)
     {
+        if (vsync)
+        {
+            why = "vsync is on";
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
         bool immediate = false, mailbox = false;
         for (VkPresentModeKHR mode : modes)
         {
             if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) immediate = true;
             if (mode == VK_PRESENT_MODE_MAILBOX_KHR) mailbox = true;
         }
-        if (!vsync && immediate)
+        if (immediate)
         {
             why = "vsync is off and IMMEDIATE is supported";
             return VK_PRESENT_MODE_IMMEDIATE_KHR;
         }
         if (mailbox)
         {
-            why = vsync ? "vsync is on and Mailbox is supported"
-                        : "vsync is off and IMMEDIATE is unavailable";
+            why = "vsync is off and IMMEDIATE is unavailable";
             return VK_PRESENT_MODE_MAILBOX_KHR;
         }
-        why = vsync ? "vsync is on and Mailbox is unavailable"
-                    : "neither IMMEDIATE nor Mailbox is available";
+        why = "vsync is off but only FIFO is available";
         return VK_PRESENT_MODE_FIFO_KHR;
     }
 
