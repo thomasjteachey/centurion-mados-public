@@ -117,6 +117,12 @@ CVar* missileReach=nullptr;
 CVar* missileImpact=nullptr;
 CVar* spellGain=nullptr;
 CVar* spellPure=nullptr;
+// Held lights (2026-12-23): the native point lights Lumen has no lamp for (an NPC's torch, a held lantern, a fire not in
+// the catalogue) light terrain and models natively but never a building: CMapObjDefGroup::SelectLights gives a WMO
+// only the map light and its own lights. They join the spell lights as moving lights on WMO walls and interiors.
+CVar* nativeLights=nullptr;
+CVar* nativeReach=nullptr;
+CVar* nativeGain=nullptr;
 struct ScanState {const HD::Lumen::Source::LampCatalog* catalogue=nullptr;int map=-1;};
 std::vector<std::array<int32_t,4>> scanSeen;
 bool ScanLight(void* user,const HD::CachedLight& light) {
@@ -166,6 +172,9 @@ void RegisterOnce() {
     {static bool hdDef1Once=false;if(!hdDef1Once){hdDef1Once=true;if(lampScan&&lampScan->m_intValue!=0)lampScan->InternalSet("0",true,false,false,false);}} // Claude DEF1: diagnostic journal off at every start (a test never leaves it on)
     lampForever=Register("hdLvLampForever","Lumen R2 lamps: 1 = recognised lamps take the For Ever colour and leave ground and models to For Ever (default), 0 = R2 keeps its own colours and lights every class of hdLvLampClasses","1",true);
     lightsLumen=Register("hdLightsLumen","HD + Lumen (Claude LV39): 1 = hdLights 1 leaves out of the ground the lamps Lumen lights itself with their shadows (catalogue lamps), keeps every other native light (NPC torches, fires) per pixel; 0 = hdLights lights every lamp, the For Ever light doubled with Lumen's (default, Max's choice 16 nov)","0",true);
+    nativeLights=Register("hdLvNativeLights","Lumen R2: the nearest native point lights with no catalogue lamp (NPC torches, held lights) that light building walls and interiors, 0 = off (default 8)","8",true);
+    nativeReach=Register("hdLvNativeReach","Lumen R2: reach in yards on buildings of a torch-strength held light (default 10)","10",true);
+    nativeGain=Register("hdLvNativeGain","Lumen R2: multiplier on held light intensity on buildings (default 1)","1",true);
     HD::SetLumenLampTest(LumenLightsGround);
     Status(lampInfo,"off");
 }
@@ -213,8 +222,10 @@ bool VisitLight(void* user,const HD::CachedLight& light) {
 struct LastAudit {std::array<HD::Lumen::SurfacePolicy,1024> policies{};uint32_t count=0,applied=0;int age=1000;};
 LastAudit lastAudit;
 constexpr int kKeepAuditFrames=120;
+void FillNativeLights(int map); // held lights, below FillGameSpells
 // Called by R2 after the opaque world (same thread, same frame as HdLights' gather).
 bool RefreshPolicy(void*,uint64_t,HD::Lumen::NativeFrame& n) {
+    FillNativeLights(n.environment.mapId);
     LampAudit a;a.catalogue=HD::Lumen::Client::Catalogue();a.out=&n;a.map=n.environment.mapId;
     lumenMap=a.map; // Claude LV39: the map LumenLightsGround matches in
     a.applied=kAllClasses&~AllowedClasses();
@@ -356,6 +367,58 @@ void FillGameSpells(const float* camPos,double now) {
             std::fclose(f);
         }
     }
+}
+// Held lights (see nativeLights): ids 0x04000000 | a hash of the native light, so a torch keeps its Lumen slot (and its
+// fade) while its model lives. The missiles use 0x08000000 | n. LvSuite marks these slots as already lighting terrain
+// and models (HdLights and CM2Scene::SelectLights do), so Lumen adds them to WMO walls and interiors only.
+namespace { // the same unnamed namespace as RefreshPolicy, which calls FillNativeLights
+constexpr uint32_t kNativeLightId=0x04000000u,kNativeLightKind=0x0C000000u;
+struct NativeGather {const HD::Lumen::Source::LampMap* map=nullptr;float cam[3]={};std::vector<std::pair<float,HD::Lumen::Source::EffectLamp>> found;};
+std::vector<HD::Lumen::Source::EffectLamp> lastNative;
+int lastNativeAge=1000;
+bool VisitNative(void* user,const HD::CachedLight& light) {
+    auto& g=*static_cast<NativeGather*>(user);
+    const float* c=light.colourTimesIntensity;const float* p=light.position;
+    const float top=std::max({c[0],c[1],c[2]});
+    if(!(top>1e-4f)||!std::isfinite(top)||!std::isfinite(p[0])||!std::isfinite(p[1])||!std::isfinite(p[2])) return true;
+    float d2=0;for(int k=0;k<3;++k){float a=p[k]-g.cam[k];d2+=a*a;}
+    if(d2>80.f*80.f) return true;
+    // a catalogue lamp already lights buildings with its shadow cube; HdLights merges lights 2.5 yd apart, so a merged
+    // native lamp can sit up to that far from its catalogue entry
+    bool known=false;
+    if(g.map) HD::Lumen::Source::ForEachLampNear(*g.map,p[0],p[1],2.5f,[&](uint32_t,const HD::Lumen::Source::lampfile::Lamp& l){
+        float d=0;for(int k=0;k<3;++k){float a=p[k]-l.position[k];d+=a*a;}if(d<=2.5f*2.5f) known=true;});
+    if(known) return true;
+    HD::Lumen::Source::EffectLamp l{};
+    uint64_t o=light.owner;uint32_t h=uint32_t(o^(o>>32));h=(h*2654435761u)>>6;
+    l.id=kNativeLightId|(h&0x03FFFFFFu);
+    std::memcpy(l.position,p,sizeof l.position);
+    for(int k=0;k<3;++k) l.colour[k]=std::clamp(c[k]/top,0.f,1.f);
+    const float gain=nativeGain?std::clamp(nativeGain->m_floatValue,0.f,4.f):1.f;
+    const float reach=nativeReach?std::clamp(nativeReach->m_floatValue,1.f,40.f):10.f;
+    l.intensity=gain*std::min(top,4.f);
+    l.nearYards=0.5f;
+    l.surfaceReach=std::clamp(reach*std::sqrt(top/1.4f),3.f,24.f); // 1.4 = the held torch (Club_1H_Torch_A_01: 0.47 x 3)
+    g.found.push_back({d2,l});
+    return true;
+}
+void FillNativeLights(int map) {
+    gameSpellLights.erase(std::remove_if(gameSpellLights.begin(),gameSpellLights.end(),[](const auto& l){return (l.id&kNativeLightKind)==kNativeLightId;}),gameSpellLights.end());
+    const int wanted=nativeLights?std::clamp(nativeLights->m_intValue,0,16):8;
+    if(wanted<=0||!World::s_m2Scene) {lastNative.clear();return;}
+    NativeGather g;
+    const auto* cat=HD::Lumen::Client::Catalogue();
+    g.map=cat?cat->Map(map):nullptr;
+    const auto& cam=DayNight::g_dnInfo.m_cameraPos;g.cam[0]=cam.x;g.cam[1]=cam.y;g.cam[2]=cam.z;
+    HD::CachedLightsInfo info{};
+    if(HD::ReadCachedLights(World::s_m2Scene,World::s_m2Scene->m_frameStamp,VisitNative,&g,info)) {
+        std::sort(g.found.begin(),g.found.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+        if(g.found.size()>size_t(wanted)) g.found.resize(size_t(wanted));
+        lastNative.clear();for(const auto& f:g.found) lastNative.push_back(f.second);
+        lastNativeAge=0;
+    } else if(++lastNativeAge>kKeepAuditFrames) lastNative.clear(); // the cache missed this frame: keep the last list a moment (no flash)
+    gameSpellLights.insert(gameSpellLights.end(),lastNative.begin(),lastNative.end());
+}
 }
 // Claude L11: player, class and current target for the spell light detector
 // (selection circle filter, missile path player -> target). Read only.
