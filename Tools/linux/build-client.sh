@@ -13,16 +13,18 @@ jobs=${JOBS:-4}
 tools=${MSVC_WINE:?set MSVC_WINE to the msvc-wine compiler folder}/bin/x64
 export WINEPREFIX=${WINEPREFIX:-$HOME/.wine-msvc}
 export WINEDEBUG=${WINEDEBUG:--all}
-[ -d /opt/wine-stable/bin ] && PATH=/opt/wine-stable/bin:$PATH
+if [ -d /opt/wine-stable/bin ]; then PATH=/opt/wine-stable/bin:$PATH; fi
 export PATH=$tools:$PATH
 
 command -v wine64 >/dev/null || command -v wine >/dev/null || { echo "Wine is not installed" >&2; exit 1; }
 [ -x "$tools/cl" ] || { echo "no compiler at $tools" >&2; exit 1; }
 
-# One Wine server for the whole build: starting a new one for every file is slow.
-wineboot -u >/dev/null 2>&1 || true
-wineserver -p
+# One Wine server for the whole build, with Wine's services already running and detached. Started by a compile instead,
+# they would hold that compile's output open and the build would wait for ever.
+wineserver -k 2>/dev/null || true
+wineserver -p </dev/null >/dev/null 2>&1
 trap 'wineserver -k || true' EXIT
+wineboot </dev/null >/dev/null 2>&1
 
 cmake -G Ninja -S "$src" -B "$build" \
     -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release \
