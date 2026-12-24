@@ -81,6 +81,7 @@ Realm/Modules/CenturionLegacyWindow.lua
 Realm/Modules/CenturionLegacyChallenges.lua
 Realm/Modules/CenturionLegacyTrees.lua
 Realm/Modules/CenturionLegacyHooks.lua
+Realm/Modules/CenturionHardcoreDeath.lua
 Realm/Modules/CenturionEditMode.lua
 Nameplates/Nameplates.lua
 Nameplates/PlayerCastBar.lua
