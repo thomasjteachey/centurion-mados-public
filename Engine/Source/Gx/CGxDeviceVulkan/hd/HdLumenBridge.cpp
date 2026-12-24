@@ -174,7 +174,7 @@ void RegisterOnce() {
     {static bool hdDef1Once=false;if(!hdDef1Once){hdDef1Once=true;if(lampScan&&lampScan->m_intValue!=0)lampScan->InternalSet("0",true,false,false,false);}} // Claude DEF1: diagnostic journal off at every start (a test never leaves it on)
     lampForever=Register("hdLvLampForever","Lumen R2 lamps: 1 = recognised lamps take the For Ever colour and leave ground and models to For Ever (default), 0 = R2 keeps its own colours and lights every class of hdLvLampClasses","1",true);
     lightsLumen=Register("hdLightsLumen","HD + Lumen (Claude LV39): 1 = hdLights 1 leaves out of the ground the lamps Lumen lights itself with their shadows (catalogue lamps), keeps every other native light (NPC torches, fires) per pixel; 0 = hdLights lights every lamp, the For Ever light doubled with Lumen's (default, Max's choice 16 nov)","0",true);
-    nativeLights=Register("hdLvNativeLights","Lumen R2: the nearest native point lights with no catalogue lamp (NPC torches, held lights) that light building walls and interiors, 0 = off (default 8)","8",true);
+    nativeLights=Register("hdLvNativeLights","Lumen R2: the nearest native point lights with no catalogue lamp (NPC torches, held lights) that light building walls and interiors, 0 = off (default 16)","16",true);
     nativeReach=Register("hdLvNativeReachMax","Lumen R2: most yards a held light reaches on buildings; below that it ends where it ends on the ground (HdLights radius, default 24)","24",true);
     nativeGain=Register("hdLvNativeGain","Lumen R2: multiplier on held light intensity on buildings (default 1)","1",true);
     nativeInfo=Register("hdLvNativeInfo","Lumen R2: held lights read and kept this frame (read only)","off",false);
@@ -376,6 +376,8 @@ void FillGameSpells(const float* camPos,double now) {
 // and models (HdLights and CM2Scene::SelectLights do), so Lumen adds them to WMO walls and interiors only.
 namespace { // the same unnamed namespace as RefreshPolicy, which calls FillNativeLights
 constexpr uint32_t kNativeLightId=0x04000000u,kNativeLightKind=0x0C000000u;
+// HdLights gathers to 300 yd from the camera; 80 yd here cut the arena torches some 50 yd from a zoomed-out player.
+constexpr float kNativeGatherYards=250.f;
 struct NativeGather {const HD::Lumen::Source::LampMap* map=nullptr;float cam[3]={};std::vector<std::pair<float,HD::Lumen::Source::EffectLamp>> found;int dark=0,distant=0,lamps=0;float night=1;};
 std::vector<HD::Lumen::Source::EffectLamp> lastNative;
 int lastNativeAge=1000;
@@ -385,7 +387,7 @@ bool VisitNative(void* user,const HD::CachedLight& light) {
     const float top=std::max({c[0],c[1],c[2]});
     if(!(top>1e-4f)||!std::isfinite(top)||!std::isfinite(p[0])||!std::isfinite(p[1])||!std::isfinite(p[2])) {++g.dark;return true;}
     float d2=0;for(int k=0;k<3;++k){float a=p[k]-g.cam[k];d2+=a*a;}
-    if(d2>80.f*80.f) {++g.distant;return true;}
+    if(d2>kNativeGatherYards*kNativeGatherYards) {++g.distant;return true;}
     // a catalogue lamp already lights buildings with its shadow cube; HdLights merges lights 2.5 yd apart, so a merged
     // native lamp can sit up to that far from its catalogue entry
     bool known=false;
@@ -412,7 +414,7 @@ bool VisitNative(void* user,const HD::CachedLight& light) {
 }
 void FillNativeLights(int map) {
     gameSpellLights.erase(std::remove_if(gameSpellLights.begin(),gameSpellLights.end(),[](const auto& l){return (l.id&kNativeLightKind)==kNativeLightId;}),gameSpellLights.end());
-    const int wanted=nativeLights?std::clamp(nativeLights->m_intValue,0,16):8;
+    const int wanted=nativeLights?std::clamp(nativeLights->m_intValue,0,16):16;
     if(wanted<=0||!World::s_m2Scene) {lastNative.clear();return;}
     NativeGather g;
     const auto* cat=HD::Lumen::Client::Catalogue();
@@ -434,7 +436,7 @@ void FillNativeLights(int map) {
     static double lastInfo=-1;const double now=Seconds();
     if(nativeInfo&&(lastInfo<0||now-lastInfo>=0.5)) {
         lastInfo=now;char text[300];
-        int at=std::snprintf(text,sizeof text,"night %.2f, %s (age %d), scene frame %u, natives %u: dark %d, past 80 yd %d, catalogue lamps %d, kept %u; spell list %u, spells %d source %d",
+        int at=std::snprintf(text,sizeof text,"night %.2f, %s (age %d), scene frame %u, natives %u: dark %d, past 250 yd %d, catalogue lamps %d, kept %u; spell list %u, spells %d source %d",
             g.night,!(g.night>0.001f)?"day: off":lastNativeAge==0?"read":"missed",lastNativeAge,World::s_m2Scene->m_frameStamp,info.total,g.dark,g.distant,g.lamps,unsigned(lastNative.size()),unsigned(gameSpellLights.size()),spellsOn()?1:0,spellSource?spellSource->m_intValue:-1);
         if(!lastNative.empty()&&at>0&&at<int(sizeof text)) {
             const auto& l=lastNative.front();float d=0;for(int k=0;k<3;++k){float a=l.position[k]-g.cam[k];d+=a*a;}
