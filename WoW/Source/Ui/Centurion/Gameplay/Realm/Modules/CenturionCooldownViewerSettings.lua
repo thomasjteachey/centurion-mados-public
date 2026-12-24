@@ -70,7 +70,7 @@ end
 
 local frame = CreateFrame("Frame", "CooldownViewerSettings", UIParent);
 frame:SetSize(WIDTH, HEIGHT);
-frame:SetPoint("CENTER", UIParent, "CENTER", -180, 20);
+frame:SetPoint("LEFT", UIParent, "LEFT", 40, 40);   -- clear of the viewers in the middle of the screen
 frame:SetFrameStrata("HIGH");
 frame:SetToplevel(true);
 frame:EnableMouse(true);
@@ -623,7 +623,9 @@ Refresh = function()
 		revert:Disable();
 	end
 	for _, tab in ipairs(frame.tabs) do
-		SetShown(tab.selected, tab.key == frame.tab);
+		local open = tab.key == frame.tab;
+		SetShown(tab.selected, open);
+		tab.icon:SetVertexColor(open and 1 or 0.55, open and 1 or 0.55, open and 1 or 0.55);
 	end
 end
 M.RefreshSettings = Refresh;
@@ -657,10 +659,13 @@ for index, def in ipairs(TABS) do
 	tab.icon:SetAllPoints(tab);
 	tab.icon:SetTexture(def.icon);
 	tab.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93);
-	tab.selected = tab:CreateTexture(nil, "OVERLAY");
-	tab.selected:SetPoint("TOPLEFT", tab, "TOPLEFT", -5, 5);
-	tab.selected:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", 5, -5);
-	if ( not M.SetArt(tab.selected, "IconFlash") ) then
+	-- a halo behind the open tab's icon
+	tab.selected = tab:CreateTexture(nil, "BORDER");
+	tab.selected:SetPoint("TOPLEFT", tab, "TOPLEFT", -7, 7);
+	tab.selected:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", 7, -7);
+	if ( M.SetArt(tab.selected, "IconFlash") ) then
+		tab.selected:SetVertexColor(1, 0.82, 0.1);
+	else
 		tab.selected:SetTexture(1, 0.82, 0.1, 0.3);
 	end
 	tab.selected:SetBlendMode("ADD");

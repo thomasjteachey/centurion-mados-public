@@ -30,6 +30,7 @@ local FINISH_FLASH = 0.75;      -- the icon flashes for this long as its cooldow
 local PANDEMIC = 0.3;           -- a buff is in its "pandemic" window for its last 30%
 local TICK = 0.1;
 local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark";
+local EMPTY_TRINKET = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Trinket";
 
 local COLOR_USABLE = { 1, 1, 1 };
 local COLOR_NO_MANA = { 0.5, 0.5, 1 };
@@ -340,7 +341,7 @@ local function ItemSource(item)
 	local info = item.info;
 	if ( info.equipSlot ) then
 		local slot = M.InventorySlot(info);
-		local texture = GetInventoryItemTexture("player", slot);
+		local texture = GetInventoryItemTexture("player", slot) or EMPTY_TRINKET;
 		local start, duration, enable = GetInventoryItemCooldown("player", slot);
 		local link = GetInventoryItemLink("player", slot);
 		local name = link and GetItemInfo(link) or nil;
@@ -812,6 +813,14 @@ function Viewer:UpdateShown()
 	SetShown(self, self:ShouldShow());
 end
 
+-- The spot an unmoved viewer sits at. Offsets count in the viewer's own scale, so a larger Icon
+-- Size must not push it away from there.
+function Viewer:Home()
+	local point, scale = self.def.point, self:GetScale();
+	self:ClearAllPoints();
+	self:SetPoint(point[1], UIParent, point[1], point[2] / scale, point[3] / scale);
+end
+
 function Viewer:SetEditing(editing)
 	editing = editing and M.IsEnabled() and true or false;
 	if ( self.editing == editing ) then
@@ -929,7 +938,7 @@ local function MakeViewer(def)
 	viewer.def, viewer.frames, viewer.editing = def, {}, false;
 	viewer.systemKey = "CooldownViewer"..def.key;
 	viewer:SetSize(def.width * 2, def.height);
-	viewer:SetPoint(def.point[1], UIParent, def.point[1], def.point[2], def.point[3]);
+	viewer:Home();
 	viewer:SetFrameStrata("LOW");
 	viewer:Hide();
 	viewer.settings = {};
@@ -1161,6 +1170,7 @@ editMode:SetScript("OnEvent", function(self)
 			required = true,   -- Visibility has its own "Hidden"
 			settings = settings,
 			Available = function() return M.IsEnabled(); end,
+			Home = function(sys) sys.frame:Home(); end,
 			Restore = function(sys)
 				RelabelFor(settings, viewer.def.defaults.orientation);
 				sys.frame:ApplySettings(nil);
