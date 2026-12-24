@@ -18,4 +18,7 @@
 	<Binding name="INTERACTMOUSEOVER" replace="true">
 		local used = C_PlayerInteractionManager.InteractUnit("mouseover") or C_PlayerInteractionManager.InteractUnit("anyinteract");
 	</Binding>
+	<Binding name="TOGGLECOOLDOWNVIEWERSETTINGS" header="COOLDOWNVIEWER">
+		ToggleCooldownViewerSettings();
+	</Binding>
 </Bindings>

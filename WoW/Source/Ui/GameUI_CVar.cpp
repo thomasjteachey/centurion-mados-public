@@ -495,6 +495,8 @@ void CGGameUI::RegisterGameCVars() {
     CVar::Register("lossOfControlDisarm", "Setting for Loss of Control - Disarm (0 = off, 1 = alert, 2 = full)", 0x10, "2", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("lossOfControlRoot", "Setting for Loss of Control - Root (0 = off, 1 = alert, 2 = full)", 0x10, "2", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("showSwingTimer", "Show timing bars for your main hand, off hand and ranged auto attacks.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("cooldownViewerEnabled", "Show the Cooldown Manager: your important cooldowns and buffs as separate HUD elements.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("cooldownViewerShowUnlearned", "Whether the Cooldown Manager settings list spells this character has not learned.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_rightClickAutoShotCVar = CVar::Register("rightClickAutoShot", "Whether right-clicking an enemy outside melee range starts Auto Shot", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_autoLootDefaultCVar = CVar::Register("autoLootDefault", "Automatically loot items when the loot window opens", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("alwaysCompareItems", "Always show item comparison tooltips", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);

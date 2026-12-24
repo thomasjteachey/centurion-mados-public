@@ -688,6 +688,7 @@ local BAG_BUTTONS = {
 -- { type = "choice", key, label, default, choices = { {value, text}, ... } }
 -- { type = "check",  label, Get(sys), Set(sys, on) }      (not saved in the layout)
 -- { type = "check",  key, label, default }                (saved in the layout)
+-- { type = "button", label, OnClick(sys) }                (opens something of the system's own)
 -- default may be a function(sys). store = "<system key>" keeps the value
 -- on another system (the main bar style is shown on two boxes).
 
@@ -1562,8 +1563,32 @@ local function MakeCheck(page, def, y)
 	return check;
 end
 
+-- { type = "button", label, OnClick(sys) }: a button that opens something of the system's own
+local function MakeButton(page, def, y)
+	local button = CreateFrame("Button", ControlName(), page, "UIPanelButtonTemplate");
+	button:SetWidth(230);
+	button:SetHeight(22);
+	button:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y - 4);
+	button:SetText(def.label);
+	button.Load = function(self, sys)
+		self.sys = sys;
+	end;
+	button:SetScript("OnClick", function(self)
+		PlaySound("igMainMenuOptionCheckBoxOn");
+		def.OnClick(self.sys);
+	end);
+	button.SetUsable = function(self, usable)
+		if ( usable ) then
+			self:Enable();
+		else
+			self:Disable();
+		end
+	end;
+	return button;
+end
+
 -- rows from the top of the page: a slider takes 57 (its label above, the
--- low/high numbers below), a drop-down 36, a checkbox 30
+-- low/high numbers below), a drop-down 36, a checkbox or a button 30
 local function BuildPage(sys)
 	local page = CreateFrame("Frame", nil, Settings);
 	page:SetPoint("TOPLEFT", Settings, "TOPLEFT", 24, -30);
@@ -1578,6 +1603,9 @@ local function BuildPage(sys)
 		elseif ( def.type == "choice" ) then
 			control = MakeChoice(page, def, y);
 			y = y - 36;
+		elseif ( def.type == "button" ) then
+			control = MakeButton(page, def, y);
+			y = y - 30;
 		else
 			control = MakeCheck(page, def, y);
 			y = y - 30;
