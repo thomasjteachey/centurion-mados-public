@@ -435,13 +435,21 @@ local function PlaceOutline(lines, frame, left, top, right, bottom)
 	right1:SetWidth(1);
 end
 
+-- A Thin row is a line of text over a slim bar: it cannot be lower than that takes.
+local function RowHeight(rowLook)
+	if ( rowLook.style == Enum.DamageMeterStyle.Thin ) then
+		return max(rowLook.barHeight, FONT_SIZE * rowLook.textScale + 6);
+	end
+	return rowLook.barHeight;
+end
+
 -- style, icons and sizes: everything about a row that is not its data
 local function StyleRow(row, rowLook, hideIcons)
 	local style = rowLook.style;
 	local showIcon = rowLook.showIcons and not hideIcons;
 	local bordered = style == Enum.DamageMeterStyle.Bordered;
 	local thin = style == Enum.DamageMeterStyle.Thin;
-	local height = rowLook.barHeight;
+	local height = RowHeight(rowLook);
 	local size = FONT_SIZE * rowLook.textScale;
 
 	row.styled = style;
@@ -599,7 +607,7 @@ local function CreateList(parent, barInset)
 	scroll:SetScrollChild(content);
 	scroll:EnableMouseWheel(true);
 	scroll:SetScript("OnMouseWheel", function(_, delta)
-		list:SetOffset(list.offset - delta * (list.look.barHeight + list.look.spacing) * 2);
+		list:SetOffset(list.offset - delta * list:RowExtent() * 2);
 	end);
 	scroll:SetScript("OnSizeChanged", function()
 		list:Layout();
@@ -609,6 +617,7 @@ local function CreateList(parent, barInset)
 	-- a slim scroll bar that only shows when there is something to scroll
 	local slider = CreateFrame("Slider", nil, parent);
 	slider:SetOrientation("VERTICAL");
+	slider:EnableMouse(true);
 	slider:SetWidth(8);
 	slider:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", barInset - 3, 0);
 	slider:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", barInset - 3, 0);
@@ -633,7 +642,7 @@ local function CreateList(parent, barInset)
 end
 
 function List:RowExtent()
-	return self.look.barHeight + self.look.spacing;
+	return RowHeight(self.look) + self.look.spacing;
 end
 
 function List:ContentHeight()
@@ -1099,7 +1108,7 @@ local function UpdatePinnedRow(window)
 	local extent = list:RowExtent();
 	local top = (index - 1) * extent;
 	local view = list.scroll:GetHeight() or 0;
-	local above = top + list.look.barHeight <= list.offset;
+	local above = top + RowHeight(list.look) <= list.offset;
 	local below = top >= list.offset + view;
 	if ( not above and not below ) then
 		pinned:Hide();
@@ -1339,6 +1348,7 @@ local function CreateWindow(index)
 
 	window.timer = header:CreateFontString(nil, "OVERLAY", "GameFontNormal");
 	window.timer:SetPoint("TOPLEFT", header, "TOPLEFT", 5, -9);
+	window.timer:SetHeight(14);   -- the type name hangs on it: no jump when the text comes and goes
 	window.timer:SetText("");
 
 	-- the kind of number listed: click for the menu
@@ -1718,10 +1728,8 @@ local function OpenOptions()
 	end
 	InterfaceOptionsFrame_OpenToCategory(page);
 	if ( InterfaceOptionsFramePanelContainer.displayedPanel ~= page ) then
-		-- the stock opener only looks at the rows the category list happens to show
-		InterfaceOptionsList_DisplayPanel(page);
-		InterfaceOptionsFrameCategories.selection = page;
-		InterfaceCategoryList_Update();
+		-- the first call only opened the Centurion group the page is folded into
+		InterfaceOptionsFrame_OpenToCategory(page);
 	end
 end
 
@@ -1992,7 +2000,6 @@ Meter:RegisterEvent("PLAYER_REGEN_DISABLED");
 Meter:RegisterEvent("PLAYER_REGEN_ENABLED");
 Meter:RegisterEvent("PARTY_MEMBERS_CHANGED");
 Meter:RegisterEvent("RAID_ROSTER_UPDATE");
-Meter:RegisterEvent("PLAYER_LEVEL_UP");
 Meter:SetScript("OnEvent", function(self, event)
 	if ( event ~= "PLAYER_LOGIN" ) then
 		UpdateShown();
