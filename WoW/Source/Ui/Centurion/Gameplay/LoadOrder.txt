@@ -79,6 +79,9 @@ Realm/Modules/CENTURION_Options.lua
 Realm/Modules/CenturionSwingTimerArt.lua
 Realm/Modules/CenturionSwingTimer.lua
 Realm/Modules/CenturionEditMode.lua
+Realm/Modules/CenturionButtonVisualsArt.lua
+Realm/Modules/CenturionSpellAlertData.lua
+Realm/Modules/CenturionButtonVisuals.lua
 Nameplates/Nameplates.lua
 Nameplates/PlayerCastBar.lua
 Balin/HeroData.lua

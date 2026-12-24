@@ -148,6 +148,8 @@
 #include "WoW/Source/Ui/UIMacros.h"
 #include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/SwingTimer.h"
+#include "WoW/Source/Ui/SpellActivationOverlay.h"
+#include "WoW/Source/Ui/LossOfControl.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
@@ -6557,6 +6559,8 @@ void LoadScriptFunctions() {
     GamePad::RegisterScriptFunctions();
     SwingTimer::RegisterScriptFunctions();
     CombatInput::RegisterScriptFunctions();
+    SpellActivationOverlay::RegisterScriptFunctions();
+    LossOfControl::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
@@ -6642,6 +6646,8 @@ void UnloadScriptFunctions() {
     GamePad::UnregisterScriptFunctions();
     SwingTimer::UnregisterScriptFunctions();
     CombatInput::UnregisterScriptFunctions();
+    SpellActivationOverlay::UnregisterScriptFunctions();
+    LossOfControl::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();

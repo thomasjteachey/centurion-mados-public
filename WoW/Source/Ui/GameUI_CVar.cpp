@@ -484,6 +484,16 @@ void CGGameUI::RegisterGameCVars() {
     g_blockTradesCVar = CVar::Register("blockTrades", "Whether to automatically block trade requests", 0x20, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_lootUnderMouseCVar = CVar::Register("lootUnderMouse", "Whether the loot window should open under the mouse", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     CombatInput::RegisterCVars();
+    // Centurion: WoW Forever's cooldown numbers, spell alerts and loss-of-control alert, with Forever's defaults.
+    CVar::Register("countdownForCooldowns", "Whether to use number countdown instead of radial swipe for action button cooldowns or not.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("displaySpellActivationOverlays", "Whether to display Spell Activation Overlays (a.k.a. Spell Alerts)", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("spellActivationOverlayOpacity", "The opacity of the Spell Activation Overlays (a.k.a. Spell Alerts)", 0x10, "0.65", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("lossOfControl", "Enables loss of control spell banner", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("lossOfControlFull", "Setting for Loss of Control - Full Loss (0 = off, 1 = alert, 2 = full)", 0x10, "2", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("lossOfControlSilence", "Setting for Loss of Control - Silence (0 = off, 1 = alert, 2 = full)", 0x10, "2", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("lossOfControlInterrupt", "Setting for Loss of Control - Interrupt (0 = off, 1 = alert, 2 = full)", 0x10, "2", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("lossOfControlDisarm", "Setting for Loss of Control - Disarm (0 = off, 1 = alert, 2 = full)", 0x10, "2", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("lossOfControlRoot", "Setting for Loss of Control - Root (0 = off, 1 = alert, 2 = full)", 0x10, "2", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("showSwingTimer", "Show timing bars for your main hand, off hand and ranged auto attacks.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_rightClickAutoShotCVar = CVar::Register("rightClickAutoShot", "Whether right-clicking an enemy outside melee range starts Auto Shot", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_autoLootDefaultCVar = CVar::Register("autoLootDefault", "Automatically loot items when the loot window opens", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
