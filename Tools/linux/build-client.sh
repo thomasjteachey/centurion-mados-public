@@ -21,10 +21,11 @@ command -v wine64 >/dev/null || command -v wine >/dev/null || { echo "Wine is no
 
 # One Wine server for the whole build, with Wine's services already running and detached. Started by a compile instead,
 # they would hold that compile's output open and the build would wait for ever.
+mkdir -p "$WINEPREFIX"
 wineserver -k 2>/dev/null || true
-wineserver -p </dev/null >/dev/null 2>&1
+wineserver -p </dev/null >/dev/null 2>&1 || { echo "the Wine server did not start in $WINEPREFIX" >&2; exit 1; }
 trap 'wineserver -k || true' EXIT
-wineboot </dev/null >/dev/null 2>&1
+wineboot </dev/null >/dev/null 2>&1 || { echo "Wine did not start in $WINEPREFIX" >&2; exit 1; }
 
 cmake -G Ninja -S "$src" -B "$build" \
     -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release \
