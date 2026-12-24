@@ -230,6 +230,7 @@ local function NodeButton(i)
 	button:RegisterForClicks("LeftButtonUp", "RightButtonUp");
 	button.Glow = UI.Slices(button, "BACKGROUND", "Glow", 20, 20, 14, 14, 14, 14);
 	button.Glow:SetBlendMode("ADD");
+	button.Glow:SetVertexColor(1, 0.8, 0.35);
 	button.Glow:Hide();
 	button.Icon = button:CreateTexture(nil, "BORDER");
 	button.Icon:SetAllPoints(button);
@@ -316,6 +317,7 @@ apply:SetScript("OnClick", function()
 end);
 local applyGlow = UI.Slices(apply, "BACKGROUND", "Glow", 16, 12, 12, 10, 12, 10);
 applyGlow:SetBlendMode("ADD");
+applyGlow:SetVertexColor(1, 0.8, 0.35);
 applyGlow:Hide();
 panel:SetScript("OnUpdate", function()
 	if ( apply.glowing ) then
