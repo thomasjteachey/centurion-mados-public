@@ -11,4 +11,7 @@
 	<Binding name="CENTURIONPET_STAY">
 		PetWait();
 	</Binding>
+	<Binding name="TOGGLELEGACYSYSTEM" header="CENTURIONLEGACY">
+		CenturionLegacy_Toggle();
+	</Binding>
 </Bindings>
