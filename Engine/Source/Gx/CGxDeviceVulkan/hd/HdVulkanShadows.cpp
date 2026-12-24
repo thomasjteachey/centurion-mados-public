@@ -478,7 +478,7 @@ bool Init(){
  if(registration)return true;
  telemetry=Var("hdSunTelemetry","HD: sun diagnostic text/file, 0 quiet / 1 detailed; hdSunDebug also enables it","0",0);
  {static bool hdDef1Once=false;if(!hdDef1Once){hdDef1Once=true;if(telemetry&&telemetry->m_intValue!=0)telemetry->InternalSet("0",true,false,false,false);}} // Claude DEF1: diagnostic journal off at every start (a test never leaves it on)
- enabled=Var("hdSunShadows","HD Vulkan: PCSS sun + contact shadows","0");contact=Var("hdSunContact","HD Vulkan: contact shadow supplement","1");quality=Var("hdSunQuality","HD Vulkan: 0 8/16 taps, 1 12/24 taps","1");
+ enabled=Var("hdSunShadows","HD Vulkan: PCSS sun + contact shadows","1"); /* Claude SUNON: on by default (owner, 23 dec 2026) */contact=Var("hdSunContact","HD Vulkan: contact shadow supplement","1");quality=Var("hdSunQuality","HD Vulkan: 0 8/16 taps, 1 12/24 taps","1");
  debug=Var("hdSunDebug","0 normal, 1 sun, 2 contact, 3 combined, 4 coverage, 5 shaded colour, 6 sunlit colour, 7 engine colour","0",0);strength=Var("hdSunStrength","HD Vulkan shadow replacement strength 0..1","1");
  angle=Var("hdSunAngle","HD Vulkan sun angular radius (radians): penumbra growth with distance (SH3: 0.00465..0.1)","0.04");penumbra=Var("hdSunPenumbra","HD Vulkan maximum penumbra radius (yards, SH3: 0.5..6)","3");
  penumbraMin=Var("hdSunPenumbraMin","HD Vulkan (SH3): narrowest penumbra radius in yards, soft start of a hill's shadow (0..1)","0.3");bias=Var("hdSunNormalBias","HD Vulkan receiver normal bias (yards)","0.015");

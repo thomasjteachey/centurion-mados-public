@@ -1386,6 +1386,20 @@ void CShadowQuery::MatrixCallback(C3Vector& center, float radius, C44Matrix& mat
     float bias = CShaderEffect::s_usePcfFiltering ? 0.5f : 0.0f;
     float scale;
 
+    // Claude BANDBIAS (23 dec 2026): the 160 and 640 yd bands keep the original fixed 0.8 / 1.6 yd margin whatever their
+    // texel size (0.3 yd at extShadowQuality 3, 0.16 at 4-5), so a wall steep to the sun shadowed itself in a grid of
+    // dots beyond 40 yd. hdShadowBandBias adds that many texels of margin to those two bands (0 = original).
+    static CVar* s_bandBias = CVar::Register("hdShadowBandBias", "HD (Claude BANDBIAS): extra self-shadow margin of the 160 and 640 yd sun bands, in texels of their map (0 = original; 3 should remove the dot grid on far walls; untested, so 0 by default)", 1, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+    static float s_lastBandBias = -1.0f;
+    const float bandBias = s_bandBias ? std::clamp(s_bandBias->m_floatValue, 0.0f, 16.0f) : 0.0f;
+    if (bandBias != s_lastBandBias) {
+        if (s_lastBandBias >= 0.0f) CShadowCache::s_needsRebuild = 1; // a change redraws the bands now
+        s_lastBandBias = bandBias;
+    }
+    if (band == 1 || band == 2) {
+        bias += bandBias * 2.0f * radius / static_cast<float>(CShadowCache::s_shadowSize ? CShadowCache::s_shadowSize : 1024);
+    }
+
     if (band == 0) {
         scale = 2.0f;
     } else if (band == 1) {

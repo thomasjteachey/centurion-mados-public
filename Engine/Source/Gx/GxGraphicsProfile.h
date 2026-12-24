@@ -57,7 +57,7 @@ inline constexpr Setting settings[] = {
     {"hdAO",                  {"0","0","1","1","1"}},
     {"hdCataWater",           {"0","0","1","1","1"}},
     {"hdBloom",               {"0","0","0","1","1"}},
-    {"hdSunShadows",          {"0","0","0","0","1"}}
+    {"hdSunShadows",          {"0","0","1","1","1"}} // Claude SUNON (23 dec 2026): HD sun shadows from Good up (owner)
 };
 
 enum Action { Skip, Preserve, Detect };
