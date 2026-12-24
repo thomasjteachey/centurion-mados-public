@@ -604,7 +604,7 @@ end
 ------------------------------------------------------------
 local function includeGlobals() EnsureSV(); return SV and SV.opts and SV.opts.includeGlobalMacros end
 local function setIncludeGlobals(v) EnsureSV(); SV.opts = SV.opts or {}; SV.opts.includeGlobalMacros = not not v end
--- for the Interface page under Interface > Game > Centurion (CENTURION_Options.lua)
+-- for the Presets page under Interface > Game > Centurion (CENTURION_Options.lua)
 ClassBoot_IncludeGlobals, ClassBoot_SetIncludeGlobals = includeGlobals, setIncludeGlobals
 
 local function captureMacros(wGlobals)

@@ -580,13 +580,46 @@ end
 
 driver:SetScript("OnUpdate", ScanNameplates)
 
-local panel = CenturionOptionsPanel
-local check = CreateFrame("CheckButton", "CenturionForeverNameplatesCheck", panel, "InterfaceOptionsCheckButtonTemplate")
-check:SetPoint("TOPLEFT", CenturionExpandedCharacterPaneCheck or CenturionIconSnapCheck, "BOTTOMLEFT", 0, -2)
-CenturionForeverNameplatesCheckText:SetText("WoW Forever nameplates")
-check.tooltipText = "Use WoW Forever styling for nameplates and their spell casts."
+-- Interface > Centurion, under "WoW Forever style": the switch, then its style and size
+-- (the same two settings /foreverplates style and /foreverplates size change).
+local SetNameplatesEnabled
+local section = CenturionOptions.Section(CenturionOptionsPanel, "forever")
+local check = section:Check("CenturionForeverNameplatesCheck", "Nameplates",
+    "Use WoW Forever styling for nameplates and their spell casts.",
+    function() return GetPreferences().enabled ~= false end,
+    function(on)
+        GetPreferences().enabled = on
+        SetNameplatesEnabled(on)
+    end)
 
-local function SetNameplatesEnabled(enabled)
+local row = section:Row(30, 0)
+local function Choice(name, label, key, fallback, choices, width, x)
+    local text = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    text:SetPoint("LEFT", row, "LEFT", x, 2)
+    text:SetText(label)
+    local drop = CenturionOptions.MakeDropDown(section, name, width, choices,
+        function()
+            local value = GetPreferences()[key]
+            for _, choice in ipairs(choices) do
+                if choice[1] == value then return value end
+            end
+            return fallback
+        end,
+        function(value)
+            GetPreferences()[key] = value
+            LoadPreferences()
+        end)
+    -- the template's art starts 16 px left of the box it draws
+    drop:SetPoint("LEFT", text, "RIGHT", -8, -2)
+    return drop
+end
+Choice("CenturionForeverNameplatesStyle", "Style", "style", "thin",
+    { { "thin", "Thin" }, { "large", "Large" }, { "block", "Block" }, { "castfocus", "Cast focus" } }, 90, 28)
+Choice("CenturionForeverNameplatesSize", "Size", "size", "small",
+    { { "small", "Small" }, { "medium", "Medium" }, { "large", "Large" }, { "extralarge", "Extra large" },
+        { "huge", "Huge" } }, 100, 196)
+
+SetNameplatesEnabled = function(enabled)
     check:SetChecked(enabled)
     for _, setActive in pairs(attached) do setActive(enabled) end
     if enabled then
@@ -603,15 +636,6 @@ local function SetNameplatesEnabled(enabled)
     end
 end
 
-check:SetScript("OnClick", function(self)
-    local enabled = not not self:GetChecked()
-    GetPreferences().enabled = enabled
-    SetNameplatesEnabled(enabled)
-    PlaySound(enabled and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
-end)
-panel:HookScript("OnShow", function()
-    check:SetChecked(GetPreferences().enabled ~= false)
-end)
 driver:RegisterEvent("PLAYER_LOGIN")
 driver:SetScript("OnEvent", function(self)
     SetNameplatesEnabled(LoadPreferences().enabled ~= false)

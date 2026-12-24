@@ -249,12 +249,13 @@ local function HideView()
     RenderFinishEffects()
 end
 
-local panel = CenturionOptionsPanel
-local check = CreateFrame("CheckButton", "CenturionForeverPlayerCastBarCheck", panel, "InterfaceOptionsCheckButtonTemplate")
-check:SetPoint("TOPLEFT", CenturionForeverNameplatesCheck or CenturionExpandedCharacterPaneCheck
-    or CenturionIconSnapCheck, "BOTTOMLEFT", 0, -2)
-CenturionForeverPlayerCastBarCheckText:SetText("WoW Forever player cast bar")
-check.tooltipText = "Use the alternate cast bar for your character. Turn it off to restore Mados's default cast bar."
+-- Interface > Centurion, under "WoW Forever style"
+local SavePreference
+local check = CenturionOptions.Section(CenturionOptionsPanel, "forever"):Check("CenturionForeverPlayerCastBarCheck",
+    "Player cast bar",
+    "Use the alternate cast bar for your character. Turn it off to restore Mados's default cast bar.",
+    function() return enabled end,
+    function(on) SavePreference(on) end)
 
 local nativeLayers = { "BACKGROUND", "BORDER", "ARTWORK", "OVERLAY" }
 local function SetEnabled(on)
@@ -270,16 +271,10 @@ local function SetEnabled(on)
     end
 end
 
-local function SavePreference(on)
+SavePreference = function(on)
     appearance.GetPreferences().playerCastBar = on
     SetEnabled(on)
 end
-
-check:SetScript("OnClick", function(self)
-    local on = not not self:GetChecked()
-    SavePreference(on)
-    PlaySound(on and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
-end)
 appearance.TogglePlayerCastBar = function()
     SavePreference(not enabled)
     DEFAULT_CHAT_FRAME:AddMessage("WoW Forever player cast bar " .. (enabled and "enabled." or "disabled."))
