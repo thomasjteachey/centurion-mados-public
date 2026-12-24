@@ -8,3 +8,8 @@ target_include_directories(Object
     PUBLIC
         ${CMAKE_SOURCE_DIR}
 )
+
+# Claude RAGDOLL: the self-test harness's secure-call hook, in automation builds only.
+if(WIN32 AND MADOS_DEV_CLIENT_AUTOMATION)
+    set_property(SOURCE ObjectClient/UnitRagdoll.cpp APPEND PROPERTY COMPILE_DEFINITIONS MADOS_DEV_CLIENT_AUTOMATION)
+endif()

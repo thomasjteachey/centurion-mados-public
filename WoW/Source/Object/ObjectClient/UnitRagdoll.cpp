@@ -3,6 +3,8 @@
 #include <vector>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
+#include "Engine/Source/FrameScript/FrameScript.h"
+#include "Engine/Source/lua-5.1/src/lua.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
 #include "WoW/Source/Object/Movement.h"
@@ -91,12 +93,37 @@ bool CanStart(CGUnit_C* unit, CM2Model* model) {
     return true;
 }
 
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+// Self-test harness only. MadosQARagdollSecure(text) runs the text as secure code, so an unattended
+// scenario can target and attack (what otherwise needs a key press).
+int32_t Script_QaSecure(lua_State* L) {
+    const char* source = lua_tolstring(L, 1, nullptr);
+
+    if (!source) {
+        return 0;
+    }
+
+    const char* taint = lua_tainted;
+    const auto closure = lua_taintedclosure;
+    lua_tainted = nullptr;
+    lua_taintedclosure = {};
+    FrameScript_Execute(source, "MadosQARagdollSecure", nullptr);
+    lua_taintedclosure = closure;
+    lua_tainted = taint;
+    return 0;
+}
+#endif
+
 }
 
 void UnitRagdoll::RegisterCVars() {
     if (!s_ragdollDeaths) {
         s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: 1 = units die as limp bodies, 0 = the death animation", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_RegisterFunction("MadosQARagdollSecure", &Script_QaSecure);
+#endif
 }
 
 void UnitRagdoll::OnDeath(CGUnit_C* unit) {
