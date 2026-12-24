@@ -18,14 +18,16 @@ inline Level Recommend(const Hardware& hw) {
     // A shared heap on an integrated adapter is not dedicated video memory.
     // Keep headroom for the desktop and streamed assets. Avoid assuming that
     // extra VRAM alone makes a high pixel count or long view distance cheap.
-    const uint64_t pixels = uint64_t(hw.width) * hw.height;
+    // Claude AUTODETECT1 (23 dec 2026, owner): the monitor's size no longer picks the level (a 3440x1440 screen
+    // always got High or Good). The client is held back by its main thread far more than by the GPU, and render
+    // scale/FSR take care of big screens; the level follows the processor, memory and video memory only.
     if (hw.threads < 4 || hw.ramMiB < 5500 || (hw.discrete && hw.localMiB < 1800))
         return Low;
-    if (!hw.discrete || !pixels || hw.ramMiB < 7300 || hw.localMiB < 3500)
+    if (!hw.discrete || hw.ramMiB < 7300 || hw.localMiB < 3500)
         return Fair;
-    if (hw.threads < 8 || hw.ramMiB < 11000 || hw.localMiB < 7000 || pixels > 5200000)
+    if (hw.threads < 8 || hw.ramMiB < 11000 || hw.localMiB < 7000)
         return Good;
-    if (hw.threads >= 12 && hw.ramMiB >= 14500 && hw.localMiB >= 11000 && pixels <= 2304000)
+    if (hw.threads >= 12 && hw.ramMiB >= 14500 && hw.localMiB >= 11000)
         return Ultra;
     return High;
 }
