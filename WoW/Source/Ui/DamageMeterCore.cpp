@@ -455,7 +455,11 @@ void Meter::OnEvent(const Event& event) {
 
             const double overkill = static_cast<double>(std::max<int64_t>(0, event.overkill));
             const double amount = std::max(0.0, static_cast<double>(event.amount) - overkill);
-            const Unit attacker = Acting(event.source);
+            Unit attacker = Acting(event.source);
+            if (!attacker.guid && attacker.name.empty()) {
+                // falling, drowning, lava: the row is named after what did it
+                attacker.name = event.environmentalType;
+            }
             const Unit victim = Acting(event.dest);
 
             if (sourceListed) {
