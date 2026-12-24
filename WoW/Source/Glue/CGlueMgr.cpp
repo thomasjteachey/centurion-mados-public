@@ -1,5 +1,7 @@
 #include "CGlueMgr.h"
 #include "WoW/Source/CenturionVideoOptions.h"
+#include "WoW/Source/Ui/CenturionGraphicsOptions.h"
+#include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include <cmath>
 #include <cstdarg>
 #include <cstring>
@@ -770,7 +772,9 @@ void CGlueMgr::Resume() {
             FrameScript_Execute(CenturionClient::CharacterRacesScript, "CenturionCharacterRaces", nullptr);
             FrameScript_Execute(CenturionClient::CharacterModesScript, "CenturionCharacterModes", nullptr);
             FrameScript_Execute(CenturionClient::CharacterNamesScript, "CenturionCharacterNames", nullptr);
+            CenturionGraphicsProfile::EnsureCVars();
             FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
+            FrameScript_Execute(CenturionClient::GraphicsOptionsScript, "CenturionGraphicsOptions", nullptr);
             FrameScript_SignalEvent(GLUE_EVENT_FRAMES_LOADED, nullptr);
             CGlueMgr::InitializeFFX();
 

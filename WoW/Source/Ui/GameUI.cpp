@@ -1,6 +1,8 @@
 #include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/CenturionVideoOptions.h"
+#include "WoW/Source/Ui/CenturionGraphicsOptions.h"
+#include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
 #include "CenturionGameplay.h"
@@ -1833,7 +1835,9 @@ void CGGameUI::InitializeFrameXML() {
     FrameScript_Execute(CenturionClient::QuickKeybindScript, "CenturionQuickKeybind", nullptr);
     FrameScript_Execute(CenturionClient::WhisperScript, "CenturionWhisper", nullptr);
     FrameScript_Execute(CenturionClient::TutorialsScript, "CenturionTutorials", nullptr);
+    CenturionGraphicsProfile::EnsureCVars();
     FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
+    FrameScript_Execute(CenturionClient::GraphicsOptionsScript, "CenturionGraphicsOptions", nullptr);
 
     for (const auto& script : CenturionClient::GameplayScripts) {
         FrameScript_Execute(reinterpret_cast<const char*>(script.source), script.name, nullptr);
@@ -2044,6 +2048,7 @@ void CGGameUI::InitializeGame() {
 // VERIFY: fa2430a7 manual
 // OFFSET: 0x0052AF40
 int32_t CGGameUI::Idle(const void* data, void* param) {
+    CenturionGraphicsProfile::OnIdle(); // Centurion: raid and battleground graphics
     HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::IdleUi); // HD: hdCataRenderPerf
     if (g_theGxDevicePtr->StereoEnabled()) {
         float convergence = g_theGxDevicePtr->StereoGetConvergence();
@@ -3751,6 +3756,7 @@ void CGGameUI::EnterWorld() {
     }
 
     CGGameUI::s_inWorld = 1;
+    CenturionGraphicsProfile::OnEnterWorld();
     CGChat::Pause();
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
     CM2Model* model = player ? player->GetObjectModel() : nullptr;
@@ -8279,6 +8285,7 @@ void CGGameUI::LeaveWorld() {
     }
 
     CGGameUI::s_inWorld = 0;
+    CenturionGraphicsProfile::OnLeaveWorld();
 
     if (CGGameUI::m_inCinematic) {
         FrameScript_SignalEvent(SCRIPT_EVENT_CINEMATIC_STOP, nullptr);

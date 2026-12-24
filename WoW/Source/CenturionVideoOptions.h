@@ -24,6 +24,9 @@ local function Read(name)
 end
 
 local pending, edits, sliders = {}, {}, {}
+-- Claude RAIDGFX: the Mados HD page shows either the base settings (prefix "") or their raid and battleground
+-- twins (prefix "RAID", CenturionGraphicsProfile). locked greys the page while that second set is turned off.
+local prefix, locked = "", false
 local capping = false -- Claude AUTOCAP
 local function Refresh()
     for _, slider in ipairs(sliders) do slider:Refresh() end
@@ -123,11 +126,12 @@ note:SetJustifyH("LEFT")
 note:SetText("Lower Effects presets can limit these settings. Your choices are saved when you click Apply or OK.")
 
 local function Preview(name)
-    return tonumber(edits[name] or pending[name]) or Read(name)
+    -- Auto Detect's preview (pending) belongs to the base settings.
+    return tonumber(edits[prefix..name] or (prefix == "" and pending[name] or nil)) or Read(prefix..name)
 end
 local function Stage(name, value)
-    pending[name] = nil
-    edits[name] = tostring(value)
+    if prefix == "" then pending[name] = nil end
+    edits[prefix..name] = tostring(value)
 end
 
 -- Positions are integers, including percentages. This avoids rounding errors
@@ -165,7 +169,7 @@ local function AddSlider(column, row, label, key, spec, tip)
         if spec.toggle then Stage(spec.toggle, off and 0 or 1) end
         if off then
             -- Dragging through lower levels to Off must preserve the saved level.
-            edits[key] = nil
+            edits[prefix..key] = nil
             value:SetText(spec.off or "Off")
         else
             local raw = spec.values and spec.values[pos + 1] or pos
@@ -184,8 +188,13 @@ local function AddSlider(column, row, label, key, spec, tip)
             value:SetText("N/A")
             return
         end
-        self:Enable()
-        self:SetAlpha(1)
+        if locked then
+            self:Disable()
+            self:SetAlpha(.5)
+        else
+            self:Enable()
+            self:SetAlpha(1)
+        end
         local pos = spec.percent and raw * 100 or raw
         if spec.values then
             pos = 0
@@ -248,6 +257,12 @@ AddSlider(1, 6, "Sun rays", "hdRaysStrength",
 AddSlider(1, 7, "Color grading", "hdGradeStrength",
     {percent = true, max = 200, step = 5}, "Adjusts the strength of each zone's color palette.")
 
+-- Claude RAIDGFX: CenturionGraphicsOptions switches the page between the two sets.
+panel.sliders = sliders
+function panel:SetProfile(newPrefix, isLocked)
+    prefix, locked = newPrefix or "", isLocked and true or false
+    Refresh()
+end
 panel.refresh = Refresh
 panel.cancel = Discard
 panel.okay = function()

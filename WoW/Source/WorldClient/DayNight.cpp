@@ -1,3 +1,4 @@
+#include "Engine/Source/Gx/GxDynamicScale.h" // Centurion: Target FPS
 #include "WoW/Source/WorldClient/HD/HdDayNightMath.h"
 #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
 #include <cmath>
@@ -3170,6 +3171,14 @@ float DayNight::DNGlare::GetQueryOcclusion() {
 
     GxuXformCalc3dScreenCoords(vertCount, verts, screen);
     float area = fabs(screen[1].x - screen[0].x) * fabs(screen[2].y - screen[0].y);
+    // Centurion (Target FPS): the area is in window pixels and the query counts the pixels really drawn. With
+    // the world drawn smaller than the window the two differ by the render scale, which would dim the glare.
+    {
+        float scaleX = 1.0f;
+        float scaleY = 1.0f;
+        GxDynamicScale::AppliedScale(scaleX, scaleY);
+        area *= scaleX * scaleY;
+    }
     GxXformPop(GxXform_World);
     g_theGxDevicePtr->XformSetView(view);
     GxXformSetViewport(minX, maxX, minY, maxY, minZ, maxZ);
