@@ -381,26 +381,6 @@ int32_t Script_SetTutorialShown(lua_State* L) {
     return 0;
 }
 
-#ifdef MADOS_DEV_CLIENT_AUTOMATION
-// Self-test harness only: ClickBindingsQARun(code) runs Lua as the client's own code, so a
-// scenario can press a unit frame or a spellbook button the way a hardware click does. Returns
-// the error message when the code fails.
-int32_t Script_QARun(lua_State* L) {
-    const char* code = lua_tolstring(L, 1, nullptr);
-    if (!code) {
-        return 0;
-    }
-    const char* taint = lua_tainted;
-    const int closure = lua_taintedclosure;
-    lua_tainted = nullptr;
-    lua_taintedclosure = 0;
-    const bool failed = luaL_loadstring(L, code) || lua_pcall(L, 0, 0, 0);
-    lua_taintedclosure = closure;
-    lua_tainted = taint;
-    return failed ? 1 : 0;
-}
-#endif
-
 const luaL_Reg kNamespace[] = {
     { "CanSpellBeClickBound", Script_CanSpellBeClickBound },
     { "ExecuteBinding", Script_ExecuteBinding },
@@ -424,18 +404,12 @@ void RegisterScriptFunctions() {
     lua_setglobal(L, "C_ClickBindings");
     FrameScript_RegisterFunction("MakeModifiers", Script_MakeModifiers);
     FrameScript_RegisterFunction("GetStringFromModifiers", Script_GetStringFromModifiers);
-#ifdef MADOS_DEV_CLIENT_AUTOMATION
-    FrameScript_RegisterFunction("ClickBindingsQARun", Script_QARun);
-#endif
 }
 
 void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("C_ClickBindings");
     FrameScript_UnregisterFunction("MakeModifiers");
     FrameScript_UnregisterFunction("GetStringFromModifiers");
-#ifdef MADOS_DEV_CLIENT_AUTOMATION
-    FrameScript_UnregisterFunction("ClickBindingsQARun");
-#endif
 }
 
 void BeginLoad(BINDING_SET set) {
