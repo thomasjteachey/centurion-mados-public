@@ -5,6 +5,8 @@
 #   BUILD_DIR   default <repo>/build
 #   JOBS        compilers at once, default 4
 #   WINEPREFIX  default ~/.wine-msvc
+#   MAX_CL_MB   a compiler using more memory than this is stopped, default 4096
+#   MIN_FREE_MB the largest compiler is stopped when less memory than this is left, default 3000
 set -Eeuo pipefail
 
 src=$(cd "$(dirname "$0")/../.." && pwd)
@@ -37,9 +39,22 @@ cmake -G Ninja -S "$src" -B "$build" \
     -DWOWDECOMP_FAST_CLIP_SPANS=ON -DWOWDECOMP_FRAME_QUANTILES=ON -DWOWDECOMP_REUSE_SHADER_MEMO=ON \
     -DWOWDECOMP_LTCG=OFF -DWOWDECOMP_RELEASE_PDB=OFF
 
-# These need several GB each, so they are compiled one at a time before the rest.
-gx=Engine/Source/Gx/CMakeFiles/GxVulkan.dir/CGxDeviceVulkan
-ninja -C "$build" -j 1 $gx/hd/fsr/HdFsrSkin.cpp.obj $gx/hd/fsr/HdFsrWind.cpp.obj $gx/wxl/src/vulkan/pipelines/State.cpp.obj
+# One runaway cl.exe can take all of a machine's memory in seconds. The build then fails; the machine does not.
+memory_guard() {
+    local rss pid free
+    while sleep 0.5; do
+        read -r rss pid < <(ps -u "$(id -u)" -o rss=,pid=,comm= --sort=-rss | awk '$3 == "cl.exe" { print $1, $2; exit }') || continue
+        free=$(awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+        if (( rss / 1024 > ${MAX_CL_MB:-4096} || free < ${MIN_FREE_MB:-3000} )); then
+            echo "memory guard: stopping cl.exe $pid at $((rss / 1024)) MB, $free MB free" >&2
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+    done
+}
+memory_guard &
+guard=$!
+trap 'kill $guard 2>/dev/null; wineserver -k || true' EXIT
+
 ninja -C "$build" -j "$jobs" WowClient
 
 ls -l "$src/bin/Win/WowClient64.exe"
