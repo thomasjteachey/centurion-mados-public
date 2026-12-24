@@ -103,7 +103,7 @@ local ScreenLocation = {
 	LeftOutside = 7, RightOutside = 8, LeftRight = 9, TopBottom = 10, LeftRightOutside = 11,
 };
 local ACTIVE_INDEX = 1;
-local DISPLAY_NONE, DISPLAY_ALERT, DISPLAY_FULL = 0, 1, 2;
+local DISPLAY_ALERT, DISPLAY_FULL = 1, 2;   -- 0 is "do not show"; the client leaves those out
 
 Enum = Enum or {};
 Enum.ScreenLocationType = Enum.ScreenLocationType or ScreenLocation;
@@ -289,8 +289,9 @@ local SpellAlerts = CreateFrame("Frame", "SpellActivationOverlayFrame", UIParent
 SpellAlerts:SetWidth(LONG_SIDE);
 SpellAlerts:SetHeight(LONG_SIDE);
 SpellAlerts:SetPoint("CENTER", UIParent, "CENTER", 0, 0);
-SpellAlerts.inUse = {};   -- spellID -> { location -> overlay }
-SpellAlerts.free = {};
+-- Every overlay frame made so far. One with a state is showing its spellID at its location; one
+-- without is spare.
+SpellAlerts.overlays = {};
 
 local function Overlay_OnUpdate(self, elapsed)
 	self.time = self.time + elapsed;
@@ -310,75 +311,55 @@ local function Overlay_OnUpdate(self, elapsed)
 		if ( self.time < OVERLAY_FADE_OUT ) then
 			self:SetAlpha(1 - self.time / OVERLAY_FADE_OUT);
 		else
-			SpellAlerts:Release(self);
+			self.state = nil;
+			self:Hide();
 		end
 	end
 end
 
-function SpellAlerts:Acquire(spellID, location)
-	local list = self.inUse[spellID];
-	if ( not list ) then
-		list = {};
-		self.inUse[spellID] = list;
-	end
-	local overlay = list[location];
-	if ( not overlay ) then
-		overlay = tremove(self.free);
-		if ( not overlay ) then
-			overlay = CreateFrame("Frame", nil, self);
-			overlay.texture = overlay:CreateTexture(nil, "ARTWORK");
-			overlay.texture:SetPoint("CENTER", overlay, "CENTER", 0, 0);
-			overlay:SetScript("OnUpdate", Overlay_OnUpdate);
-			overlay:Hide();
-		end
-		list[location] = overlay;
-	end
-	return overlay;
-end
-
-function SpellAlerts:Release(overlay)
-	local list = self.inUse[overlay.spellID];
-	if ( list ) then
-		list[overlay.location] = nil;
-		if ( not next(list) ) then
-			self.inUse[overlay.spellID] = nil;
+-- the overlay already up for a spell at a location, else a spare one
+function SpellAlerts:Pick(spellID, location)
+	local spare;
+	for _, overlay in ipairs(self.overlays) do
+		if ( not overlay.state ) then
+			spare = overlay;
+		elseif ( overlay.spellID == spellID and overlay.location == location ) then
+			return overlay;
 		end
 	end
-	overlay:Hide();
-	overlay.state = nil;
-	tinsert(self.free, overlay);
+	if ( not spare ) then
+		spare = CreateFrame("Frame", nil, self);
+		spare.texture = spare:CreateTexture(nil, "ARTWORK");
+		spare.texture:SetPoint("CENTER", spare, "CENTER", 0, 0);
+		spare:SetScript("OnUpdate", Overlay_OnUpdate);
+		spare:Hide();
+		tinsert(self.overlays, spare);
+	end
+	spare.spellID, spare.location = spellID, location;
+	return spare;
 end
 
-function SpellAlerts:ShowOverlay(spellID, texture, location, scale, r, g, b)
+function SpellAlerts:Place(spellID, texture, location, scale, r, g, b)
 	local place = OVERLAY_PLACES[location];
 	if ( not place ) then
 		return;
 	end
-	local overlay = self:Acquire(spellID, location);
-	local alreadyShown = overlay:IsShown() and overlay.spellID == spellID and overlay.state ~= "out";
-	overlay.spellID, overlay.location = spellID, location;
-
-	scale = scale or 1;
+	local overlay = self:Pick(spellID, location);
 	overlay.width, overlay.height = place[1] * scale, place[2] * scale;
 	overlay:ClearAllPoints();
 	overlay:SetPoint(place[3], self, place[4], place[5], place[6]);
 	overlay:SetWidth(overlay.width);
 	overlay:SetHeight(overlay.height);
 
-	local left, right, top, bottom = 0, 1, 0, 1;
-	if ( place[7] ) then
-		left, right = 1, 0;
-	end
-	if ( place[8] ) then
-		top, bottom = 1, 0;
-	end
-	overlay.texture:SetTexture(texture);
-	overlay.texture:SetTexCoord(left, right, top, bottom);
-	overlay.texture:SetVertexColor((r or 255) / 255, (g or 255) / 255, (b or 255) / 255);
-	overlay.texture:SetWidth(overlay.width);
-	overlay.texture:SetHeight(overlay.height);
+	local art = overlay.texture;
+	art:SetTexture(texture);
+	art:SetTexCoord(place[7] and 1 or 0, place[7] and 0 or 1, place[8] and 1 or 0, place[8] and 0 or 1);
+	art:SetVertexColor(r / 255, g / 255, b / 255);
+	art:SetWidth(overlay.width);
+	art:SetHeight(overlay.height);
 
-	if ( not alreadyShown ) then
+	-- one that is up only takes the new art; a new one, or one on its way out, comes in
+	if ( not overlay.state or overlay.state == "out" ) then
 		overlay.state, overlay.time = "in", 0;
 		overlay:SetAlpha(0);
 		PlaySoundFile(MEDIA .. "SpellAlert.wav");
@@ -386,31 +367,18 @@ function SpellAlerts:ShowOverlay(spellID, texture, location, scale, r, g, b)
 	overlay:Show();
 end
 
-function SpellAlerts:ShowAllOverlays(spellID, texture, location, scale, r, g, b)
-	local split = SPLIT_LOCATIONS[location];
-	if ( split ) then
-		for _, part in ipairs(split) do
-			self:ShowOverlay(spellID, texture, part, scale, r, g, b);
-		end
-	else
-		self:ShowOverlay(spellID, texture, location, scale, r, g, b);
+function SpellAlerts:Alert(spellID, texture, location, scale, r, g, b)
+	for _, part in ipairs(SPLIT_LOCATIONS[location] or { location }) do
+		self:Place(spellID, texture, part, scale or 1, r or 255, g or 255, b or 255);
 	end
 end
 
-function SpellAlerts:HideOverlays(spellID)
-	local list = self.inUse[spellID];
-	if ( list ) then
-		for _, overlay in pairs(list) do
-			if ( overlay.state ~= "out" ) then
-				overlay.state, overlay.time = "out", 0;
-			end
+-- fades out a spell's overlays, or all of them
+function SpellAlerts:Dismiss(spellID)
+	for _, overlay in ipairs(self.overlays) do
+		if ( overlay.state and overlay.state ~= "out" and (not spellID or overlay.spellID == spellID) ) then
+			overlay.state, overlay.time = "out", 0;
 		end
-	end
-end
-
-function SpellAlerts:HideAllOverlays()
-	for spellID in pairs(self.inUse) do
-		self:HideOverlays(spellID);
 	end
 end
 
@@ -421,12 +389,10 @@ SpellAlerts:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE");
 SpellAlerts:SetScript("OnEvent", function(self, event, spellID, texture, location, scale, r, g, b)
 	if ( event == "SPELL_ACTIVATION_OVERLAY_SHOW" ) then
 		if ( alertsEnabled ) then
-			self:ShowAllOverlays(spellID, texture, location, scale, r, g, b);
+			self:Alert(spellID, texture, location, scale, r, g, b);
 		end
-	elseif ( spellID ) then
-		self:HideOverlays(spellID);
 	else
-		self:HideAllOverlays();
+		self:Dismiss(spellID);
 	end
 end);
 
@@ -587,7 +553,8 @@ local LOC_WIDTH, LOC_HEIGHT = 256, 58;
 local RED_LINE_WIDTH, RED_LINE_HEIGHT = 236, 27;
 local ICON_SIZE = 48;
 local TIME_LEFT_WIDTH = 200;
-local TIME_OFFSET = 6;
+local TIME_OFFSET = 6;                  -- between the number and "seconds"
+local ICON_GAP, TEXT_SHIFT = 6, 27;     -- icon to text; the text off centre, to make room for it
 local NAME_MIN_HEIGHT, NAME_MAX_HEIGHT = 22, 32;
 local TIME_MIN_HEIGHT, TIME_MAX_HEIGHT = 20, 28;
 local TEXT_GROW_TIME, TEXT_SETTLE_TIME = 0.1, 0.2;   -- grows until the first, is back by the second
@@ -598,7 +565,7 @@ local SWIPE_RED, SWIPE_ALPHA = 0.17, 0.64;
 
 -- shown under another name than the spell's mechanic gives
 local TEXT_OVERRIDE = {
-	[33786] = LOSS_OF_CONTROL_DISPLAY_CYCLONE,
+	[33786] = LOSS_OF_CONTROL_DISPLAY_CYCLONE,   -- Cyclone
 };
 
 -- The opening: the red lines start as a sliver, shoot out past their length and settle; the icon
@@ -674,7 +641,6 @@ LoC.Icon = LoC:CreateTexture(nil, "ARTWORK");
 LoC.Icon:SetWidth(ICON_SIZE);
 LoC.Icon:SetHeight(ICON_SIZE);
 LoC.Icon:SetPoint("CENTER", LoC, "CENTER", 0, 0);
-LoC.iconX = 0;
 
 LoC.AbilityName = LoC:CreateFontString(nil, "ARTWORK", MovieSubtitleFont and "MovieSubtitleFont" or "GameFontNormalHuge");
 LoC.AbilityName:SetHeight(20);
@@ -711,41 +677,72 @@ LoC.TimeLeft.SecondsText = TimeLeftText();
 LoC.TimeLeft.SecondsText:SetPoint("LEFT", LoC.TimeLeft, "CENTER", -64, 0);
 LoC.TimeLeft.SecondsText:SetText(LOSS_OF_CONTROL_SECONDS);
 
--- widths for a time under ten seconds, which nearly every loss of control is
-LoC.TimeLeft.baseNumberWidth = LoC.TimeLeft.NumberText:GetStringWidth() + TIME_OFFSET;
-LoC.TimeLeft.secondsWidth = LoC.TimeLeft.SecondsText:GetStringWidth();
-LoC.TimeLeft.numberWidth = LoC.TimeLeft.baseNumberWidth;
+-- What the alert is showing is one table, LoC.showing, or nil while it is hidden:
+--   entry  the loss of control (a LossOfControlData table)
+--   age    seconds since it opened. The opening, the swelling text, the start of the sweep and a
+--          short alert's fade are all read off this one clock, so nothing has to be cancelled when
+--          another loss of control takes over: a new opening is a new table.
+--   brief  a short alert: fades by itself and is not kept up to date
+--   left   the seconds last written
+local OPENED = INTRO_SQUEEZE + 2 * INTRO_STEP;
+local EDIT_MODE_TIME = 67;
 
-local function ClearCooldown(cooldown)
-	cooldown:Clear();
+local function BriefAlpha(age)
+	return max(0, min(1, 1 - (age - ALERT_FADE_DELAY) / ALERT_FADE_TIME));
 end
 
-function LoC:SetTime(timeRemaining)
-	local timeLeft = self.TimeLeft;
-	if ( timeRemaining ) then
-		local text = TimeText(timeRemaining);
-		if ( text ) then
-			timeLeft.NumberText:SetText(text);
-		end
-		timeLeft:Show();
-		timeLeft.timeRemaining = timeRemaining;
-		timeLeft.numberWidth = timeLeft.NumberText:GetStringWidth() + TIME_OFFSET;
-	else
-		timeLeft:Hide();
-		timeLeft.numberWidth = 0;
+local function EntryName(entry)
+	local school = entry.lockoutSchool or 0;
+	if ( entry.locType == "SCHOOL_INTERRUPT" and school ~= 0 ) then
+		return format(LOSS_OF_CONTROL_DISPLAY_INTERRUPT_SCHOOL, SchoolString(school));
 	end
+	return TEXT_OVERRIDE[entry.spellID] or entry.displayText;
 end
 
-function LoC:ApplyIntro()
-	local lines, iconX, iconScale = 1, 0, 1;
-	if ( self.introTime ) then
-		lines, iconX, iconScale = IntroShape(self.introTime);
-		if ( not lines ) then
-			-- over: the sweep on the icon comes in
-			self.introTime = nil;
-			lines, iconX, iconScale = 1, 0, 1;
-			if ( self.Cooldown:GetCooldownDuration() > 0 ) then
-				self.Cooldown:Show();
+local function SameEntry(a, b)
+	return a.spellID == b.spellID and a.startTime == b.startTime and a.duration == b.duration;
+end
+
+-- writes the seconds left; an untimed loss of control has no second line
+function LoC:WriteTime(left)
+	self.showing.left = left;
+	if ( not left ) then
+		self.TimeLeft:Hide();
+		return;
+	end
+	local text = TimeText(left);
+	if ( text ) then
+		self.TimeLeft.NumberText:SetText(text);
+	end
+	self.TimeLeft:Show();
+end
+
+-- The icon stands left of the text and the pair is centred on the frame; the two lines start at
+-- the same x. Only done when the alert changes, so the text does not shift as the seconds go by.
+function LoC:Arrange()
+	local name = self.AbilityName:GetStringWidth();
+	local second = self.TimeLeft.SecondsText:GetStringWidth();
+	if ( self.showing.left ) then
+		second = second + self.TimeLeft.NumberText:GetStringWidth() + TIME_OFFSET;
+	end
+	local block = max(name, second);
+	local textLeft = TEXT_SHIFT - block / 2;
+	self.iconCenter = -(block + ICON_GAP) / 2;
+	self.AbilityName:SetPoint("CENTER", self, "CENTER", textLeft + name / 2, 11);
+	self.TimeLeft:SetPoint("CENTER", self, "CENTER", textLeft + TIME_LEFT_WIDTH / 2, -12);
+end
+
+-- everything that moves, as it is at the current age
+function LoC:Pose()
+	local showing = self.showing;
+	local lines, iconX, iconScale = IntroShape(showing.age);
+	if ( not lines ) then
+		lines, iconX, iconScale = 1, 0, 1;
+		if ( not showing.swept ) then
+			-- opened: the sweep on the icon comes in
+			showing.swept = true;
+			if ( showing.entry.startTime and not showing.brief ) then
+				self.Cooldown:SetCooldown(showing.entry.startTime, showing.entry.duration);
 			end
 		end
 	end
@@ -753,185 +750,130 @@ function LoC:ApplyIntro()
 	self.RedLineBottom:SetWidth(RED_LINE_WIDTH * lines);
 	self.Icon:SetWidth(ICON_SIZE * iconScale);
 	self.Icon:SetHeight(ICON_SIZE * iconScale);
-	self.Icon:SetPoint("CENTER", self, "CENTER", self.iconX + iconX, 0);
+	self.Icon:SetPoint("CENTER", self, "CENTER", self.iconCenter + iconX, 0);
+
+	self.AbilityName:SetTextHeight(TextHeight(NAME_MIN_HEIGHT, NAME_MAX_HEIGHT, showing.age) or NAME_MIN_HEIGHT);
+	local time = TextHeight(TIME_MIN_HEIGHT, TIME_MAX_HEIGHT, showing.age) or TIME_MIN_HEIGHT;
+	self.TimeLeft.NumberText:SetTextHeight(time);
+	self.TimeLeft.SecondsText:SetTextHeight(time);
+	self:SetAlpha(showing.brief and BriefAlpha(showing.age) or 1);
 end
 
-function LoC:ApplyTextScaling(elapsed)
-	if ( not self.textTime ) then
-		return;
-	end
-	self.textTime = self.textTime + elapsed;
-	local name = TextHeight(NAME_MIN_HEIGHT, NAME_MAX_HEIGHT, self.textTime);
-	local number = TextHeight(TIME_MIN_HEIGHT, TIME_MAX_HEIGHT, self.textTime);
-	if ( not name ) then
-		name, number, self.textTime = NAME_MIN_HEIGHT, TIME_MIN_HEIGHT, nil;
-	end
-	self.AbilityName:SetTextHeight(name);
-	self.TimeLeft.NumberText:SetTextHeight(number);
-	self.TimeLeft.SecondsText:SetTextHeight(number);
-end
-
--- data: a C_LossOfControl.GetActiveLossOfControlData table; nil for the one that is active
-function LoC:SetUpDisplay(animate, data)
-	data = data or LossOfControlData(ACTIVE_INDEX);
-	if ( not data or not data.displayText or data.displayType == DISPLAY_NONE ) then
-		return;
-	end
-
-	local text = TEXT_OVERRIDE[data.spellID] or data.displayText;
-	if ( data.locType == "SCHOOL_INTERRUPT" and data.lockoutSchool and data.lockoutSchool ~= 0 ) then
-		text = format(LOSS_OF_CONTROL_DISPLAY_INTERRUPT_SCHOOL, SchoolString(data.lockoutSchool));
-	end
-	self.AbilityName:SetText(text);
-	self.Icon:SetTexture(data.iconTexture);
-
-	local timeRemaining = data.timeRemaining;
-	if ( data.displayType == DISPLAY_ALERT ) then
-		timeRemaining = data.duration;
-		ClearCooldown(self.Cooldown);
-	elseif ( not data.startTime ) then
-		ClearCooldown(self.Cooldown);
-	else
-		self.Cooldown:SetCooldown(data.startTime, data.duration);
-	end
-	self:SetTime(timeRemaining);
-
-	-- the icon, then the name over the time, the two lines starting at the same place
-	local timeLeft = self.TimeLeft;
-	local nameWidth = self.AbilityName:GetStringWidth();
-	local widest = max(nameWidth, timeLeft.numberWidth + timeLeft.secondsWidth);
-	local x = (nameWidth - widest) / 2 + 27;
-	self.AbilityName:SetPoint("CENTER", self, "CENTER", x, 11);
-	self.iconX = -((6 + widest) / 2);
-	timeLeft:SetPoint("CENTER", self, "CENTER", x + (TIME_LEFT_WIDTH - nameWidth) / 2, -12);
-
-	if ( animate ) then
-		if ( data.displayType == DISPLAY_ALERT ) then
-			self.fadeDelayTime = ALERT_FADE_DELAY;
-			self.fadeTime = ALERT_FADE_TIME;
-		end
-		self.introTime, self.textTime = 0, 0;
-		self.Cooldown:Hide();
+-- opening: with the red lines, the swelling text and the sound; else the alert is simply there,
+-- or goes on with the opening that was under way
+function LoC:Present(entry, opening)
+	local age = opening and 0 or (self.showing and self.showing.age) or OPENED;
+	self.showing = { entry = entry, age = age, brief = opening and entry.displayType == DISPLAY_ALERT };
+	self.Cooldown:Clear();
+	self.Icon:SetTexture(entry.iconTexture);
+	self.AbilityName:SetTextHeight(NAME_MIN_HEIGHT);
+	self.TimeLeft.NumberText:SetTextHeight(TIME_MIN_HEIGHT);
+	self.TimeLeft.SecondsText:SetTextHeight(TIME_MIN_HEIGHT);
+	self.AbilityName:SetText(EntryName(entry));
+	self:WriteTime(self.showing.brief and entry.duration or entry.timeRemaining);
+	self:Arrange();
+	self:Pose();
+	self:Show();
+	if ( opening ) then
 		PlaySoundFile(MEDIA .. "LossOfControl.wav");
 	end
-	self:ApplyIntro();
-	self.priority = data.priority;
-	self.spellID = data.spellID;
-	self.startTime = data.startTime;
-	self:Show();
 end
 
-function LoC:UpdateDisplay()
-	if ( self.isInEditMode ) then
-		-- something to move about
-		self:SetUpDisplay(false, { displayText = LOSS_OF_CONTROL_DISPLAY_STUN, iconTexture = STUN_ICON, timeRemaining = 67 });
+-- what belongs on screen while no short alert is up
+function LoC:Wanted()
+	if ( self.editing ) then
+		return self.standIn;
+	end
+	local entry = LossOfControlData(ACTIVE_INDEX);
+	if ( entry and entry.displayText and entry.displayType == DISPLAY_FULL ) then
+		return entry;
+	end
+	return nil;
+end
+
+function LoC:Refresh()
+	if ( self.showing and self.showing.brief ) then
 		return;
 	end
-	if ( self.fadeTime ) then
-		return;   -- a short alert goes away by itself
-	end
-	local data = LossOfControlData(ACTIVE_INDEX);
-	if ( data and data.displayText and data.displayType == DISPLAY_FULL ) then
-		if ( data.spellID ~= self.spellID or data.startTime ~= self.startTime ) then
-			self:SetUpDisplay(false, data);
-		end
-		if ( not self.introTime and data.startTime ) then
-			self.Cooldown:SetCooldown(data.startTime, data.duration);
-		end
-		self:SetTime(data.timeRemaining);
-	else
+	local entry = self:Wanted();
+	if ( not entry ) then
 		self:Hide();
+	elseif ( not self.showing or not SameEntry(self.showing.entry, entry) ) then
+		self:Present(entry, false);
+	else
+		self:WriteTime(entry.timeRemaining);
 	end
 end
 
-function LoC:SetIsInEditMode(isInEditMode)
-	self.isInEditMode = isInEditMode or nil;
-	if ( self.isInEditMode ) then
-		self.introTime, self.textTime, self.fadeTime, self.fadeDelayTime = nil, nil, nil, nil;
-		self:SetAlpha(1);
-		ClearCooldown(self.Cooldown);
-	else
-		self.spellID, self.startTime = nil, nil;
+-- Edit Mode has something to move about: a stun that never ends
+function LoC:SetEditing(editing)
+	self.editing = editing and true or nil;
+	self.standIn = self.standIn or { displayText = LOSS_OF_CONTROL_DISPLAY_STUN, iconTexture = STUN_ICON, timeRemaining = EDIT_MODE_TIME };
+	self.showing = nil;
+	self:Refresh();
+end
+
+-- A short alert gives way to a more important one that is up already, and to an equal one that
+-- lasts at least as long.
+function LoC:MayInterrupt(entry)
+	if ( not self.showing ) then
+		return true;
 	end
-	self:UpdateDisplay();
+	local mine, theirs = entry.priority, self.showing.entry.priority or 0;
+	if ( mine ~= theirs ) then
+		return mine > theirs;
+	end
+	return entry.timeRemaining ~= nil and entry.timeRemaining > (self.showing.left or 0);
+end
+
+function LoC:Added(index)
+	local entry = not self.editing and LossOfControlData(index);
+	if ( not entry or not entry.displayText ) then
+		return;
+	end
+	if ( entry.displayType == DISPLAY_FULL and index == ACTIVE_INDEX
+		or entry.displayType == DISPLAY_ALERT and self:MayInterrupt(entry) ) then
+		self:Present(entry, true);
+	end
 end
 
 LoC:SetScript("OnEvent", function(self, event, unit, index)
-	if ( unit ~= "player" ) then
-		return;
-	end
-	if ( event == "LOSS_OF_CONTROL_UPDATE" ) then
-		self:UpdateDisplay();
-		return;
-	end
-	-- LOSS_OF_CONTROL_ADDED
-	if ( self.isInEditMode ) then
-		return;
-	end
-	local data = LossOfControlData(index);
-	if ( not data ) then
-		return;
-	end
-	if ( data.displayType == DISPLAY_ALERT ) then
-		-- a short alert shows over nothing, over something less important, or over something as
-		-- important that ends sooner
-		local shownLeft = self.TimeLeft.timeRemaining;
-		if ( not self:IsShown() or data.priority > (self.priority or 0)
-			or (data.priority == self.priority and data.timeRemaining and (not shownLeft or data.timeRemaining > shownLeft)) ) then
-			self:SetUpDisplay(true, data);
+	if ( unit == "player" ) then
+		if ( event == "LOSS_OF_CONTROL_ADDED" ) then
+			self:Added(index);
+		else
+			self:Refresh();
 		end
-	elseif ( index == ACTIVE_INDEX ) then
-		self.fadeDelayTime, self.fadeTime = nil, nil;
-		self:SetUpDisplay(true);
 	end
 end);
 
 LoC:SetScript("OnUpdate", function(self, elapsed)
-	if ( self.isInEditMode ) then
-		return;
-	end
-	if ( self.introTime ) then
-		self.introTime = self.introTime + elapsed;
-		self:ApplyIntro();
-	end
-	self:ApplyTextScaling(elapsed);
-
-	if ( self.fadeDelayTime ) then
-		self.fadeDelayTime = self.fadeDelayTime - elapsed;
-		if ( self.fadeDelayTime < 0 ) then
-			self.fadeDelayTime = nil;
-		end
-	end
-	if ( self.fadeTime and not self.fadeDelayTime ) then
-		self.fadeTime = self.fadeTime - elapsed;
-		self:SetAlpha(max(0, min(1, self.fadeTime / ALERT_FADE_TIME)));
-		if ( self.fadeTime < 0 ) then
+	local showing = self.showing;
+	if ( showing and (showing.brief or showing.age < OPENED) ) then
+		showing.age = showing.age + elapsed;
+		self:Pose();
+		if ( showing.brief and showing.age > ALERT_FADE_DELAY + ALERT_FADE_TIME ) then
 			self:Hide();
-		else
 			return;
 		end
-	else
-		self:SetAlpha(1);
 	end
-	self:UpdateDisplay();
+	self:Refresh();
 end);
 
+-- Also runs when the whole interface is hidden; the next update then finds what belongs here.
 LoC:SetScript("OnHide", function(self)
-	self.fadeTime, self.fadeDelayTime, self.priority = nil, nil, nil;
-	self.spellID, self.startTime = nil, nil;
-	self.introTime, self.textTime = nil, nil;
-	self.TimeLeft.timeRemaining = nil;
+	self.showing = nil;
 end);
 
 local function SetLossOfControlEnabled(enabled)
 	if ( enabled ) then
 		LoC:RegisterEvent("LOSS_OF_CONTROL_ADDED");
 		LoC:RegisterEvent("LOSS_OF_CONTROL_UPDATE");
-		LoC:UpdateDisplay();
+		LoC:Refresh();
 	else
 		LoC:UnregisterEvent("LOSS_OF_CONTROL_ADDED");
 		LoC:UnregisterEvent("LOSS_OF_CONTROL_UPDATE");
-		if ( not LoC.isInEditMode ) then
+		if ( not LoC.editing ) then
 			LoC:Hide();
 		end
 	end
@@ -1031,7 +973,7 @@ local function ApplyCVars(force)
 		seen.alerts = alerts;
 		alertsEnabled = alerts;
 		if ( not alerts ) then
-			SpellAlerts:HideAllOverlays();
+			SpellAlerts:Dismiss();
 		elseif ( not force ) then
 			CenturionSpellAlert_Refresh();
 		end
@@ -1167,7 +1109,7 @@ local function RegisterEditMode()
 		},
 		Available = function() return GetCVar("lossOfControl") == "1"; end,
 		OnEditMode = function(sys, editing)
-			LoC:SetIsInEditMode(editing and GetCVar("lossOfControl") == "1");
+			LoC:SetEditing(editing and GetCVar("lossOfControl") == "1");
 		end,
 	});
 end
