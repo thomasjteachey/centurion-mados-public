@@ -24,8 +24,10 @@ struct Observation {Result result=Result::Invalid;uint32_t cookie=~uint32_t(0);c
 template<uint32_t Count=2048,uint32_t Probes=64>class Cache {
  static_assert(Count&&!(Count&(Count-1)),"power of two");
  struct Entry {uint64_t owner=0,part=0,frame=0,drawn=0,paletteSerial=0;uint32_t rows=0,index=0;uint8_t state=0;bool valid=false,poisoned=false;Pose pose[2];};
- Entry entries_[Count]{};uint32_t sweep_=0;
+ // Built at run time: with {} here, or a constexpr constructor, MSVC works the whole table out while compiling and needs over 17 GB.
+ Entry entries_[Count];uint32_t sweep_=0;
 public:
+ Cache(){}
  void Clear(){for(auto&e:entries_){e.state=0;e.frame=e.drawn=0;}sweep_=0;}
  void Sweep(uint64_t frame){for(uint32_t n=0;n<16&&n<Count;++n){auto&e=entries_[sweep_++&(Count-1)];if(e.state==1&&frame>e.frame&&frame-e.frame>8)e.state=2;}}
  Observation Observe(uint64_t owner,uint64_t part,uint64_t frame,const Input&in){

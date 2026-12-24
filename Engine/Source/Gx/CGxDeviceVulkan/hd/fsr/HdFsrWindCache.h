@@ -13,8 +13,11 @@ enum class Result{Valid,First,Wrapped,Full,Invalid,Conflict,Shared}; // Shared: 
 struct Observation{Result result=Result::Invalid;const Pose*previous=nullptr;uint32_t cookie=~uint32_t(0),bytesCopied=0;bool captured=false;};
 template<uint32_t Count=1024,uint32_t Probes=64>class Cache{
  static_assert(Count&&!(Count&(Count-1)),"power of two");
- struct Entry{uint64_t owner=0,geometry=0,frame=0,drawn=0;uint32_t index=0,rows=0,high=0;Kind kind=Kind::Grass;uint8_t state=0;bool valid=false,poisoned=false;Pose pose[2];};Entry entries_[Count]{};uint32_t sweep_=0;
+ struct Entry{uint64_t owner=0,geometry=0,frame=0,drawn=0;uint32_t index=0,rows=0,high=0;Kind kind=Kind::Grass;uint8_t state=0;bool valid=false,poisoned=false;Pose pose[2];};
+ // Built at run time: with {} here, or a constexpr constructor, MSVC works the whole table out while compiling and needs over 17 GB.
+ Entry entries_[Count];uint32_t sweep_=0;
 public:
+ Cache(){}
  void Clear(){for(auto&e:entries_){e.state=0;e.frame=e.drawn=0;}sweep_=0;}
  void Sweep(uint64_t frame){for(uint32_t n=0;n<32&&n<Count;++n){auto&e=entries_[sweep_++&(Count-1)];if(e.state==1&&frame>e.frame&&frame-e.frame>8)e.state=2;}}
  Observation Observe(uint64_t owner,uint64_t geometry,uint64_t frame,const Input&in){

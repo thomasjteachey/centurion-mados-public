@@ -40,3 +40,15 @@ The existing `lampdata.bin` exclusion remains in place. The supplied `ThirdParty
 
 Credits remain with Madominator for the renderer and Saty for the base x64 decompilation, alongside existing third-party notices. The source was not compiled, installed or launched; exact reproduction of the downloadable binary is unverified.
 
+
+## Centurion changes since December 21, 2026
+
+This repository is a modified version. It started from Shotboom12/Mados-Azeroth-Remastered at commit `1bfee9212c`; the
+changes since then are Centurion's and are recorded in Git history. Credit for the renderer stays with Madominator and
+for the decompilation with Saty.
+
+Two things the client uses are not in the public copy:
+
+- NVIDIA's DLSS SDK (`ThirdParty/DLSS/include` and `lib`), for the reason given above. `Tools/linux/fetch-dlss.sh`
+  downloads tag v310.9.16 from https://github.com/NVIDIA/DLSS.
+- `WoW/Source/Ui/Centurion/Media`, the interface art. The build does not read it.

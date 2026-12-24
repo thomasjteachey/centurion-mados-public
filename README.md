@@ -1,46 +1,43 @@
-This is a modification of Saty's WoTLK decompile.
+# Centurion client (Mados)
 
-## Install the HD version (players)
+The native x64 game client of the Centurion realms: Mado's Azeroth Remastered (an HD Vulkan renderer on the
+wowdecomp decompilation of the 3.3.5a client) plus Centurion's own changes, such as gamepad support, Edit Mode,
+the combined backpack, the swing timer, ragdoll deaths, held lights and the Centurion options pages.
 
-1. Download the player ZIP from this repository's [latest release](../../releases/latest). The November 24, 2026 package is named `Azeroth.Remastered-2026-11-24-BRUME1-English-v1.0.4.zip`.
-2. Extract the whole ZIP, open the extracted package folder, then double-click `Installer.bat`. Read the included `README.txt` first. The v1.0.4 community update includes an English guide and English in-game HD settings panel.
-3. If prompted, select your 3.3.5a client folder (the one containing the `Data` folder).
-4. Launch the game with the **Azeroth Remastered** desktop shortcut.
+It is source code only. To run it you need a complete World of Warcraft 3.3.5a (12340) client; no game data is here.
 
-You need a complete WoW 3.3.5a (12340) client, Windows 10 or 11 (64-bit), and a Vulkan-compatible graphics card with an up-to-date driver. The installer does not remove the original game; `Wow.exe` remains untouched.
+## Left out on purpose
 
-## November 24, 2026 player package
+| What | Why | Where to get it |
+|---|---|---|
+| `ThirdParty/DLSS/include`, `ThirdParty/DLSS/lib` | NVIDIA's licence does not allow passing the SDK on | `Tools/linux/fetch-dlss.sh` downloads the exact version (v310.9.16) from NVIDIA; or build with `-DWOWDECOMP_DLSS=OFF` |
+| `WoW/Source/Ui/Centurion/Media` | Interface art, which the build does not read | It reaches players in Centurion's patches |
 
-The supplied BRUME1 package includes the Vulkan HD renderer, Lumenveil lighting and fog, For Ever colours, AMD FSR 3.1, and NVIDIA DLSS. The package guide says upscaling and frame generation start off. DLSS requires a compatible NVIDIA RTX card; FSR also supports AMD and Intel cards. See the included guide for details.
+## Build on Windows
 
-The v1.0.4 English community update translates the November 24 WaystoneHD panel, tooltips and messages. Madominator's renderer binaries, assets, presets and third-party license notices are preserved. Lua 5.1 syntax and mock API checks pass; in-game layout remains unverified. No game was installed or launched during publication.
+Visual Studio 2022 with *Desktop development with C++*, CMake, Ninja and Python 3. From an x64 Native Tools prompt:
 
-Already using BRUME1? Download `WaystoneHD-English-v1.0.4.zip` from the latest release for the small addon-only update. Close the game normally, back up `Interface/AddOns/WaystoneHD`, and extract into your client folder. See [English update instructions](docs/ENGLISH-UPDATE-v1.0.4.txt) for details and rollback.
+```
+cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DWOWDECOMP_VULKAN=ON -DWOWDECOMP_LUMEN=ON -DWOWDECOMP_FSR=ON -DWOWDECOMP_DLSS=ON -DWOWDECOMP_LTCG=OFF -DWOWCLIENT_CRASH_LOG=OFF
+cmake --build build --target WowClient --parallel 3
+```
 
-## Source version
+The client is written to `bin/Win/WowClient64.exe`.
 
-The repository now includes Madominator's supplied **BRUME1 source drop**, received November 25, 2026 as two ZIP parts. Native source and shader content changes have been imported; files differing only in line endings keep the repository's existing bytes. The English v1.0.4 WaystoneHD panel is retained and its French base matches the addon supplied with the BRUME1 source.
+## Build on Linux
 
-This is a source publication, not a new renderer build. Compilation and exact reproduction of the published binaries have not been verified. See [BRUME1 provenance and exclusions](NOTICE.md#brume1-source-update--november-25-2026) and [import verification](docs/BRUME1-source-import-20261125.json).
+The same Microsoft compiler runs under Wine; CMake, Ninja and Python are the native ones.
 
-Download current source using **Code â†’ Download ZIP**, or clone this repository. The automatic source archives on the earlier v1.0.4 release remain its historical tag snapshot; the full English player package remains attached to that release.
+1. Install Wine, Ninja, CMake and Python 3.
+2. Make a compiler folder with [msvc-wine](https://github.com/mstorsjo/msvc-wine).
+3. Run `Tools/linux/fetch-dlss.sh`, then `MSVC_WINE=/path/to/that/folder Tools/linux/build-client.sh`.
 
-## Source build requirements
+## Credits
 
-- Windows 10 or 11
-- Visual Studio 2022 with the **Desktop development with C++** workload (MSVC v143 and a Windows SDK)
-- CMake 3.10 or newer (the version included with Visual Studio works)
-- For Win32 builds only: [NASM](https://www.nasm.us/), on `PATH` or passed as `-DNASM_EXECUTABLE=<path>`, and `DivxDecoder.dll` from your 3.3.5a client copied to `ThirdParty/DivxDecoder/` (the build copies it next to the executables; x64 builds use their own decoder)
-- A World of Warcraft **3.3.5a (12340)** client. No game data is included in this repository.
+- **Madominator (Mado)**: Mado's Azeroth Remastered, the HD renderer this client is built on
+- **Saty (SatyPardus)**: the wowdecomp x64 decompilation
+- **Shotboom12**: the [public source copy](https://github.com/Shotboom12/Mados-Azeroth-Remastered) this repository started from
+- binana, thunderbrew, whoa, TOMRUS and the WoW modding community
 
-## Special thanks
-
-Saty's work and contributions from:
-
-- [binana](https://github.com/thunderbrewhq/binana)
-- [thunderbrew](https://github.com/thunderbrewhq/thunderbrew)
-- [whoa](https://github.com/whoahq/whoa)
-- TOMRUS, for the initial IDB
-- Everyone who has reported bugs so far
-- The WoW modding community
-
+The original README is kept in [docs/upstream-remastered-README.md](docs/upstream-remastered-README.md). Where each part
+came from, and the licences of the bundled third-party code, are in [NOTICE.md](NOTICE.md).
