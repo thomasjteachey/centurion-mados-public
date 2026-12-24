@@ -1068,13 +1068,17 @@ local function AddOptions()
 		end
 	end
 
-	-- The stock Combat page is full down to its two key dropdowns: the alert box goes under the
-	-- left one (Self Cast Key) and the opacity slider under the right one (Focus Cast Key).
+	-- The alert box ends the left column and the opacity slider the right one: under the combat input
+	-- options (CenturionCombatInputOptions.lua, loaded before), or without those under the stock key dropdowns.
 	local combat = InterfaceOptionsCombatPanel;
 	if ( combat and not CenturionLossOfControlCheck ) then
 		local left = LastControl(combat, { "AutoSelfCast" });
 		local right = LastControl(combat, { "FocusCastKeyDropDown" });
-		if ( left and right ) then
+		if ( CenturionActionTargetingCheck and CenturionMouseoverCastKeyDropDown ) then
+			AddCheck(combat, "CenturionLossOfControlCheck", "lossOfControl", LOSS_OF_CONTROL,
+				OPTION_TOOLTIP_LOSS_OF_CONTROL, CenturionActionTargetingCheck, 0, -1);
+			AddOpacitySlider(combat, "CenturionSpellAlertOpacitySlider", CenturionMouseoverCastKeyDropDown, 20, -20);
+		elseif ( left and right ) then
 			AddCheck(combat, "CenturionLossOfControlCheck", "lossOfControl", LOSS_OF_CONTROL,
 				OPTION_TOOLTIP_LOSS_OF_CONTROL, left, 0, -62);
 			AddOpacitySlider(combat, "CenturionSpellAlertOpacitySlider", right, 20, -26);

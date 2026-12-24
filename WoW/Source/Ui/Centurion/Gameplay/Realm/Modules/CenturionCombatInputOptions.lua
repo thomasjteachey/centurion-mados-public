@@ -177,7 +177,7 @@ if ( combat ) then
 	-- Mouseover Cast, and the key that has to be held for it (NONE: no key needed)
 	local mouseover = CVarCheck(combat, "CenturionMouseoverCastCheck", "enableMouseoverCast",
 		ENABLE_MOUSEOVER_CAST, OPTION_TOOLTIP_ENABLE_MOUSEOVER_CAST, false);
-	mouseover:SetPoint("TOPLEFT", InterfaceOptionsCombatPanelSelfCastKeyDropDown, "BOTTOMLEFT", 13, -6);
+	mouseover:SetPoint("TOPLEFT", InterfaceOptionsCombatPanelSelfCastKeyDropDown, "BOTTOMLEFT", 13, 0);
 
 	local key = DropDown(combat, "CenturionMouseoverCastKeyDropDown", MOUSEOVER_CAST_KEY, nil, {
 			{ "ALT", ALT_KEY, OPTION_TOOLTIP_MOUSEOVER_CAST_ALT_KEY },
@@ -202,14 +202,14 @@ if ( combat ) then
 
 	local hold = Check(combat, "CenturionPressAndHoldCastingCheck", PRESS_AND_HOLD_CASTING_OPTION,
 		PRESS_AND_HOLD_CASTING_OPTION_TOOLTIP, pressAndHoldGet, pressAndHoldSet, false);
-	hold:SetPoint("TOPLEFT", mouseover, "BOTTOMLEFT", 0, -4);
+	hold:SetPoint("TOPLEFT", mouseover, "BOTTOMLEFT", 0, -1);
 
 	local actionTargeting = Check(combat, "CenturionActionTargetingCheck", ACTION_TARGETING_OPTION,
 		OPTION_TOOLTIP_ACTION_TARGETING,
 		function() return tonumber(GetCVar("softTargetEnemy")) == Flags.Any; end,
 		function(on) SetCVar("softTargetEnemy", on and Flags.Any or Flags.Gamepad); end,
 		false);
-	actionTargeting:SetPoint("TOPLEFT", hold, "BOTTOMLEFT", 0, -4);
+	actionTargeting:SetPoint("TOPLEFT", hold, "BOTTOMLEFT", 0, -1);
 end
 
 --------------------------------------------------------------------------------------------
