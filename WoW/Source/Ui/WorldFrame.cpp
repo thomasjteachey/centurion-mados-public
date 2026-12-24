@@ -76,6 +76,7 @@
 #include "WoW/Source/Ui/ChatBubbleFrame.h"
 #include "WoW/Source/Ui/CommentatorFrame.h"
 #include "WoW/Source/Ui/DressUpModelFrame.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/MailInfo.h"
 #include "WoW/Source/Ui/MinimapFrame.h"
@@ -2116,6 +2117,11 @@ void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
     if (CGPetInfo::IsMoveToTargeting() && CGPetInfo::QaGetHover(hit.m_point)) {
         hit.m_guid = WOWGUID();
         kind = 1;
+    }
+
+    // Self-test harness: a given unit counts as under the mouse (CenturionCombatInput_Qa).
+    if (CombatInput::QaGetHover(hit.m_guid)) {
+        kind = 2;
     }
 #endif
 

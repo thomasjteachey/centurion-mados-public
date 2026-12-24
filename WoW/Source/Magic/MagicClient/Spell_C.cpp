@@ -30,6 +30,7 @@
 #include "WoW/Source/Ui/TradeSkillFrame.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/SwingTimer.h"
 #include "WoW/Source/DB/Rec/SpellVisualRec.h"
 #include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
@@ -7872,6 +7873,9 @@ void Spell_C::SendPendingCast(PendingSpellCast* cast, bool hideVisuals) {
         Spell_C_SpellFailed(cast, &spell, reason, -1, -1, false);
         return;
     }
+
+    // Centurion: TargetAutoLock, a spell sent at the loose target locks it.
+    CombatInput::OnSpellSent(cast->m_data.m_objectTarget);
 
     if (!(spell.m_attributes & 0x8000000) && caster->GetClientStandState()) {
         if (!caster->CanAutoStand()) {

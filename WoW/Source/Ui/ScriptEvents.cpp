@@ -7,6 +7,7 @@
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/BattlefieldInfo.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/PartyFrame.h"
 #include "WoW/Source/Ui/RaidInfo.h"
@@ -112,7 +113,9 @@ bool Script_GetGUIDFromToken(const char* token, WOWGUID& guid, bool defaultToTar
     const char* name = token;
     guid = WOWGUID();
 
-    if (!SStrCmpI(token, "player", 6)) {
+    if (CombatInput::GuidFromToken(token, guid)) {
+        // Centurion: Forever's soft target tokens (Ui/CombatInput.cpp).
+    } else if (!SStrCmpI(token, "player", 6)) {
         token += 6;
         guid = player ? player->m_obj->m_guid : WOWGUID();
     } else if (!SStrCmpI(token, "vehicle", 7)) {

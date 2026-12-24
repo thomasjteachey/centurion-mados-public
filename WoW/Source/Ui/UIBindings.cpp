@@ -1570,6 +1570,21 @@ void CGUIBindings::LoadBinding(const char* file, XMLNode* node, CStatus* status)
 
 // VERIFY: fc4c9587 manual
 // OFFSET: 0x00562DD0
+// Centurion: a <Binding replace="true"> in the embedded Gameplay/Bindings.xml gives a stock
+// command a new body (Forever's Interact With Target) and leaves its place in the list alone.
+bool CGUIBindings::ReplaceBinding(XMLNode* node, CStatus* status) {
+    const char* name = node->GetAttributeByName("name");
+    const char* replace = node->GetAttributeByName("replace");
+    KEYCOMMAND* command = name && replace && StringToBOOL(replace) ? this->m_commands.Ptr(name) : nullptr;
+
+    if (!command || !node->m_body || !*node->m_body) {
+        return false;
+    }
+
+    command->m_function = FrameScript_CompileFunction(name, "return function(keystate, pressure, angle, precision) %s end", node->m_body, status);
+    return true;
+}
+
 void CGUIBindings::LoadModifiedClick(const char* file, XMLNode* node, CStatus* status) {
     const char* action = node->GetAttributeByName("action");
 

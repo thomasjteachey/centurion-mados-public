@@ -1,4 +1,5 @@
 #include "GameUI.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -482,6 +483,7 @@ void CGGameUI::RegisterGameCVars() {
     g_autoClearAFKCVar = CVar::Register("autoClearAFK", "Automatically clear AFK when moving or chatting", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_blockTradesCVar = CVar::Register("blockTrades", "Whether to automatically block trade requests", 0x20, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_lootUnderMouseCVar = CVar::Register("lootUnderMouse", "Whether the loot window should open under the mouse", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CombatInput::RegisterCVars();
     CVar::Register("showSwingTimer", "Show timing bars for your main hand, off hand and ranged auto attacks.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_rightClickAutoShotCVar = CVar::Register("rightClickAutoShot", "Whether right-clicking an enemy outside melee range starts Auto Shot", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_autoLootDefaultCVar = CVar::Register("autoLootDefault", "Automatically loot items when the loot window opens", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
