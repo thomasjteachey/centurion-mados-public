@@ -116,6 +116,7 @@ class CGUIBindings {
     int32_t IsModifiedClick(const char* action);
     int32_t Load(const char* file, MD5_CTX* md5, CStatus* status);
     void LoadBinding(const char* file, XMLNode* node, CStatus* status);
+    bool ReplaceBinding(XMLNode* node, CStatus* status);
     void LoadModifiedClick(const char* file, XMLNode* node, CStatus* status);
     void SaveBindings(BINDING_SET set, HOSFILE file);
     void SetOverrideBinding(void* owner, int32_t priority, const char* key, const char* command, bool checkPermission);

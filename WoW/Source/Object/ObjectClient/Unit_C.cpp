@@ -68,6 +68,7 @@
 #include "WoW/Source/Ui/ActionBarFrame.h"
 #include "WoW/Source/Ui/BattlefieldInfo.h"
 #include "WoW/Source/Ui/ChatBubbleFrame.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/MinimapFrame.h"
 #include "WoW/Source/Ui/NamePlateFrame.h"
@@ -20459,7 +20460,8 @@ int32_t CGUnit_C::ShouldShowNamePlate(CGWorldFrame* worldFrame, C3Vector* positi
         return 0;
     }
 
-    if (!g_nameplateShowEnemiesCVar->m_intValue && !friendly) {
+    // Centurion: SoftTargetNameplateEnemy, the soft enemy target always shows its nameplate.
+    if (!g_nameplateShowEnemiesCVar->m_intValue && !friendly && !CombatInput::ForcesNamePlate(this->m_obj->m_guid)) {
         return 0;
     }
 

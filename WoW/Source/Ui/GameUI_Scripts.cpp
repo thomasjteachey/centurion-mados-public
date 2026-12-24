@@ -146,6 +146,7 @@
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/UILCD/LCD.h"
 #include "WoW/Source/Ui/UIMacros.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/SwingTimer.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/WorldFrame.h"
@@ -6112,8 +6113,11 @@ static int32_t Script_InteractUnit(lua_State* L) {
 
     const char* token = lua_tolstring(L, 1, nullptr);
     WOWGUID guid;
+    // Centurion: Forever's "softinteract" and "anyinteract" (Ui/CombatInput.cpp).
+    bool soft = false;
 
-    if (SStrCmpI(token, "mouseover", STORM_MAX_STR)) {
+    if (CombatInput::InteractToken(token, guid, soft)) {
+    } else if (SStrCmpI(token, "mouseover", STORM_MAX_STR)) {
         guid = CGGameUI::ClosestObjectMatch(token, TYPEMASK_OBJECT, 0, StringToBOOL(L, 2, 0), FLT_MAX, 0);
     } else {
         guid = CGGameUI::m_currentObjectTrack;
@@ -6122,6 +6126,21 @@ static int32_t Script_InteractUnit(lua_State* L) {
     if (lua_tainted) {
         CGGameUI::ShowBlockedActionFeedback(nullptr, 0);
         return 0;
+    }
+
+    if (soft) {
+        // the soft interact target is used where it stands: the target is not changed for it
+        CGObject_C* object = ClntObjMgrObjectPtr(guid, TYPEMASK_OBJECT, __FILE__, __LINE__);
+
+        if (object) {
+            CombatInput::OnInteract(guid);
+            object->OnRightClick();
+            lua_pushnumber(L, 1.0);
+        } else {
+            lua_pushnil(L);
+        }
+
+        return 1;
     }
 
     if (CGGameUI::OnSpriteRightClick(guid)) {
@@ -6537,6 +6556,7 @@ void LoadScriptFunctions() {
     CameraRegisterScriptFunctions();
     GamePad::RegisterScriptFunctions();
     SwingTimer::RegisterScriptFunctions();
+    CombatInput::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
@@ -6621,6 +6641,7 @@ void UnloadScriptFunctions() {
     CameraUnregisterScriptFunctions();
     GamePad::UnregisterScriptFunctions();
     SwingTimer::UnregisterScriptFunctions();
+    CombatInput::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();

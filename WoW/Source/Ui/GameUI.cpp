@@ -101,6 +101,7 @@
 #include "WoW/Source/Ui/DressUpModelFrame.h"
 #include "WoW/Source/Ui/DuelInfo.h"
 #include "WoW/Source/Ui/EquipmentManager.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/GlyphInfo.h"
 #include "WoW/Source/Ui/GMSurveyInfo.h"
@@ -1843,7 +1844,11 @@ void CGGameUI::InitializeFrameXML() {
         sizeof(CenturionClient::GameplayBindings) - 1);
     if (bindings) {
         for (auto* binding = XMLTree_GetRoot(bindings)->m_child; binding; binding = binding->m_next) {
-            CGUIBindings::s_bindings->LoadBinding(bindingsName, binding, &status);
+            if (!SStrCmpI(binding->m_name.m_str, "ModifiedClick", STORM_MAX_STR)) {
+                CGUIBindings::s_bindings->LoadModifiedClick(bindingsName, binding, &status);
+            } else if (!CGUIBindings::s_bindings->ReplaceBinding(binding, &status)) {
+                CGUIBindings::s_bindings->LoadBinding(bindingsName, binding, &status);
+            }
         }
         XMLTree_Free(bindings);
     } else {
@@ -2752,6 +2757,7 @@ void CGGameUI::ClearTarget(WOWGUID guid, int32_t a2) {
     }
 
     CGGameUI::m_lockedTarget = WOWGUID();
+    CombatInput::OnTargetCleared();
 
     if (noMgr) {
         return;
@@ -2857,6 +2863,9 @@ void CGGameUI::Target(WOWGUID guid) {
             return;
         }
 
+        // Centurion: choosing the loose target yourself (a click, an attack) locks it.
+        CombatInput::LockTarget(guid);
+
         if (!object->CanBeTargetted() || guid == CGGameUI::m_lockedTarget) {
             return;
         }
@@ -2910,6 +2919,7 @@ void CGGameUI::Target(WOWGUID guid) {
     CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;
     CGGameUI::ClearTarget(CGGameUI::m_lockedTarget, 0);
     CGGameUI::m_lockedTarget = guid;
+    CombatInput::OnTargetSet();
     CGGameUI::SendTarget(guid);
     CGSpellBook::UpdateUsable();
     FrameScript_SignalEvent(SCRIPT_EVENT_PLAYER_TARGET_CHANGED, nullptr);
@@ -3063,6 +3073,11 @@ npc:
         if (item && container) {
             CGGameUI::DeleteCursorItem();
         }
+    }
+
+    // Centurion: Forever's interactOnLeftClick.
+    if (CombatInput::LeftClickInteracts(player, object)) {
+        return CGGameUI::OnSpriteRightClick(guid);
     }
 
     CGGameUI::Target(guid);
