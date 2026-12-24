@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1165,7 +1166,27 @@ void CM2Shared::SubstituteSpecializedShaders() {
 int32_t CM2Shared::InitializeSkinProfile() {
     M2SkinProfile* skinData = this->m_skinData;
 
-    this->m_maxInstances = skinData->m_indices.m_count ? 0x10000 / skinData->m_indices.m_count : 1;
+    uint32_t indexCount = skinData->m_indices.m_count;
+
+    // Claude CLOTH: the sections M2ClothRig adds come last and carry long index starts, so they do not count here:
+    // the model is batched as often as it was without them. Only the vertex numbers have to stay 16 bits wide.
+    if (this->m_clothRig) {
+        indexCount = 0;
+
+        for (uint32_t i = 0; i < skinData->m_skinSections.m_count; i++) {
+            const M2SkinSection& section = skinData->m_skinSections[i];
+
+            if (!(section.m_skinSectionId & kM2ClothSection)) {
+                indexCount = std::max(indexCount, section.IndexStart() + section.m_indexCount);
+            }
+        }
+    }
+
+    this->m_maxInstances = indexCount ? 0x10000 / indexCount : 1;
+
+    if (this->m_clothRig && this->m_maxInstances * skinData->m_vertices.m_count > 0x10000) {
+        this->m_maxInstances = 0x10000 / skinData->m_vertices.m_count;
+    }
 
     for (uint32_t i = 0; i < skinData->m_skinSections.m_count; i++) {
         uint32_t instances = skinData->m_boneCountMax / skinData->m_skinSections[i].m_boneCount;
