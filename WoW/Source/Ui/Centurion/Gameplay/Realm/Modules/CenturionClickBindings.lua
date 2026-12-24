@@ -1440,24 +1440,6 @@ AddKeyBindingsButton = function()
 end
 AddKeyBindingsButton();
 
--- Centurion's own Controls page carries the same pair of buttons.
-if ( CenturionControlOptionsPanel and CenturionOptionsQuickKeybind ) then
-	local button = CreateFrame("Button", "CenturionOptionsClickCasting", CenturionControlOptionsPanel, "UIPanelButtonTemplate");
-	button:SetWidth(130);
-	button:SetHeight(22);
-	button:SetPoint("LEFT", CenturionOptionsQuickKeybind, "RIGHT", 8, 0);
-	button:SetText(CLICK_BIND_MODE);
-	button:SetScript("OnClick", function()
-		PlaySound("igMainMenuOptionCheckBoxOn");
-		if ( InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() ) then
-			InterfaceOptionsFrame.lastFrame = nil;
-			InterfaceOptionsFrameOkay_OnClick(InterfaceOptionsFrameOkay, "LeftButton", true);
-			InterfaceOptionsFrame:Hide();
-		end
-		OpenFromSettings();
-	end);
-end
-
 -- ------------------------------------------------------------------ the spellbook in click binding mode
 local GLOW_SCALE = ART.IconHighlight[8] / 35;
 
