@@ -203,7 +203,9 @@ void UnitRagdoll::RegisterCVars() {
         s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: 1 = units die as limp bodies, 0 = the death animation", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
         s_ragdollTune = CVar::Register("ragdollTune", "Claude RAGDOLL: tuning for the next bodies, name=value pairs separated by commas (bend, fold, drag, friction, leash, radius, push, lift); empty = the defaults", 0, "", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
+}
 
+void UnitRagdoll::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQARagdollSecure", &Script_QaSecure);
     FrameScript_RegisterFunction("MadosQARagdoll", &Script_QaRagdoll);

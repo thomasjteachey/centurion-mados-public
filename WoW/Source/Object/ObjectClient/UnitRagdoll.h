@@ -8,6 +8,8 @@ class CGUnit_C;
 // that place. CVar ragdollDeaths (1 = on).
 namespace UnitRagdoll {
     void RegisterCVars();
+    // Self-test builds only: the harness's Lua functions. Call once the Lua state exists.
+    void RegisterScripts();
     // The unit's health just reached zero.
     void OnDeath(CGUnit_C* unit);
     // Once a frame for every unit, before the scene animates.

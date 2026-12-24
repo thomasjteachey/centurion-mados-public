@@ -1742,6 +1742,7 @@ void CGGameUI::InitializeFrameXML() {
     FrameScript_Destroy();
     FrameScript_Initialize(g_scriptProfileCVar->m_intValue);
     LoadScriptFunctions();
+    UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);
     CGGameUI::RegisterGameCVars();
     CGUIBindings::Initialize();
