@@ -3,6 +3,7 @@
 #include <cstring>
 #include <malloc.h>
 #include <new>
+#include <type_traits>
 #include <typeinfo>
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Base/Handle.h"
@@ -16,6 +17,7 @@
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Model2/M2Cache.h"
 #include "Engine/Source/Model2/HdExtraLamps.h" // HD: hdExtraLamps
+#include "Engine/Source/Model2/M2Cloth.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
@@ -358,7 +360,7 @@ int32_t CM2Shared::SetIndices() {
 
         for (uint32_t i = 0; i < this->m_skinData->m_skinSections.m_count; i++) {
             M2SkinSection* section = &this->m_skinSections[i];
-            uint32_t start = this->m_skinData->m_skinSections[i].m_indexStart;
+            uint32_t start = this->m_skinData->m_skinSections[i].IndexStart();
             uint16_t offset = sharedVertices ? 0 : static_cast<uint16_t>(-section->m_vertexStart);
 
             for (uint32_t instance = 0; instance < this->m_instances; instance++) {
@@ -370,7 +372,7 @@ int32_t CM2Shared::SetIndices() {
                 offset += sharedVertices ? static_cast<uint16_t>(this->m_skinData->m_vertices.m_count) : section->m_vertexCount;
             }
 
-            section->m_indexStart = static_cast<uint16_t>(indexStart);
+            section->SetIndexStart(indexStart);
             indexStart += this->m_instances * section->m_indexCount;
         }
 
@@ -480,7 +482,7 @@ bool CM2Shared::HdGpuFixedMesh(std::vector<uint8_t>& vertices, std::vector<uint1
     indices.clear();
     sectionFirst.assign(skin->m_skinSections.m_count, 0);
     for (uint32_t i = 0; i < skin->m_skinSections.m_count; i++) {
-        const uint32_t start = skin->m_skinSections[i].m_indexStart;
+        const uint32_t start = skin->m_skinSections[i].IndexStart();
         sectionFirst[i] = static_cast<uint32_t>(indices.size());
         for (uint32_t j = 0; j < this->m_skinSections[i].m_indexCount; j++) {
             indices.push_back(static_cast<uint16_t>(0 + skin->m_indices[start + j]));
@@ -1329,6 +1331,83 @@ int32_t M2Init<M2TextureWeight>(uint8_t* base, uint32_t size, const M2Data& data
     return 1;
 }
 
+// Claude CLOTH: gives a character model the sections its swinging cloth is drawn with (M2Cloth.h). They come after the
+// model's own in every array, so nothing of the model itself changes.
+void CM2Shared::AddCloth() {
+#if defined(WOWDECOMP_ARCH_64)
+    M2Data* data = this->m_data;
+    M2SkinProfile* skin = this->m_skinData;
+
+    // Shaders that skin on the graphics card only: the processor's skinning knows no more than 256 bones.
+    if (this->m_clothRig || !(this->m_cache->m_flags & 8) || SStrCmpI(this->m_fileName, "Character\\", 10)) {
+        return;
+    }
+
+    M2ClothMesh mesh;
+    M2ClothRig* rig = M2ClothRig::Build(*data, *skin, mesh);
+
+    if (!rig) {
+        return;
+    }
+
+    bool enough = true;
+
+    auto grown = [&](const void* anchor, const auto& array, const auto& more) {
+        using T = std::remove_reference_t<decltype(array[0])>;
+        T* buffer = static_cast<T*>(OsAllocNear(anchor, sizeof(T) * (array.m_count + more.size())));
+
+        if (!buffer) {
+            enough = false;
+            return buffer;
+        }
+
+        this->m_clothBuffers.push_back(buffer);
+
+        if (array.m_count) {
+            memcpy(static_cast<void*>(buffer), array.Data(), sizeof(T) * array.m_count);
+        }
+
+        if (!more.empty()) {
+            memcpy(static_cast<void*>(buffer + array.m_count), more.data(), sizeof(T) * more.size());
+        }
+
+        return buffer;
+    };
+
+    M2Vertex* vertices = grown(data, data->m_vertices, mesh.vertices);
+    uint16_t* combos = grown(data, data->m_boneCombos, mesh.boneCombos);
+    uint16_t* skinVertices = grown(skin, skin->m_vertices, mesh.skinVertices);
+    uint16_t* indices = grown(skin, skin->m_indices, mesh.skinIndices);
+    ubyte4* bones = grown(skin, skin->m_bones, mesh.skinBones);
+    M2SkinSection* sections = grown(skin, skin->m_skinSections, mesh.sections);
+    M2Batch* batches = grown(skin, skin->m_batches, mesh.batches);
+
+    if (!enough) {
+        for (void* buffer : this->m_clothBuffers) {
+            OsFreeNear(buffer);
+        }
+
+        this->m_clothBuffers.clear();
+        delete rig;
+        return;
+    }
+
+    auto place = [](auto& array, const auto* buffer, size_t more) {
+        array.Set(buffer);
+        array.m_count += static_cast<uint32_t>(more);
+    };
+
+    place(data->m_vertices, vertices, mesh.vertices.size());
+    place(data->m_boneCombos, combos, mesh.boneCombos.size());
+    place(skin->m_vertices, skinVertices, mesh.skinVertices.size());
+    place(skin->m_indices, indices, mesh.skinIndices.size());
+    place(skin->m_bones, bones, mesh.skinBones.size());
+    place(skin->m_skinSections, sections, mesh.sections.size());
+    place(skin->m_batches, batches, mesh.batches.size());
+    this->m_clothRig = rig;
+#endif
+}
+
 // VERIFY: 2f176c2e auto
 // OFFSET: 0x00838490
 int32_t CM2Shared::FinishLoadingSkinProfile(uint32_t size) {
@@ -1344,6 +1423,8 @@ int32_t CM2Shared::FinishLoadingSkinProfile(uint32_t size) {
         DebugLog("Corrupt skin profile data: %s", this->m_fileName);
         return 0;
     }
+
+    this->AddCloth(); // Claude CLOTH
 
     if (!this->InitializeSkinProfile()) {
         DebugLog("Failed to initialize model skin profile: %s", this->m_fileName);
@@ -1919,6 +2000,9 @@ CM2Shared::~CM2Shared() {
         SMemFree(this->m_skinSections, __FILE__, __LINE__, 0);
     }
 
+    delete this->m_clothRig; // Claude CLOTH
+    this->m_clothRig = nullptr;
+
     if (this->m_skinData) {
         if (pending) {
             pending = 0;
@@ -1964,6 +2048,12 @@ CM2Shared::~CM2Shared() {
     if (!pending) {
         SIMD::FreeA16(this->m_data);
     }
+
+#if defined(WOWDECOMP_ARCH_64)
+    for (void* buffer : this->m_clothBuffers) {
+        OsFreeNear(buffer);
+    }
+#endif
 }
 
 // VERIFY: aeff737a manual

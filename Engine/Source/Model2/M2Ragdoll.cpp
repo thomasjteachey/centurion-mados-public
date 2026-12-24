@@ -148,7 +148,10 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
     std::vector<float> own(boneCount, 0.0f);
     float total = 0.0f;
 
-    for (uint32_t v = 0; v < data->m_vertices.m_count; v++) {
+    // Claude CLOTH: the vertices of the swinging copies come after the model's own, and name no bones of its.
+    const uint32_t vertexCount = model->m_shared->m_clothRig ? model->m_shared->m_sourceVertexCount : data->m_vertices.m_count;
+
+    for (uint32_t v = 0; v < vertexCount; v++) {
         const M2Vertex& vertex = data->m_vertices[v];
 
         for (uint32_t k = 0; k < 4; k++) {

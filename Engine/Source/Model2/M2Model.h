@@ -36,6 +36,7 @@ class M2Batch;
 class M2SkinSection;
 class M2VertexPNT2;
 class CM2ModelCall;
+class CM2Cloth;
 class CM2Ragdoll;
 class CM2Scene;
 class CM2Shared;
@@ -255,6 +256,8 @@ class CM2Model {
     std::atomic<const M2FacePose*> m_facePose{nullptr};
     // Claude RAGDOLL: a limp body that replaces the animated bones (M2Ragdoll.h). Owned by the model.
     CM2Ragdoll* m_ragdoll = nullptr;
+    // Claude CLOTH: swinging cape, robe, tabard and hair (M2Cloth.h). Owned by the model.
+    CM2Cloth* m_cloth = nullptr;
 
     static void (*s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);
     static TSGrowableArray<M2ModelCallback> s_sequenceCallbacks;
@@ -291,6 +294,8 @@ class CM2Model {
     void SetFaceAppearance(uint32_t skin, uint32_t face);
     // Claude RAGDOLL: main thread only, never while the scene animates.
     void SetRagdoll(CM2Ragdoll* ragdoll);
+    // Claude CLOTH: main thread only, never while the scene animates. nullptr: the animated cloth again.
+    void SetCloth(CM2Cloth* cloth);
     void SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matrix);
     void SetBoneSequenceSpeed(uint32_t boneId, float speed);
     void SetBoneSequenceTime(uint32_t boneId, uint32_t time);

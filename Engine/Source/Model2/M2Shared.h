@@ -17,6 +17,7 @@ class CM2SequencePlayBack;
 class CM2Shared;
 class CShaderEffect;
 class CTexture;
+class M2ClothRig;
 class SFileImpl;
 
 class TextureComboList {
@@ -74,6 +75,10 @@ class CM2Shared {
     /* 019C */ uint32_t m_lastUsedTime;
     /* 01A0 */ TSLink<CM2Shared> m_updateLink;
     uint32_t m_sourceVertexCount = 0;
+    // Claude CLOTH: the parts of a character model that can swing (M2Cloth.h), nullptr for every other model, and the
+    // arrays that hold the model's own data followed by what the rig adds.
+    M2ClothRig* m_clothRig = nullptr;
+    std::vector<void*> m_clothBuffers;
 
     static void LoadFailedCallback(void* param);
     static void LoadSucceededCallback(void* param);
@@ -100,6 +105,7 @@ class CM2Shared {
     CShaderEffect* GetEffect(uint32_t textureCount, uint16_t shader, uint16_t textureCoordComboIndex);
     int32_t Initialize();
     int32_t InitializeSkinProfile();
+    void AddCloth();
     int32_t Load(SFileImpl* file, int32_t flags, CAaBox* boundingBox);
     CM2SequenceLoad* LoadLowPrioritySequence(uint16_t sequenceIndex);
     int32_t LoadSkinProfile(uint32_t profile);

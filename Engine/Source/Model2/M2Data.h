@@ -311,6 +311,20 @@ class M2SkinSection {
     /* 0014 */ C3Vector m_centerPosition;
     /* 0020 */ C3Vector m_sortCenterPosition;
     /* 002C */ float m_sortRadius;
+
+    // Claude CLOTH: the sections M2ClothRig adds (top bit of the id) lie past the first 65536 indices; their ids hold
+    // the rest of the index. Every other section's is what the file says.
+    uint32_t IndexStart() const {
+        return this->m_skinSectionId & 0x80000000u ? ((this->m_skinSectionId >> 16) & 0x7FFFu) << 16 | this->m_indexStart : this->m_indexStart;
+    }
+
+    void SetIndexStart(uint32_t start) {
+        this->m_indexStart = static_cast<uint16_t>(start);
+
+        if (this->m_skinSectionId & 0x80000000u) {
+            this->m_skinSectionId = (this->m_skinSectionId & 0x8000FFFFu) | (start >> 16) << 16;
+        }
+    }
 };
 
 class M2Data {

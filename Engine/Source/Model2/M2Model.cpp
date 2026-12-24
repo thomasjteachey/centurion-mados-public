@@ -36,6 +36,7 @@
 #include "Engine/Source/Gx/CGxPool.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Model2/M2Cache.h"
+#include "Engine/Source/Model2/M2Cloth.h"
 #include "Engine/Source/Model2/M2FacePose.h"
 #include "Engine/Source/Model2/M2ModelLight.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
@@ -1967,6 +1968,20 @@ void CM2Model::SetRagdoll(CM2Ragdoll* ragdoll) {
     this->m_ragdoll = ragdoll;
 }
 
+// Claude CLOTH: see M2Cloth.h.
+void CM2Model::SetCloth(CM2Cloth* cloth) {
+    if (this->m_cloth == cloth) {
+        return;
+    }
+
+    if (this->m_cloth) {
+        this->m_cloth->Restore();
+        delete this->m_cloth;
+    }
+
+    this->m_cloth = cloth;
+}
+
 // VERIFY: 9445f766 auto
 // OFFSET: 0x008273D0
 int32_t CM2Model::HasAttachment(uint32_t id) {
@@ -2757,10 +2772,10 @@ int32_t CM2Model::SetIndices() {
                 M2SkinSection* section = &skin->m_skinSections[sectionIndex];
 
                 if (copyIndices || singleBone) {
-                    memcpy(indices, &skin->m_indices[section->m_indexStart], section->m_indexCount * sizeof(uint16_t));
+                    memcpy(indices, &skin->m_indices[section->IndexStart()], section->m_indexCount * sizeof(uint16_t));
                 } else {
                     for (uint32_t j = 0; j < section->m_indexCount; j++) {
-                        indices[j] = vertexBase + skin->m_indices[j + section->m_indexStart] - section->m_vertexStart;
+                        indices[j] = vertexBase + skin->m_indices[j + section->IndexStart()] - section->m_vertexStart;
                     }
                 }
 
@@ -2971,12 +2986,12 @@ void CM2Model::RenderModelBatchesForProjectedTexture() {
     for (uint32_t i = 0; i < count; i++) {
         M2Batch* batch = &skin->m_batches[i];
 
-        if (!batch->m_materialLayer && !(batch->m_flags & 0x20)) {
+        if (!batch->m_materialLayer && !(batch->m_flags & 0x20) && !(skin->m_skinSections[batch->m_skinSectionIndex].m_skinSectionId & kM2ClothSection)) {
             M2SkinSection* section = &this->m_shared->m_skinSections[batch->m_skinSectionIndex];
 
             CGxBatch gxBatch;
             gxBatch.m_primType = GxPrim_Triangles;
-            gxBatch.m_start = section->m_indexStart;
+            gxBatch.m_start = section->IndexStart();
             gxBatch.m_count = section->m_indexCount;
             gxBatch.m_minIndex = 0;
             gxBatch.m_maxIndex = this->m_shared->m_skinData->m_vertices.m_count - 1;
@@ -3059,7 +3074,7 @@ void CM2Model::RenderBatchShadowMap(int32_t untextured, M2Batch* batch, const CM
             const uint32_t perDraw = (256 - 31) / (3 * section->m_boneCount);
             CGxBatch gxBatch;
             gxBatch.m_primType = GxPrim_Triangles;
-            gxBatch.m_start = section->m_indexStart;
+            gxBatch.m_start = section->IndexStart();
             gxBatch.m_count = section->m_indexCount;
             gxBatch.m_minIndex = 0;
             gxBatch.m_maxIndex = static_cast<uint16_t>(shared->m_skinData->m_vertices.m_count - 1);
@@ -3121,7 +3136,7 @@ void CM2Model::RenderBatchShadowMap(int32_t untextured, M2Batch* batch, const CM
 
     CGxBatch gxBatch;
     gxBatch.m_primType = GxPrim_Triangles;
-    gxBatch.m_start = section->m_indexStart;
+    gxBatch.m_start = section->IndexStart();
     gxBatch.m_count = 0;
     gxBatch.m_minIndex = 0;
     gxBatch.m_maxIndex = 0;
@@ -4300,6 +4315,13 @@ CAaSphere CM2Model::GetCurrentBoundingSphere() {
     return spheres[1];
 }
 
+// Claude CLOTH: the switch of a section: its own, or its swinging copy's while that is drawn in its place.
+static uint32_t* HdShownSection(CM2Model* model, uint32_t section) {
+    const M2ClothRig* rig = model->m_shared->m_clothRig;
+    const uint16_t copy = rig ? rig->Partner(section) : 0xFFFF;
+    return &model->m_skinSections[copy != 0xFFFF && model->m_skinSections[copy] ? copy : section];
+}
+
 // VERIFY: 34ca59a5 manual
 // OFFSET: 0x0082C7C0
 void CM2Model::SetGeometryVisible(uint32_t first, uint32_t last, int32_t visible) {
@@ -4310,8 +4332,8 @@ void CM2Model::SetGeometryVisible(uint32_t first, uint32_t last, int32_t visible
         for (uint32_t i = 0; i < skin->m_skinSections.m_count; i++) {
             uint32_t id = skin->m_skinSections[i].m_skinSectionId;
 
-            if (first <= id && id <= last) {
-                uint32_t* section = &this->m_skinSections[i];
+            if (first <= id && id <= last && !(id & kM2ClothSection)) {
+                uint32_t* section = HdShownSection(this, i);
 
                 if ((*section == 0) != (visible == 0)) {
                     *section = visible;
@@ -4347,8 +4369,8 @@ void CM2Model::SetGeosetVisibilityRange(uint32_t first, uint32_t last, int32_t v
         int32_t changed = 0;
 
         for (uint32_t i = 0; i < skin->m_skinSections.m_count; i++) {
-            if (first <= i && i <= last) {
-                uint32_t* section = &this->m_skinSections[i];
+            if (first <= i && i <= last && !(skin->m_skinSections[i].m_skinSectionId & kM2ClothSection)) {
+                uint32_t* section = HdShownSection(this, i);
 
                 if ((*section == 0) != (visible == 0)) {
                     *section = visible;
@@ -5878,6 +5900,9 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         for (uint32_t i = 0; i < data->m_bones.m_count; i++) {
             this->m_boneMatrices[i] = world[i] * *view;
         }
+    } else if (this->m_cloth) {
+        // Claude CLOTH: after everything else that moves a bone; a limp body keeps its cloth as it is.
+        this->m_cloth->Apply(this->m_boneMatrices, this->m_matrixF4, this->m_scene->m_view, this->m_scene->m_viewInv);
     }
 
     for (uint32_t i = 0; i < data->m_colors.m_count; i++) {
@@ -6543,7 +6568,7 @@ void CM2Model::AnimateSM() {
         return;
     }
 
-    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load() || this->m_ragdoll) {
+    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load() || this->m_ragdoll || this->m_cloth) {
         this->Animate();
         return;
     }
@@ -7045,6 +7070,8 @@ CM2Model::~CM2Model() {
 
     this->UnoptimizeVisibleGeometry();
     this->SetRagdoll(nullptr);
+    delete this->m_cloth;
+    this->m_cloth = nullptr;
     SIMD::FreeA16(this->m_boneMatrices);
     SIMD::FreeA16(this->m_textureMatrices);
     this->m_attachParent = nullptr;
@@ -7540,6 +7567,7 @@ int32_t CM2Model::InitializeLoaded() {
     }
 
     uint8_t* cursor = memory;
+    const uint32_t clothSlots = shared->m_clothRig ? shared->m_clothRig->SlotCount() : 0; // Claude CLOTH: the nodes' matrices, after the bones'
 
     if (data->m_bones.m_count) {
         this->m_bones = reinterpret_cast<M2ModelBone*>(cursor);
@@ -7553,13 +7581,13 @@ int32_t CM2Model::InitializeLoaded() {
             this->m_bones[i].m_flags = data->m_bones[i].m_flags;
         }
 
-        this->m_boneMatrices = static_cast<C44Matrix*>(SIMD::AllocA16(data->m_bones.m_count * sizeof(C44Matrix), __FILE__, __LINE__));
+        this->m_boneMatrices = static_cast<C44Matrix*>(SIMD::AllocA16((data->m_bones.m_count + clothSlots) * sizeof(C44Matrix), __FILE__, __LINE__));
 
         if (!this->m_boneMatrices) {
             return 0;
         }
 
-        for (uint32_t i = 0; i < data->m_bones.m_count; i++) {
+        for (uint32_t i = 0; i < data->m_bones.m_count + clothSlots; i++) {
             this->m_boneMatrices[i].Identity();
         }
     }
@@ -7583,6 +7611,19 @@ int32_t CM2Model::InitializeLoaded() {
         } else {
             for (uint32_t i = 0; i < skin->m_skinSections.m_count; i++) {
                 new (&this->m_skinSections[i]) uint32_t(1);
+            }
+        }
+
+        // Claude CLOTH: a model starts with its original sections, whatever the one it is copied from shows.
+        for (uint32_t i = 0; i < skin->m_skinSections.m_count; i++) {
+            if (skin->m_skinSections[i].m_skinSectionId & kM2ClothSection) {
+                const uint16_t original = shared->m_clothRig->Partner(i);
+
+                if (source && this->m_skinSections[i] && original != 0xFFFF) {
+                    this->m_skinSections[original] = this->m_skinSections[i];
+                }
+
+                this->m_skinSections[i] = 0;
             }
         }
     }
@@ -8387,7 +8428,7 @@ bool CM2Model::HdGpuFixedCpuOk() const {
 
 // Claude B4: AnimateMT's time of bone 0 and of the loops, read only.
 bool CM2Model::HdGpuAnimFrame(uint32_t* words) const {
-    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll) return false;
+    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->m_cloth) return false;
     const M2Data* data = this->m_shared->m_data;
     const M2ModelBoneSeq& seq = this->m_bones[0].m_sequence;
     if (seq.m_sequenceIndex >= data->m_sequences.m_count || this->m_bones[0].m_secondarySequence.m_sequenceIndex != 0xFFFF) return false;
@@ -8545,7 +8586,7 @@ bool CM2Model::HdGpuFixedBatches(uint16_t* batches, uint8_t* textured, CTexture*
     const CM2Shared* shared = this->m_shared;
     if (!shared || !shared->m_data || !shared->m_skinData || !shared->m_skinSections || !shared->m_cache || HdIsInvisibleMarker(shared)) { g_hdGpuFixedReason = 1; return false; }
     // (2 flags, 23 optimised geometry, 24 attached, 25 billboards: the registry's log)
-    if (!(this->m_fFlags & 1) || this->m_ragdoll) { g_hdGpuFixedReason = 2; return false; }
+    if (!(this->m_fFlags & 1) || this->m_ragdoll || this->m_cloth) { g_hdGpuFixedReason = 2; return false; }
     if (this->m_optGeo) { g_hdGpuFixedReason = 23; return false; }
     if (this->m_attachParent || this->m_attachList) { g_hdGpuFixedReason = 24; return false; }
     if (bones ? !shared->m_billboardBoneCount || (this->m_fFlags & 0x1000) != 0 : shared->m_billboardBoneCount != 0) { g_hdGpuFixedReason = 25; return false; }

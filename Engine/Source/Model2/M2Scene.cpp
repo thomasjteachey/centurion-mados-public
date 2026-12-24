@@ -6,6 +6,7 @@
 #include <new>
 #include <xmmintrin.h>
 #include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Cloth.h"
 #include "Engine/Source/Base/ObjectAlloc.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Model2/M2Cache.h"
@@ -628,7 +629,14 @@ M2HitRec* CM2Scene::HitTestGeometry(const CM2Model* model, uint32_t pass, const 
             continue;
         }
 
-        if (!model->m_skinSections[batch->m_skinSectionIndex]) {
+        // Claude CLOTH: a click goes to the animated cloth, also while its swinging copy is drawn.
+        if (skinData->m_skinSections[batch->m_skinSectionIndex].m_skinSectionId & kM2ClothSection) {
+            continue;
+        }
+
+        const uint16_t cloth = model->m_cloth ? model->m_shared->m_clothRig->Partner(batch->m_skinSectionIndex) : 0xFFFF;
+
+        if (!model->m_skinSections[batch->m_skinSectionIndex] && (cloth == 0xFFFF || !model->m_skinSections[cloth])) {
             continue;
         }
 
