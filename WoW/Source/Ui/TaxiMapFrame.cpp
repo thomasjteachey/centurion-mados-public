@@ -185,6 +185,18 @@ const char* CGTaxiMap::TaxiNodeType(uint32_t index) {
     return "DISTANT";
 }
 
+// What the player pays of the listed fare. The Legacy perk Frequent Flier halves it on the server; the
+// interface sets the same share here, so the map and the money check agree with what is charged.
+static int32_t s_costPercent = 100;
+
+void SetTaxiCostPercent(int32_t percent) {
+    s_costPercent = percent;
+}
+
+static int32_t ScaledCost(int32_t cost) {
+    return s_costPercent == 100 ? cost : static_cast<int32_t>(static_cast<int64_t>(cost) * s_costPercent / 100);
+}
+
 // VERIFY: dec4ac64 manual
 // OFFSET: 0x00591350
 int32_t TaxiNodeCost(uint32_t index) {
@@ -204,7 +216,7 @@ int32_t TaxiNodeCost(uint32_t index) {
     uint32_t nodeID = node.m_rec->m_id;
 
     if (nodeID && nodeID <= CGTaxiMap::m_maxNodeID && s_paths.m_data[s_currentNode->m_id - 1].m_data[nodeID - 1]) {
-        return static_cast<int32_t>((1.0f - taxiUnit->GetPlayerDiscount(player)) * s_paths.m_data[s_currentNode->m_id - 1].m_data[nodeID - 1]->m_cost);
+        return ScaledCost(static_cast<int32_t>((1.0f - taxiUnit->GetPlayerDiscount(player)) * s_paths.m_data[s_currentNode->m_id - 1].m_data[nodeID - 1]->m_cost));
     }
 
     if (!node.m_noDirectPath) {
@@ -219,10 +231,10 @@ int32_t TaxiNodeCost(uint32_t index) {
     }
 
     if (reaction > 3) {
-        return node.m_costs[reaction - 3];
+        return ScaledCost(node.m_costs[reaction - 3]);
     }
 
-    return node.m_costs[0];
+    return ScaledCost(node.m_costs[0]);
 }
 
 // VERIFY: 7511acec manual
