@@ -544,6 +544,12 @@ static int32_t Script_GetMadosVideoRecommendation(lua_State* L) {
         lua_pushstring(L, option.values[level]);
         lua_setfield(L, -2, option.name);
     }
+    // Claude AUTOHD: the Mados HD sliders this level gets.
+    for (const auto& option : MadosGraphics::autoHd) {
+        if (!CVar::LookupRegistered(option.name)) continue;
+        lua_pushstring(L, option.values[level]);
+        lua_setfield(L, -2, option.name);
+    }
     // Claude AUTOCAP: the caps that change this level's preset, committed after the stock controls (see the Lua).
     for (const auto& cap : MadosGraphics::autoCaps) {
         const char* preset = nullptr;

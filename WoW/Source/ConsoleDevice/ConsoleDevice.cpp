@@ -92,6 +92,8 @@ void ConfigureFirstLaunch(CVar* request, bool saved, const CGxFormat& format) {
             seed(option.name, MadosGraphics::AutoValue(option.name, option.values[level])); // Claude AUTOCAP
         for (const auto& cap : MadosGraphics::autoCaps)
             if (!MadosGraphics::InSettings(cap.name)) seed(cap.name, MadosGraphics::AutoValue(cap.name, nullptr));
+        for (const auto& option : MadosGraphics::autoHd) // Claude AUTOHD
+            seed(option.name, option.values[level]);
         const char* names[] = {"Low", "Fair", "Good", "High", "Ultra"};
         GxLog("Mados auto-detect %s, %ux%u, %u threads, %u MiB RAM, %u MiB local, discrete=%d",
               names[level], hw.width, hw.height, hw.threads, hw.ramMiB, hw.localMiB, int(hw.discrete));

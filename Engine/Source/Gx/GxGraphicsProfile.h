@@ -87,6 +87,28 @@ inline bool InSettings(const char* name) {
     return false;
 }
 
+// Claude AUTOHD (23 dec 2026, owner): the Mados HD sliders auto-detect sets per level (first launch and the Auto
+// Detect button). The Effects slider itself never touches these. The capped view distance (727 with High or Ultra's
+// other values) is no stock preset, so HD::Effects reads those two levels as Custom and limits nothing: these values
+// are then the only limit. hdCataViewFar 727 keeps the HD view inside the farclip cap (hdCataViewQuality 3 or 4 alone
+// would draw to 1057 or 1250 yd). hdLvQuality is inverted (3 = fastest). hdObjDist stays Normal: more small objects
+// and their shadows cost the main thread, which is what holds this client back.
+// The strength sliders (looks, not speed) are not listed: the button puts them back to their CVar defaults (Lua).
+inline constexpr Setting autoHd[] = {
+    {"hdCataViewQuality", {"0","1","2","3","4"}},
+    {"hdCataViewFar",     {"0","0","0","727","727"}},
+    {"hdObjDist",         {"0","0","0","0","0"}},
+    {"hdLitObjDist",      {"0","0","0","0","1"}},
+    {"hdLvQuality",       {"3","3","3","2","1"}},
+    {"hdLvLamps",         {"0","0","0","1","1"}},
+    {"hdLvLampCount",     {"32","32","32","64","128"}},
+    {"hdLvSpells",        {"0","0","0","1","1"}},
+    {"hdAOQuality",       {"0","0","1","2","3"}},
+    {"hdSunQuality",      {"0","0","0","1","1"}},
+    {"hdSunContact",      {"0","0","0","1","1"}},
+    {"hdRays",            {"0","0","0","1","1"}},
+};
+
 enum Action { Skip, Preserve, Detect };
 inline Action Plan(int request, bool saved) {
     // -1 is an uninitialized profile, 0 is complete, 1 is an explicit rerun.

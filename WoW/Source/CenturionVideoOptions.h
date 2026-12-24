@@ -49,6 +49,16 @@ button:SetScript("OnClick", function()
         return
     end
     PlaySound("igMainMenuOption")
+    -- Claude AUTOHD: hd carries this level's Mados HD quality sliders. The sliders it leaves out are strengths
+    -- (looks, not speed): Auto Detect puts those back to their defaults, so the result never depends on old edits.
+    for _, slider in ipairs(sliders) do
+        for _, name in ipairs({slider.key, slider.toggle}) do
+            if hd[name] == nil and Read(name) ~= nil then
+                local ok, value = pcall(GetCVarDefault, name)
+                if ok and value then hd[name] = value end
+            end
+        end
+    end
     VideoOptionsEffectsPanel_SetVideoQuality(quality)
     triple:SetChecked(true)
     BlizzardOptionsPanel_CheckButton_SetNewValue(triple)
@@ -68,7 +78,13 @@ button:SetScript("OnClick", function()
         if control.cvar and not control.autoCapHooked and control.HookScript and control.GetMinMaxValues then
             control.autoCapHooked = true
             control:HookScript("OnValueChanged", function(self)
-                if not capping then pending[self.cvar] = nil end
+                if capping then return end
+                pending[self.cvar] = nil
+                -- Claude AUTOHD: the HD draw distance cap goes with the view distance cap.
+                if self.cvar == "farclip" and pending.hdCataViewFar then
+                    pending.hdCataViewFar = nil
+                    Refresh()
+                end
             end)
         end
     end
