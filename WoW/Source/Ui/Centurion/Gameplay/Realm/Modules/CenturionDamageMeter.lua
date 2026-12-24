@@ -1316,9 +1316,9 @@ end
 
 local function CreateWindow(index)
 	local window = CreateFrame("Frame", "DamageMeterSessionWindow"..index, Meter);
+	-- no size here: SetupWindow gives one, and the first window must have none of its own or
+	-- GetWidth and GetHeight answer with it instead of the meter's
 	window.index = index;
-	window:SetWidth(DEFAULT_WIDTH);
-	window:SetHeight(200);
 	window:SetFrameLevel(Meter:GetFrameLevel() + index * 10);
 	window:EnableMouse(true);
 	window:SetClampedToScreen(true);
