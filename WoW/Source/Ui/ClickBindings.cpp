@@ -256,6 +256,10 @@ int32_t Script_GetEffectiveInteractionButton(lua_State* L) {
 
 // C_ClickBindings.ExecuteBinding(targetToken, button, modifiers)
 int32_t Script_ExecuteBinding(lua_State* L) {
+    // Casting is for the client's own UI only, as with CastSpellByName.
+    if (!CGGameUI::CanPerformAction(1)) {
+        return 0;
+    }
     const char* token = lua_tolstring(L, 1, nullptr);
     const char* buttonName = lua_tolstring(L, 2, nullptr);
     const uint32_t button = ButtonFromName(buttonName);
