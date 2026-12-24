@@ -19,7 +19,7 @@
 -- Differences from Forever that 3.3.5 forces: class icons stand in for specialization icons,
 -- the menus are stock drop-down menus, and Edit Mode is Centurion's (CenturionEditMode.lua).
 --
--- Options > Interface > Centurion > Damage Meter: "Enable Damage Meter" (CVar damageMeterEnabled,
+-- Options > Interface > Centurion > Combat: "Enable Damage Meter" (CVar damageMeterEnabled,
 -- off by default) and "Auto Reset Damage Meter" (CVar damageMeterResetOnNewInstance).
 
 local Art = CenturionDamageMeterArt or {};
@@ -1722,14 +1722,8 @@ local function UpdateShown()
 end
 
 local function OpenOptions()
-	local page = DamageMeterOptionsPanel;
-	if ( not page ) then
-		return;
-	end
-	InterfaceOptionsFrame_OpenToCategory(page);
-	if ( InterfaceOptionsFramePanelContainer.displayedPanel ~= page ) then
-		-- the first call only opened the Centurion group the page is folded into
-		InterfaceOptionsFrame_OpenToCategory(page);
+	if ( CenturionOptions and CenturionCombatOptionsPanel ) then
+		CenturionOptions.Open(CenturionCombatOptionsPanel);
 	end
 end
 
@@ -1882,42 +1876,17 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
 	end
 end);
 
--- ---- options page ---------------------------------------------------
-
-local function OptionCheck(page, name, cvar, label, tip, anchor, y, onChange)
-	local check = CreateFrame("CheckButton", name, page, "InterfaceOptionsCheckButtonTemplate");
-	check:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, y);
-	_G[name.."Text"]:SetText(label);
-	check.tooltipText = tip;
-	check:SetScript("OnClick", function(self)
-		local on = self:GetChecked() and "1" or "0";
-		SetCVar(cvar, on);
-		PlaySound(on == "1" and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff");
-		if ( onChange ) then
-			onChange();
-		end
-	end);
-	page:HookScript("OnShow", function()
-		check:SetChecked(ReadCVar(cvar));
-	end);
-	return check;
-end
+-- ---- options (the Combat page of Centurion/Options.lua keeps a slot for them) --------
 
 local function CreateOptions()
-	local page = CreateFrame("Frame", "DamageMeterOptionsPanel", UIParent);
-	page.name = "Damage Meter";
-	if ( CenturionOptionsPanel ) then
-		page.parent = CenturionOptionsPanel.name;
+	if ( not CenturionOptions or not CenturionCombatOptionsPanel ) then
+		return;
 	end
-	page:Hide();
-	local title = page:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
-	title:SetPoint("TOPLEFT", 16, -16);
-	title:SetText(page.name);
-	local enable = OptionCheck(page, "DamageMeterEnableCheck", "damageMeterEnabled", TEXT.ENABLE, TEXT.ENABLE_TIP,
-		title, -9, CenturionDamageMeter_Refresh);
-	OptionCheck(page, "DamageMeterAutoResetCheck", "damageMeterResetOnNewInstance", TEXT.AUTO_RESET,
-		TEXT.AUTO_RESET_TIP, enable, -2);
-	InterfaceOptions_AddCategory(page);
+	local section = CenturionOptions.Section(CenturionCombatOptionsPanel, "damageMeter", "Damage meter");
+	section:CVarCheck("CenturionDamageMeterCheck", "damageMeterEnabled", TEXT.ENABLE, TEXT.ENABLE_TIP,
+		CenturionDamageMeter_Refresh);
+	section:CVarCheck("CenturionDamageMeterResetCheck", "damageMeterResetOnNewInstance", TEXT.AUTO_RESET,
+		TEXT.AUTO_RESET_TIP);
 end
 
 -- ---- Edit Mode (CenturionEditMode.lua loads after this file) -------
