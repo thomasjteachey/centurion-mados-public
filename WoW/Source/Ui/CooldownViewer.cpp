@@ -67,6 +67,12 @@ bool RowApplies(const CooldownViewerRow& row) {
     return true;
 }
 
+// The table can be ahead of the player's patches: a spell his Spell.dbc lacks has no name or icon.
+bool RowInClient(const CooldownViewerRow& row) {
+    SpellRec spell;
+    return row.equipSlot || g_spellDB.GetRecord(row.spell, &spell);
+}
+
 bool Known(uint32_t spell) {
     return spell && HasSpell(spell);
 }
@@ -175,7 +181,7 @@ int32_t Script_GetCategorySet(lua_State* L) {
         if (row.category != category || !RowApplies(row)) {
             continue;
         }
-        if (!allowUnlearned && !RowKnown(row)) {
+        if ((!allowUnlearned && !RowKnown(row)) || !RowInClient(row)) {
             continue;
         }
         lua_pushnumber(L, row.id);
@@ -230,6 +236,10 @@ int32_t Script_GetCooldownInfo(lua_State* L) {
             SetNumber(L, "overrideTooltipSpellID", tooltipSpell);
         }
         AuraShape(display, hasAura, selfAura);
+        if (!hasAura && display != row->spell) {
+            // the player holds a stand-in that only casts the row's own spell
+            AuraShape(row->spell, hasAura, selfAura);
+        }
         for (int32_t i = 0; i < row->numLinks && !hasAura; i++) {
             bool linkSelf = false;
             AuraShape(s_cooldownLinks[row->firstLink + i].spell, hasAura, linkSelf);
@@ -252,7 +262,7 @@ int32_t Script_GetGroupBuffItems(lua_State* L) {
     int32_t count = 0;
     for (int32_t i = 0; i < kNumRows; i++) {
         const CooldownViewerRow& row = s_cooldownRows[i];
-        if (row.category != GroupBuff || !RowApplies(row)) {
+        if (row.category != GroupBuff || !RowApplies(row) || !RowInClient(row)) {
             continue;
         }
         lua_createtable(L, 0, 0);
