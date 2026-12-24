@@ -14,8 +14,24 @@
 
 namespace DevClientAutomation {
     inline constexpr char kRealm[] = "CenturionDev";
-    inline constexpr char kCharacter[] = "Madosprobe";
-    inline constexpr char kFullCharacterName[] = "Madosprobe Benchmark";
+    // Madosprobe (orc warrior) unless MADOS_DEV_BENCHMARK_CHARACTER names another one on this list.
+    struct TestCharacter {
+        const char* name;
+        const char* fullName;
+        const char* surnameRequest;
+        uint8_t classID;
+    };
+    inline constexpr TestCharacter kCharacters[] = {
+        {"Madosprobe", "Madosprobe Benchmark", "CenturionGlueRequest('SURNAME\\tMadosprobe\\tBenchmark')", 1},
+        {"Madoshunt", "Madoshunt Benchmark", "CenturionGlueRequest('SURNAME\\tMadoshunt\\tBenchmark')", 3},
+    };
+    inline const TestCharacter& Character() {
+        const char* wanted = std::getenv("MADOS_DEV_BENCHMARK_CHARACTER");
+        for (const TestCharacter& character : kCharacters) {
+            if (wanted && !std::strcmp(wanted, character.name)) return character;
+        }
+        return kCharacters[0];
+    }
     inline bool s_loginRequested = false;
     inline bool s_loginStarted = false;
     inline bool s_characterRequested = false;
@@ -72,7 +88,7 @@ namespace DevClientAutomation {
         for (uint32_t index = 0; index < count; ++index) {
             const auto& character = CCharacterSelection::s_characterList[index];
             const char* name = character.m_characterInfo.m_name;
-            if (std::strcmp(name, kCharacter) && std::strcmp(name, kFullCharacterName)) continue;
+            if (std::strcmp(name, Character().name) && std::strcmp(name, Character().fullName)) continue;
             s_worldRequested = true;
             CCharacterSelection::s_selectionIndex = static_cast<int32_t>(index);
             CCharacterSelection::ShowCharacter();
@@ -86,13 +102,11 @@ namespace DevClientAutomation {
 
         if (!s_characterRequested) {
             s_characterRequested = true;
-            FrameScript_Execute(
-                "CenturionGlueRequest('SURNAME\\tMadosprobe\\tBenchmark')",
-                "DevClientAutomation", nullptr);
+            FrameScript_Execute(Character().surnameRequest, "DevClientAutomation", nullptr);
             CHARACTER_CREATE_INFO character{};
-            std::memcpy(character.m_name, kCharacter, sizeof(kCharacter));
+            std::memcpy(character.m_name, Character().name, std::strlen(Character().name) + 1);
             character.m_raceID = 2; // Orc
-            character.m_classID = 1; // Warrior
+            character.m_classID = Character().classID; // 1 warrior, 3 hunter
             CGlueMgr::CreateCharacter(&character);
             Report("Requested creation of the benchmark character.");
         }
