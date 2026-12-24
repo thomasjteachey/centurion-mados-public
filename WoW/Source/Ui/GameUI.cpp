@@ -17,6 +17,12 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstring>
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <string>
+#endif
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/Base/Coordinate.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -1840,6 +1846,18 @@ void CGGameUI::InitializeFrameXML() {
     FrameScript_Execute(CenturionClient::GraphicsOptionsScript, "CenturionGraphicsOptions", nullptr);
 
     for (const auto& script : CenturionClient::GameplayScripts) {
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+        // Self-test harness only: an edited script runs without a new build. The variable names the
+        // source tree's Centurion/Gameplay folder; a file missing there runs as built in.
+        if (const char* folder = std::getenv("MADOS_DEV_UI_DIR")) {
+            std::ifstream file(std::string(folder) + (script.name + std::strlen("Centurion")), std::ios::binary);
+            if (file) {
+                std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+                FrameScript_Execute(source.c_str(), script.name, nullptr);
+                continue;
+            }
+        }
+#endif
         FrameScript_Execute(reinterpret_cast<const char*>(script.source), script.name, nullptr);
     }
 

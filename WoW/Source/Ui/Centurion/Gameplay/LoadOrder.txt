@@ -86,6 +86,13 @@ Realm/Modules/CenturionCooldownViewer.lua
 Realm/Modules/CenturionCooldownViewerSettings.lua
 Realm/Modules/CenturionDamageMeterArt.lua
 Realm/Modules/CenturionDamageMeter.lua
+Realm/Modules/CenturionLegacyArt.lua
+Realm/Modules/CenturionLegacyData.lua
+Realm/Modules/CenturionLegacyWindow.lua
+Realm/Modules/CenturionLegacyChallenges.lua
+Realm/Modules/CenturionLegacyTrees.lua
+Realm/Modules/CenturionLegacyHooks.lua
+Realm/Modules/CenturionHardcoreDeath.lua
 Realm/Modules/CenturionEditMode.lua
 Realm/Modules/CenturionButtonVisualsArt.lua
 Realm/Modules/CenturionSpellAlertData.lua

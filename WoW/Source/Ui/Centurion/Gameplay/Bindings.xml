@@ -21,4 +21,7 @@
 	<Binding name="TOGGLECOOLDOWNVIEWERSETTINGS" header="COOLDOWNVIEWER">
 		ToggleCooldownViewerSettings();
 	</Binding>
+	<Binding name="TOGGLELEGACYSYSTEM" header="CENTURIONLEGACY">
+		CenturionLegacy_Toggle();
+	</Binding>
 </Bindings>

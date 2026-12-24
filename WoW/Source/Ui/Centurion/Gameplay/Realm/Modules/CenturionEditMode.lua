@@ -620,8 +620,8 @@ end
 
 local function NamedButtons(names)
 	local list = {};
-	for i, name in ipairs(names) do
-		list[i] = _G[name];
+	for _, name in ipairs(names) do
+		tinsert(list, _G[name]);
 	end
 	return list;
 end
@@ -673,8 +673,8 @@ local function SetMainArtHidden(hide)
 end
 
 local MICRO_BUTTONS = {
-	"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton",
-	"QuestLogMicroButton", "SocialsMicroButton", "PVPMicroButton", "LFDMicroButton",
+	"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "CenturionLegacyMicroButton",
+	"AchievementMicroButton", "QuestLogMicroButton", "SocialsMicroButton", "PVPMicroButton", "LFDMicroButton",
 	"MainMenuMicroButton", "HelpMicroButton",
 };
 local BAG_BUTTONS = {
@@ -789,11 +789,18 @@ local function RegisterBuiltins()
 		end
 		local holder = sys.frame;
 		local vertical = (data.orientation or "H") == "V";
-		local count = #sys.buttons;
+		local buttons = {};
+		for _, button in ipairs(sys.buttons) do
+			-- the Legacy button takes no room on a realm without the Legacy system
+			if ( button ~= CenturionLegacyMicroButton or CenturionLegacy.IsActive() ) then
+				tinsert(buttons, button);
+			end
+		end
+		local count = #buttons;
 		local lines = max(1, min(data.rows or 1, count));
 		local perLine = ceil(count / lines);
 		lines = ceil(count / perLine);
-		for i, button in ipairs(sys.buttons) do
+		for i, button in ipairs(buttons) do
 			local along, across = (i - 1) % perLine, floor((i - 1) / perLine);
 			local x, y;
 			if ( vertical ) then
@@ -821,6 +828,15 @@ local function RegisterBuiltins()
 		end
 		ApplyVisibility(micro);
 	end);
+	local legacyShown = false;
+	if ( CenturionLegacy ) then
+		CenturionLegacy.Listen(function()
+			if ( CenturionLegacy.IsActive() ~= legacyShown ) then
+				legacyShown = not legacyShown;
+				RelayoutBar(systems.MicroMenu);
+			end
+		end);
+	end
 
 	-- bags, left to right as on the stock bar: bag 3 .. bag 0, then the backpack
 	local bagButtons = {};
