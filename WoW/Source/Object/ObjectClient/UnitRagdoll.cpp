@@ -1,5 +1,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
@@ -12,6 +14,8 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/Object/Unit.h"
+#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/WorldClient/World.h"
@@ -30,7 +34,38 @@ struct Pending {
 };
 
 CVar* s_ragdollDeaths;
+CVar* s_ragdollTune;
 std::vector<Pending> s_pending;
+std::vector<WOWGUID> s_forced;      // self-test harness: units made limp while alive
+
+bool Forced(const WOWGUID& guid) {
+    for (const WOWGUID& forced : s_forced) {
+        if (forced == guid) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// "bend=0.03,fold=70,drag=1.2,friction=0.55,leash=0.5,radius=0.09,push=2,lift=0.4": only what is named changes.
+float Tune(const char* name, float value) {
+    const char* text = s_ragdollTune ? s_ragdollTune->m_stringValue.m_str : nullptr;
+
+    if (!text) {
+        return value;
+    }
+
+    const size_t length = strlen(name);
+
+    for (const char* at = strstr(text, name); at; at = strstr(at + 1, name)) {
+        if ((at == text || at[-1] == ',') && at[length] == '=') {
+            return static_cast<float>(atof(at + length + 1));
+        }
+    }
+
+    return value;
+}
 
 bool Enabled() {
     return s_ragdollDeaths && s_ragdollDeaths->m_intValue != 0;
@@ -112,6 +147,53 @@ int32_t Script_QaSecure(lua_State* L) {
     lua_tainted = taint;
     return 0;
 }
+
+// MadosQARagdoll(unit) makes that unit limp although it lives (to try the body out without a kill);
+// MadosQARagdoll("clear") stands them all up again.
+int32_t Script_QaRagdoll(lua_State* L) {
+    const char* token = lua_tolstring(L, 1, nullptr);
+    WOWGUID guid;
+
+    if (!token || !strcmp(token, "clear")) {
+        s_forced.clear();
+    } else if (Script_GetGUIDFromToken(token, guid, false) && !Forced(guid)) {
+        s_forced.push_back(guid);
+        s_pending.push_back(Pending{guid, FrameTime::s_curTimeMs});
+    }
+
+    return 0;
+}
+
+// MadosQARagdollInfo(unit): nil without a body, else asleep, bodies, particles, size, age, hips' distance
+// from their place, and the unit's own position x, y, z.
+int32_t Script_QaRagdollInfo(lua_State* L) {
+    WOWGUID guid;
+    CGUnit_C* unit = nullptr;
+
+    if (Script_GetGUIDFromToken(lua_tolstring(L, 1, nullptr), guid, false)) {
+        unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPEMASK_UNIT, __FILE__, __LINE__));
+    }
+
+    if (!unit || !unit->m_worldModel || !unit->m_worldModel->m_ragdoll) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    const CM2Model* model = unit->m_worldModel;
+    uint32_t bodies, particles;
+    float size, age, away;
+    model->m_ragdoll->Describe(bodies, particles, size, age, away);
+    lua_pushboolean(L, model->m_ragdoll->Asleep());
+    lua_pushnumber(L, bodies);
+    lua_pushnumber(L, particles);
+    lua_pushnumber(L, size);
+    lua_pushnumber(L, age);
+    lua_pushnumber(L, away);
+    lua_pushnumber(L, model->m_worldTransform.d0);
+    lua_pushnumber(L, model->m_worldTransform.d1);
+    lua_pushnumber(L, model->m_worldTransform.d2);
+    return 9;
+}
 #endif
 
 }
@@ -119,10 +201,13 @@ int32_t Script_QaSecure(lua_State* L) {
 void UnitRagdoll::RegisterCVars() {
     if (!s_ragdollDeaths) {
         s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: 1 = units die as limp bodies, 0 = the death animation", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+        s_ragdollTune = CVar::Register("ragdollTune", "Claude RAGDOLL: tuning for the next bodies, name=value pairs separated by commas (bend, fold, drag, friction, leash, radius, push, lift); empty = the defaults", 0, "", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQARagdollSecure", &Script_QaSecure);
+    FrameScript_RegisterFunction("MadosQARagdoll", &Script_QaRagdoll);
+    FrameScript_RegisterFunction("MadosQARagdollInfo", &Script_QaRagdollInfo);
 #endif
 }
 
@@ -147,7 +232,7 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         return;
     }
 
-    if (!Enabled() || !unit->m_unit || unit->m_unit->m_unitFieldHealth > 0) {
+    if (!Enabled() || !unit->m_unit || (unit->m_unit->m_unitFieldHealth > 0 && !(s_forced.size() && Forced(unit->m_obj->m_guid)))) {
         // Alive again (or switched off): the animation takes the bones back.
         model->SetRagdoll(nullptr);
         return;
@@ -165,9 +250,18 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         const C44Matrix& world = model->m_worldTransform;
         const float length = sqrtf(world.a0 * world.a0 + world.a1 * world.a1);
 
+        const float push = Tune("push", 2.0f);
+
         if (length > 1.0e-5f) {
-            params.push = C3Vector(-world.a0 / length * 2.0f, -world.a1 / length * 2.0f, 0.4f);
+            params.push = C3Vector(-world.a0 / length * push, -world.a1 / length * push, Tune("lift", 0.4f));
         }
+
+        params.bendStiffness = Tune("bend", params.bendStiffness);
+        params.bendMinCos = cosf(Tune("fold", 70.0f) * 0.017453292f);
+        params.drag = Tune("drag", params.drag);
+        params.friction = Tune("friction", params.friction);
+        params.leash = Tune("leash", params.leash);
+        params.radius = Tune("radius", params.radius);
 
         model->Animate();
         model->SetRagdoll(CM2Ragdoll::Create(model, params));

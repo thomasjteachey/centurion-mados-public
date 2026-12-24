@@ -16,8 +16,6 @@ constexpr uint32_t kMaxBodies = 40;
 constexpr uint32_t kIterations = 6;
 constexpr float kMinShare = 0.004f;        // a bone carrying less of the mesh than this rides on its parent
 constexpr float kRootShare = 0.02f;
-constexpr float kBendStiffness = 0.03f;    // how hard a joint is pulled back to the angle it had at the start
-constexpr float kBendMinCos = 0.342f;      // a joint folds no further than 70 degrees
 constexpr float kCarrySpeed = 0.6f;        // yd/s: the anchor moving faster than this carries the body with it
 constexpr float kCalmSpeedSq = 0.02f;      // (yd/s)^2
 constexpr uint32_t kGroundBudget = 12;     // ground rays a frame once the body is made
@@ -46,8 +44,8 @@ bool Finite(const C3Vector& a) {
 }
 
 // The shortest distance two ends of a joint may come to: sides a and b, folded to the smallest angle allowed.
-float FoldedDistance(float a, float b) {
-    return sqrtf(std::max(0.0f, a * a + b * b - 2.0f * a * b * kBendMinCos));
+float FoldedDistance(float a, float b, float minCos) {
+    return sqrtf(std::max(0.0f, a * a + b * b - 2.0f * a * b * minCos));
 }
 
 // An orthonormal frame from two directions that are not parallel.
@@ -84,6 +82,16 @@ uint32_t CM2Ragdoll::BoneCount() const {
 
 const C44Matrix* CM2Ragdoll::World() const {
     return this->m_world.data();
+}
+
+void CM2Ragdoll::Describe(uint32_t& bodies, uint32_t& particles, float& size, float& age, float& away) const {
+    bodies = static_cast<uint32_t>(this->m_bodies.size());
+    particles = static_cast<uint32_t>(this->m_particles.size());
+    size = this->m_size;
+    age = this->m_age;
+    const float dx = this->m_particles[0].pos.x - (this->m_anchor.x + this->m_rootOffset.x);
+    const float dy = this->m_particles[0].pos.y - (this->m_anchor.y + this->m_rootOffset.y);
+    away = sqrtf(dx * dx + dy * dy);
 }
 
 CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
@@ -257,7 +265,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
     }
 
     rag->m_size = size;
-    rag->m_leash = 0.5f * size;
+    rag->m_leash = params.leash * size;
 
     // Which bones become bodies: those far enough from the body above them. Too many: ask for longer ones.
     std::vector<int32_t> driverBone(boneCount, root);
@@ -341,7 +349,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
     }
 
     const float average = total / bodyCount;
-    const float radius = std::clamp(0.09f * size, 0.03f, 0.9f);
+    const float radius = std::clamp(params.radius * size, 0.03f, 0.9f);
     rag->m_particles.reserve(bodyCount * 2);
 
     for (uint32_t i = 0; i < bodyCount; i++) {
@@ -380,8 +388,8 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
             const Body& above = rag->m_bodies[body.parent];
 
             if (above.parent >= 0) {
-                float folded = FoldedDistance(distance(above.parent, body.parent), distance(body.parent, i));
-                link(above.parent, i, std::min(folded, distance(above.parent, i) * 0.95f), kBendStiffness);
+                float folded = FoldedDistance(distance(above.parent, body.parent), distance(body.parent, i), params.bendMinCos);
+                link(above.parent, i, std::min(folded, distance(above.parent, i) * 0.95f), params.bendStiffness);
             }
         }
 
@@ -415,7 +423,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
             uint32_t index = static_cast<uint32_t>(rag->m_particles.size());
             rag->m_particles.push_back(tip);
             link(i, index, 0.0f, 1.0f);
-            link(body.parent, index, std::min(FoldedDistance(length, length * 0.6f), length * 1.6f * 0.95f), kBendStiffness);
+            link(body.parent, index, std::min(FoldedDistance(length, length * 0.6f, params.bendMinCos), length * 1.6f * 0.95f), params.bendStiffness);
             ends.push_back(static_cast<uint16_t>(index));
         }
 
@@ -546,8 +554,9 @@ void CM2Ragdoll::Collide(Particle& particle) {
     // On the ground: no bounce, and it drags.
     particle.pos.z = floor;
     particle.prev.z = floor;
-    particle.prev.x = particle.pos.x - (particle.pos.x - particle.prev.x) * 0.45f;
-    particle.prev.y = particle.pos.y - (particle.pos.y - particle.prev.y) * 0.45f;
+    const float keep = 1.0f - std::clamp(this->m_params.friction, 0.0f, 1.0f);
+    particle.prev.x = particle.pos.x - (particle.pos.x - particle.prev.x) * keep;
+    particle.prev.y = particle.pos.y - (particle.pos.y - particle.prev.y) * keep;
 }
 
 void CM2Ragdoll::Solve() {
@@ -608,7 +617,7 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
 
     for (uint32_t s = 0; s < steps; s++) {
         const float ratio = h / this->m_time;
-        const float keep = expf(-1.2f * h);
+        const float keep = expf(-this->m_params.drag * h);
         this->m_time = h;
 
         for (Particle& particle : this->m_particles) {

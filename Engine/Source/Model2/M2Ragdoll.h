@@ -24,6 +24,12 @@ struct M2RagdollParams {
     // Speed (yd/s) given to the top of the body at the start; it fades to nothing at the lowest point.
     C3Vector push;
     float gravity = 19.29f;
+    float bendStiffness = 0.03f;    // how hard a joint is pulled back to the angle it had at the start (0..1)
+    float bendMinCos = 0.342f;      // cosine of the smallest angle a joint folds to (70 degrees)
+    float drag = 1.2f;              // air drag, 1/s
+    float friction = 0.55f;         // part of its sideways speed a particle on the ground loses each step
+    float leash = 0.5f;             // how far the hips may rest from the anchor, in body sizes
+    float radius = 0.09f;           // particle radius, in body sizes
 };
 
 class CM2Ragdoll {
@@ -38,6 +44,9 @@ class CM2Ragdoll {
     bool Asleep() const;
     uint32_t BoneCount() const;
     const C44Matrix* World() const;
+    // For the self-test harness: bodies, particles, size (yd), age (s), and how far the hips are from the
+    // place the anchor would hold them (yd, on the ground plane).
+    void Describe(uint32_t& bodies, uint32_t& particles, float& size, float& age, float& away) const;
 
     private:
     struct Particle {
