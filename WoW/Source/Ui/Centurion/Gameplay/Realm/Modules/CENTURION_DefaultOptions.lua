@@ -213,7 +213,7 @@ end)
 -- Minimal slash (manual control; prints only when used)
 ------------------------------------------------------------
 
--- For the Interface page under Interface > Game > Centurion (CENTURION_Options.lua):
+-- For the Presets page under Interface > Game > Centurion (CENTURION_Options.lua):
 -- the same as /cent apply and /cent reset.
 local function bindSV()
   if not SV then

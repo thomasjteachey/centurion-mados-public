@@ -500,18 +500,3 @@ function CenturionQuickKeybind_AddButton()
 	button:SetScript("OnLeave", GameTooltip_Hide);
 end
 CenturionQuickKeybind_AddButton();
-
-if CenturionControlOptionsPanel then
-	local button = CreateFrame("Button", "CenturionOptionsQuickKeybind", CenturionControlOptionsPanel, "UIPanelButtonTemplate");
-	button:SetSize(160, 22);
-	button:SetPoint("TOPLEFT", CenturionControlOptionsPanel, "TOPLEFT", 16, -54);
-	button:SetText("Quick Keybind Mode");
-	button:SetScript("OnClick", CenturionQuickKeybind_Start);
-	button:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_TOP");
-		GameTooltip:SetText("Point at an action button, spell or macro and press a key to bind it.", 1, 1, 1, true);
-		GameTooltip:Show();
-	end);
-	button:SetScript("OnLeave", GameTooltip_Hide);
-end
-

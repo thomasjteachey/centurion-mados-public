@@ -926,17 +926,12 @@ GearManagerDialog:HookScript("OnHide", function()
 	if active and view == "gear" then SelectView("stats"); end
 end);
 
-local settingsPanel = CenturionOptionsPanel;
-local check = CreateFrame("CheckButton", "CenturionExpandedCharacterPaneCheck",
-	settingsPanel, "InterfaceOptionsCheckButtonTemplate");
-check:SetPoint("TOPLEFT", CenturionIconSnapCheck, "BOTTOMLEFT", 0, -2);
-CenturionExpandedCharacterPaneCheckText:SetText("WoW Forever character pane");
-check.tooltipText = "Use the WoW Forever character window with a larger preview and scrollable stats.";
-check:SetScript("OnClick", function(self)
-	CENTURION_FOREVER_PANE_ENABLED = self:GetChecked() and true or false;
-	if CENTURION_FOREVER_PANE_ENABLED then Activate(); else Deactivate(); end
-	PlaySound(CENTURION_FOREVER_PANE_ENABLED and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff");
-end);
-settingsPanel:HookScript("OnShow", function()
-	check:SetChecked(CENTURION_FOREVER_PANE_ENABLED == true);
-end);
+-- Interface > Centurion, under "WoW Forever style"
+CenturionOptions.Section(CenturionOptionsPanel, "forever"):Check("CenturionExpandedCharacterPaneCheck",
+	"Character window",
+	"Use the WoW Forever character window with a larger preview and scrollable stats.",
+	function() return CENTURION_FOREVER_PANE_ENABLED == true; end,
+	function(on)
+		CENTURION_FOREVER_PANE_ENABLED = on;
+		if on then Activate(); else Deactivate(); end
+	end);

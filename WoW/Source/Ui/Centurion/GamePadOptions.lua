@@ -33,7 +33,7 @@ title:SetText("Gamepad");
 local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
 subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8);
 subtitle:SetPoint("RIGHT", panel, "RIGHT", -32, 0);
-subtitle:SetHeight(40);
+subtitle:SetHeight(24);
 subtitle:SetJustifyH("LEFT");
 subtitle:SetJustifyV("TOP");
 subtitle:SetText("Supports Xbox, DualSense and DualSense Edge over USB or Bluetooth. Release the controls to start.");
@@ -121,8 +121,12 @@ local function MakeSlider(name, cvar, label, lo, hi, step, fmt, anchor, x, y)
 	return slider;
 end
 
+-- the on-screen bars of CenturionGamePadHUD.lua, which looks at the CVar itself
+local hud = MakeCheck("CenturionGamePadHUDCheck", "gamepadHUD",
+	"Show the controller action bars", invert, 0, -2);
+
 local controlsHeader = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal");
-controlsHeader:SetPoint("TOPLEFT", invert, "BOTTOMLEFT", 2, -10);
+controlsHeader:SetPoint("TOPLEFT", hud, "BOTTOMLEFT", 2, -10);
 controlsHeader:SetText("Sticks");
 
 local camera = MakeSlider("CenturionGamePadCamera", "gamepadCameraSpeed",
@@ -497,7 +501,7 @@ bpanel:SetScript("OnUpdate", function(self, delta)
 end);
 bpanel:SetScript("OnShow", bpanel.Refresh);
 
--- Child categories are inserted directly below the parent.
-InterfaceOptions_AddCategory(bpanel);
-InterfaceOptions_AddCategory(panel);
+-- Their places in the list under Centurion (Options.lua).
+CenturionOptions.Register(panel, 40);
+CenturionOptions.Register(bpanel, 50);
 
