@@ -1,12 +1,17 @@
 #include "CGCooldown.h"
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <new>
 #include <typeinfo>
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Base/Status.h"
+#include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/Frame/CRenderBatch.h"
 #include "Engine/Source/Frame/CScriptObject.h"
 #include "Engine/Source/Frame/CScriptRegion.h"
+#include "Engine/Source/Frame/CSimpleFont.h"
+#include "Engine/Source/Frame/CSimpleRender.h"
 #include "Engine/Source/Frame/CSimpleTexture.h"
 #include "Engine/Source/FrameXML/LoadXML.h"
 #include "Engine/Source/FrameXML/XMLTree.h"
@@ -377,23 +382,49 @@ void CGCooldown::LoadXML(XMLNode* node, CStatus* status) {
     if (drawEdge && *drawEdge) {
         this->m_drawEdge = StringToBOOL(drawEdge);
     }
+
+    // Centurion: WoW Forever's attributes.
+    const char* hideNumbers = node->GetAttributeByName("hideCountdownNumbers");
+
+    if (hideNumbers && *hideNumbers) {
+        this->m_hideCountdownNumbers = StringToBOOL(hideNumbers) != 0;
+    }
+
+    const char* drawSwipe = node->GetAttributeByName("drawSwipe");
+
+    if (drawSwipe && *drawSwipe) {
+        this->m_drawSwipe = StringToBOOL(drawSwipe) != 0;
+    }
+
+    const char* drawBling = node->GetAttributeByName("drawBling");
+
+    if (drawBling && *drawBling) {
+        this->m_drawBling = StringToBOOL(drawBling) != 0;
+    }
 }
 
 // VERIFY: 3aaa4202 auto
 // OFFSET: 0x005EBD20
 void CGCooldown::OnFrameRender(CRenderBatch* batch, uint32_t layer) {
-    CSimpleFrame::OnFrameRender(batch, layer);
-
     CGxShader* shader = CSimpleTexture::GetImageModePixelShader(ImageMode_Normal);
+
+    // Centurion: the edge goes in before the frame's own regions, so the countdown number (a font
+    // string on this layer) is drawn over it.
+    if (layer == 3 && this->m_edgeTexture && this->m_drawEdge) {
+        batch->Queue(this->m_edgeTexture, GxBlend_Opaque, 4, this->m_edgeVerts, this->m_edgeTexCoords, 0, &this->m_edgeColor, 6, CGCooldown::s_edgeIndices, shader);
+    }
+
+    CSimpleFrame::OnFrameRender(batch, layer);
 
     if (layer == 2) {
         if (this->m_starTexture) {
-            batch->Queue(this->m_starTexture, GxBlend_Alpha, 10, this->m_starVerts, this->m_starTexCoords, 0, &this->m_starColor, 24, CGCooldown::s_starIndices, shader);
-            batch->Queue(this->m_starTexture, GxBlend_Add, 4, this->m_flashVerts, this->m_flashTexCoords, 0, &this->m_flashColor, 6, CGCooldown::s_flashIndices, shader);
-        }
-    } else if (layer == 3) {
-        if (this->m_edgeTexture && this->m_drawEdge) {
-            batch->Queue(this->m_edgeTexture, GxBlend_Opaque, 4, this->m_edgeVerts, this->m_edgeTexCoords, 0, &this->m_edgeColor, 6, CGCooldown::s_edgeIndices, shader);
+            if (this->m_drawSwipe) {
+                batch->Queue(this->m_starTexture, GxBlend_Alpha, 10, this->m_starVerts, this->m_starTexCoords, 0, &this->m_starColor, 24, CGCooldown::s_starIndices, shader);
+            }
+
+            if (this->m_drawBling) {
+                batch->Queue(this->m_starTexture, GxBlend_Add, 4, this->m_flashVerts, this->m_flashTexCoords, 0, &this->m_flashColor, 6, CGCooldown::s_flashIndices, shader);
+            }
         }
     }
 }
@@ -581,10 +612,10 @@ void CGCooldown::UpdateColors() {
     CImVector flashColor;
 
     if (!this->m_flashing) {
-        starColor.b = 0;
-        starColor.g = 0;
-        starColor.r = 0;
-        starColor.a = static_cast<uint8_t>(static_cast<uint8_t>(this->m_alpha * this->m_parentAlpha / 255) * 160 / 255);
+        starColor.b = this->m_swipeColor.b;
+        starColor.g = this->m_swipeColor.g;
+        starColor.r = this->m_swipeColor.r;
+        starColor.a = static_cast<uint8_t>(static_cast<uint8_t>(this->m_alpha * this->m_parentAlpha / 255) * this->m_swipeColor.a / 255);
         this->m_starColor = starColor;
 
         edgeColor.b = 0xFF;
@@ -646,6 +677,12 @@ void CGCooldown::OnLayerUpdate(float elapsedSec) {
             this->Hide();
         } else if (this->m_reverse) {
             this->m_elapsed = this->m_duration - 1;
+        } else if (!this->m_drawBling) {
+            // Centurion: no flash at the end (WoW Forever's drawBling="false").
+            this->m_elapsed = this->m_duration;
+            this->UpdateCountdown();
+            this->Hide();
+            return;
         } else {
             this->m_startTime = OsGetAsyncTimeMs();
             this->m_flashing = 1;
@@ -655,6 +692,7 @@ void CGCooldown::OnLayerUpdate(float elapsedSec) {
         }
     }
 
+    this->UpdateCountdown();
     this->AnimateVerts();
 }
 
@@ -669,6 +707,17 @@ CGCooldown::CGCooldown(CSimpleFrame* parent) : CSimpleFrame(parent) {
     this->m_elapsed = 0;
     this->m_flashing = 0;
     this->m_drawEdge = 0;
+    this->m_countdownText = nullptr;
+    this->m_countdownFont[0] = '\0';
+    this->m_countdownShown[0] = '\0';
+    this->m_minCountdownMs = 1500;
+    this->m_countdownAbbrevThreshold = 0.0f;
+    this->m_countdownMillisecondsThreshold = 0.0f;
+    this->m_swipeColor = CImVector(0x00, 0x00, 0x00, 160);
+    this->m_hideCountdownNumbers = false;
+    this->m_drawSwipe = true;
+    this->m_drawBling = true;
+    this->m_customEdge = false;
 }
 
 // VERIFY: fcbb1306 manual
@@ -692,4 +741,145 @@ void CGCooldown::SetCooldown(uint32_t start, uint32_t duration) {
     this->UpdateColors();
     this->ResetVerts();
     this->Show();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Centurion: WoW Forever's Cooldown frame API. Forever's Cooldown frame draws its own countdown
+// number: a font string in the middle of the frame, shown while "Show Numbers for Cooldowns"
+// (CVar countdownForCooldowns) is on and the frame has not been told to hide it.
+// ---------------------------------------------------------------------------------------------
+
+// Forever's font for the number (16 pt Friz Quadrata, outlined, 1 px shadow). The 3.3.5 font files
+// have no object of that name: CenturionButtonVisuals.lua makes it.
+const char* CGCooldown::s_countdownFontName = "SystemFont_Shadow_Large_Outline";
+
+bool CGCooldown::CountdownNumbersEnabled() {
+    static CVar* cvar;
+
+    if (!cvar) {
+        cvar = CVar::Lookup("countdownForCooldowns");
+    }
+
+    return cvar && cvar->m_intValue != 0;
+}
+
+// Forever's strings: COOLDOWN_DURATION_DAYS "%dd", _HOURS "%dh", _MIN "%dm", _MIN_SEC "%d:%02d",
+// _SEC "%d", _TEN_SEC "%.1f". Whole units are rounded up, so "1" shows through the last second.
+void CGCooldown::FormatCountdown(char* buffer, uint32_t size, float remaining, float abbrevThreshold, float millisecondsThreshold) {
+    if (remaining <= 0.0f) {
+        buffer[0] = '\0';
+    } else if (remaining < millisecondsThreshold) {
+        snprintf(buffer, size, "%.1f", remaining);
+    } else if (remaining <= 60.0f) {
+        snprintf(buffer, size, "%d", static_cast<int32_t>(ceil(remaining)));
+    } else if (remaining < 3600.0f) {
+        // Below the abbreviation threshold a time under an hour reads "1:31" in place of "2m".
+        if (remaining < abbrevThreshold) {
+            int32_t seconds = static_cast<int32_t>(ceil(remaining));
+            snprintf(buffer, size, "%d:%02d", seconds / 60, seconds % 60);
+        } else {
+            snprintf(buffer, size, "%dm", static_cast<int32_t>(ceil(remaining / 60.0f)));
+        }
+    } else if (remaining < 86400.0f) {
+        snprintf(buffer, size, "%dh", static_cast<int32_t>(ceil(remaining / 3600.0f)));
+    } else {
+        snprintf(buffer, size, "%dd", static_cast<int32_t>(ceil(remaining / 86400.0f)));
+    }
+}
+
+CSimpleFontString* CGCooldown::GetCountdownFontString() {
+    if (!this->m_countdownText) {
+        void* data = CSimpleFontString::s_allocator.GetData(0, typeid(CSimpleFontString).raw_name(), SLOG_OBJECT);
+        this->m_countdownText = data ? new (data) CSimpleFontString(this, 3, true) : nullptr;
+
+        if (this->m_countdownText) {
+            this->m_countdownText->SetPoint(FRAMEPOINT_CENTER, this, FRAMEPOINT_CENTER, 0.0f, 0.0f, 1);
+            this->SetCountdownFont(this->m_countdownFont[0] ? this->m_countdownFont : CGCooldown::s_countdownFontName);
+            this->m_countdownText->HideThis();
+        }
+    }
+
+    return this->m_countdownText;
+}
+
+void CGCooldown::SetCountdownFont(const char* fontName) {
+    SStrCopy(this->m_countdownFont, fontName, sizeof(this->m_countdownFont));
+
+    if (!this->m_countdownText) {
+        return;
+    }
+
+    CSimpleFont* font = CSimpleFont::GetFont(fontName, 0);
+
+    if (!font) {
+        font = CSimpleFont::GetFont(CGCooldown::s_countdownFontName, 0);
+    }
+
+    if (!font) {
+        font = CSimpleFont::GetFont("GameFontHighlightLarge", 0);
+    }
+
+    if (font) {
+        this->m_countdownText->SetFontObject(font);
+    }
+}
+
+void CGCooldown::UpdateCountdown() {
+    char text[16];
+    text[0] = '\0';
+
+    // The minimum is on the cooldown's whole length (the global cooldown gets no number), not on
+    // what is left of it.
+    if (!this->m_flashing && !this->m_hideCountdownNumbers && this->m_duration > this->m_minCountdownMs
+        && this->m_elapsed < this->m_duration && CGCooldown::CountdownNumbersEnabled()) {
+        float remaining = static_cast<float>(this->m_duration - this->m_elapsed) * 0.001f;
+        CGCooldown::FormatCountdown(text, sizeof(text), remaining, this->m_countdownAbbrevThreshold, this->m_countdownMillisecondsThreshold);
+    }
+
+    if (!text[0]) {
+        if (this->m_countdownText && this->m_countdownShown[0]) {
+            this->m_countdownShown[0] = '\0';
+            this->m_countdownText->HideThis();
+        }
+
+        return;
+    }
+
+    if (!this->GetCountdownFontString() || !strcmp(text, this->m_countdownShown)) {
+        return;
+    }
+
+    bool wasHidden = !this->m_countdownShown[0];
+    SStrCopy(this->m_countdownShown, text, sizeof(this->m_countdownShown));
+    this->m_countdownText->SetText(text, 0);
+
+    if (wasHidden) {
+        this->m_countdownText->ShowThis();
+    }
+}
+
+// Cooldown:Clear(): no cooldown is shown, with no flash at the end.
+void CGCooldown::Clear() {
+    this->m_startTime = 0;
+    this->m_duration = 0;
+    this->m_elapsed = 0;
+    this->m_flashing = 0;
+    this->UpdateCountdown();
+    this->Hide();
+}
+
+void CGCooldown::SetEdgeTexture(const char* fileName) {
+    CStatus status;
+    CTexture* texture = TextureCreate(fileName, CGxTexFlags(GxTex_Linear, 0, 0, 0, 0, 0, 1), &status, 3);
+
+    if (!texture) {
+        return;
+    }
+
+    if (this->m_edgeTexture) {
+        HandleClose(reinterpret_cast<HOBJECT>(this->m_edgeTexture));
+    }
+
+    this->m_edgeTexture = texture;
+    this->m_customEdge = true;
 }
