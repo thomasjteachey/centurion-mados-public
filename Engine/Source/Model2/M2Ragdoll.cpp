@@ -565,6 +565,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
 void CM2Ragdoll::RefreshGround(const C3Vector& anchor) {
     const float reach = std::clamp(0.15f * this->m_size, 0.1f, 0.6f);
     const float up = std::clamp(0.75f * this->m_size, 0.45f, 1.5f);
+    const float stepUp = std::clamp(0.12f * this->m_size, 0.15f, 0.4f);
     const uint32_t count = static_cast<uint32_t>(this->m_particles.size());
     uint32_t budget = kGroundBudget;
 
@@ -598,10 +599,23 @@ void CM2Ragdoll::RefreshGround(const C3Vector& anchor) {
         if (found && particle.groundValid && particle.groundFound && run > 1.0e-4f && run < reach * reach * 16.0f) {
             const float rise = height - particle.groundZ;
 
-            if (rise * rise <= 2.25f * run) {
+            if (rise * rise <= 2.25f * run && fabsf(rise) <= 2.0f * stepUp) {
                 slopeX = dx * rise / run;
                 slopeY = dy * rise / run;
             }
+        }
+
+        // A rail, a crate or a beam close by, well above the ground the unit lies on: it does not hold the body up. A hand
+        // lifted onto one would find the next above it, and the body would climb the wall and hang there. What is not
+        // so steep from where the unit is (45 degrees) may be a hillside, but even that never lifts a part from below.
+        const float aside = hypotf(particle.pos.x - anchor.x, particle.pos.y - anchor.y);
+        const float highest = anchor.z + stepUp + aside;
+
+        if (found && (height > highest || (height > particle.pos.z + stepUp && height > anchor.z + stepUp))) {
+            found = particle.groundValid && particle.groundFound && particle.groundZ <= highest;
+            height = found ? particle.groundZ : anchor.z;
+            slopeX = 0.0f;
+            slopeY = 0.0f;
         }
 
         particle.groundX = particle.pos.x;
