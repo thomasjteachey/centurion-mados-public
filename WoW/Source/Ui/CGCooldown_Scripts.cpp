@@ -29,6 +29,7 @@ static int32_t Script_GetReverse(lua_State* L) {
 static int32_t Script_SetDrawEdge(lua_State* L) {
     CGCooldown* cooldown = static_cast<CGCooldown*>(FrameScript_GetObjectThis(L, CGCooldown::GetObjectType()));
     cooldown->m_drawEdge = StringToBOOL(L, 2, 1);
+    cooldown->NotifyDrawLayerChanged(3);
     return 0;
 }
 
@@ -192,7 +193,9 @@ static int32_t Script_SetSwipeColor(lua_State* L) {
 }
 
 static int32_t Script_SetDrawSwipe(lua_State* L) {
-    This(L)->m_drawSwipe = StringToBOOL(L, 2, 0) != 0;
+    CGCooldown* cooldown = This(L);
+    cooldown->m_drawSwipe = StringToBOOL(L, 2, 0) != 0;
+    cooldown->NotifyDrawLayerChanged(2);
     return 0;
 }
 
@@ -202,7 +205,9 @@ static int32_t Script_GetDrawSwipe(lua_State* L) {
 }
 
 static int32_t Script_SetDrawBling(lua_State* L) {
-    This(L)->m_drawBling = StringToBOOL(L, 2, 0) != 0;
+    CGCooldown* cooldown = This(L);
+    cooldown->m_drawBling = StringToBOOL(L, 2, 0) != 0;
+    cooldown->NotifyDrawLayerChanged(2);
     return 0;
 }
 

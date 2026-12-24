@@ -876,10 +876,20 @@ void CGCooldown::SetEdgeTexture(const char* fileName) {
         return;
     }
 
+    // A missing file comes back as a solid green texture, and the edge quad covers the whole
+    // frame: keep the edge there is instead of painting the button green.
+    if (status.m_highestSeverity >= STATUS_FATAL) {
+        HandleClose(reinterpret_cast<HOBJECT>(texture));
+        return;
+    }
+
     if (this->m_edgeTexture) {
         HandleClose(reinterpret_cast<HOBJECT>(this->m_edgeTexture));
     }
 
     this->m_edgeTexture = texture;
     this->m_customEdge = true;
+
+    // The layer's batch is kept until something says it changed; it still holds the old texture.
+    this->NotifyDrawLayerChanged(3);
 }

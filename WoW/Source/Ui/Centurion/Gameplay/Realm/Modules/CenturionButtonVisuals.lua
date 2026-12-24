@@ -1019,7 +1019,7 @@ end
 
 local function AddOpacitySlider(panel, name, anchor, x, y)
 	local slider = CreateFrame("Slider", name, panel, "OptionsSliderTemplate");
-	slider:SetWidth(180);
+	slider:SetWidth(110);   -- with the percentage beside it, as wide as the column
 	slider:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", x, y);
 	slider:SetMinMaxValues(0, 1);
 	slider:SetValueStep(0.05);
