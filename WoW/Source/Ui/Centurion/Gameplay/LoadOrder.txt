@@ -6,6 +6,7 @@ CharacterPane/ForeverCharacterSubpanes.lua
 CharacterPane/ExpandedCharacterPane.lua
 Realm/LegacyVisibility.lua
 Realm/Capstones.lua
+Realm/TalentSpecs.lua
 Realm/BattlegroundQueues.lua
 Realm/ArenaQueues.lua
 Realm/FlagTracking.lua

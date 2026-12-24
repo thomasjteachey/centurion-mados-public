@@ -46,6 +46,11 @@ void FrameScript_Execute(const char* source, const char* filename, const char* t
 void FrameScript_Execute(int32_t function, FrameScript_Object* object, int32_t argCount, const char* taint, FrameScript_EventObject* event);
 int32_t FrameScript_ExecuteBuffer(const char* buffer, size_t bytes, const char* bufferName, CStatus* status, const char* wrapper);
 int32_t FrameScript_ExecuteFile(const char* filename, const char* wrapper, MD5_CTX* md5, CStatus* status);
+// Centurion: source to run at the end of a script file's own chunk every time
+// that file is loaded, so it shares the file's locals. fileTail is the end of
+// the file's path (either slash, any case). One appendix per file: a second
+// call for the same tail replaces the first. Both strings must stay alive.
+void FrameScript_SetFileAppendix(const char* fileTail, const char* source);
 void FrameScript_Flush();
 int32_t FrameScript_GetColor(lua_State* L, int32_t index, CImVector& color);
 int32_t FrameScript_GetColorNoAlpha(lua_State* L, int32_t index, CImVector& color);

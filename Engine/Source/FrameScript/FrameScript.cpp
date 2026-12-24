@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <malloc.h>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
@@ -846,6 +847,68 @@ int32_t FrameScript_ExecuteBuffer(const char* buffer, size_t bytes, const char* 
     return 1;
 }
 
+namespace {
+
+struct FileAppendix {
+    const char* tail;
+    const char* source;
+};
+
+FileAppendix s_fileAppendices[8];
+uint32_t s_fileAppendixCount;
+
+char AppendixPathChar(char c) {
+    if (c == '/') {
+        return '\\';
+    }
+
+    return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+}
+
+bool AppendixPathEndsWith(const char* path, const char* tail) {
+    size_t pathLength = strlen(path);
+    size_t tailLength = strlen(tail);
+
+    if (tailLength > pathLength) {
+        return false;
+    }
+
+    path += pathLength - tailLength;
+
+    for (size_t i = 0; i < tailLength; i++) {
+        if (AppendixPathChar(path[i]) != AppendixPathChar(tail[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+const char* FindFileAppendix(const char* path) {
+    for (uint32_t i = 0; i < s_fileAppendixCount; i++) {
+        if (AppendixPathEndsWith(path, s_fileAppendices[i].tail)) {
+            return s_fileAppendices[i].source;
+        }
+    }
+
+    return nullptr;
+}
+
+}
+
+void FrameScript_SetFileAppendix(const char* fileTail, const char* source) {
+    for (uint32_t i = 0; i < s_fileAppendixCount; i++) {
+        if (!strcmp(s_fileAppendices[i].tail, fileTail)) {
+            s_fileAppendices[i].source = source;
+            return;
+        }
+    }
+
+    if (s_fileAppendixCount < sizeof(s_fileAppendices) / sizeof(s_fileAppendices[0])) {
+        s_fileAppendices[s_fileAppendixCount++] = { fileTail, source };
+    }
+}
+
 // VERIFY: 82c92a71 auto
 // OFFSET: 0x00818F60
 int32_t FrameScript_ExecuteFile(const char* filename, const char* wrapper, MD5_CTX* md5, CStatus* status) {
@@ -896,7 +959,18 @@ int32_t FrameScript_ExecuteFile(const char* filename, const char* wrapper, MD5_C
         MD5Update(md5, static_cast<const uint8_t*>(data), bytes);
     }
 
-    int32_t result = FrameScript_ExecuteBuffer(static_cast<const char*>(data), bytes, chunkname, status, wrapper);
+    int32_t result;
+
+    if (const char* appendix = FindFileAppendix(path)) {
+        // The file's own text keeps its line numbers; the appendix follows it.
+        std::string joined(static_cast<const char*>(data), bytes);
+        joined += '\n';
+        joined += appendix;
+        result = FrameScript_ExecuteBuffer(joined.data(), joined.size(), chunkname, status, wrapper);
+    } else {
+        result = FrameScript_ExecuteBuffer(static_cast<const char*>(data), bytes, chunkname, status, wrapper);
+    }
+
     SFile::Unload(data);
 
     return result;

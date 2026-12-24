@@ -4,6 +4,7 @@
 #include "CenturionScripts.h"
 #include "CenturionGameplay.h"
 #include "CenturionWhisper.h"
+#include "CenturionTalentSpecs.h"
 #include "CenturionTutorials.h"
 #include "WoW/Source/DB/Rec/FileDataRec.h"
 #include "WoW/Source/DB/Rec/MovieFileDataRec.h"
@@ -1820,6 +1821,8 @@ void CGGameUI::InitializeFrameXML() {
         SErrDisplayAppFatalMessage("", "", 0);
     }
 
+    // Blizzard_TalentUI loads on demand, long after this.
+    FrameScript_SetFileAppendix("Blizzard_TalentUI\\Blizzard_TalentUI.lua", CenturionClient::TalentSpecsAppendix);
     FrameScript_Execute(CenturionClient::OptionsScript, "CenturionOptions", nullptr);
     FrameScript_Execute(CenturionClient::ComboPointsScript, "CenturionComboPoints", nullptr);
     FrameScript_Execute(CenturionClient::GamePadOptionsScript, "CenturionGamePadOptions", nullptr);
