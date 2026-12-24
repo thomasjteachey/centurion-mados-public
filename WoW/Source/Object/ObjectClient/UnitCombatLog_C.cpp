@@ -26,6 +26,7 @@
 #include "WoW/Source/Ui/PartyFrame.h"
 #include "WoW/Source/Ui/RaidInfo.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
+#include "WoW/Source/Ui/DamageMeter.h"
 #include "WoW/Source/Object/ObjectClient/AuraData.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/SpellItemEnchantmentRec.h"
@@ -871,6 +872,8 @@ void SendCombatLogEvents() {
     CombatLogEntry* entry = s_pendingEntries;
 
     while (true) {
+        // Centurion: the damage meter counts exactly what Lua is about to be told.
+        DamageMeter::OnCombatLogEntry(*entry);
         int32_t count = entry->PushEvent(L);
 
         if (s_pendingEntries->MatchesFilter()) {

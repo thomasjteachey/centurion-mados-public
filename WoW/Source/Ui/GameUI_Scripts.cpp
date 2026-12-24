@@ -151,6 +151,7 @@
 #include "WoW/Source/Ui/SpellActivationOverlay.h"
 #include "WoW/Source/Ui/LossOfControl.h"
 #include "WoW/Source/Ui/CooldownViewer.h"
+#include "WoW/Source/Ui/DamageMeter.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
@@ -6563,6 +6564,7 @@ void LoadScriptFunctions() {
     SpellActivationOverlay::RegisterScriptFunctions();
     LossOfControl::RegisterScriptFunctions();
     CooldownViewer::RegisterScriptFunctions();
+    DamageMeter::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
@@ -6651,6 +6653,7 @@ void UnloadScriptFunctions() {
     SpellActivationOverlay::UnregisterScriptFunctions();
     LossOfControl::UnregisterScriptFunctions();
     CooldownViewer::UnregisterScriptFunctions();
+    DamageMeter::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();

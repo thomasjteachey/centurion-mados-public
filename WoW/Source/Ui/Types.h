@@ -1405,7 +1405,11 @@ enum UIErrors {
     /* Centurion: the Cooldown Viewer (Ui/CooldownViewer.cpp). */ \
     EVENT(COOLDOWN_VIEWER_DATA_LOADED, 724) \
     EVENT(COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED, 725) \
-    EVENT(COOLDOWN_VIEWER_TABLE_HOTFIXED, 726)
+    EVENT(COOLDOWN_VIEWER_TABLE_HOTFIXED, 726) \
+    /* Centurion: the damage meter (Ui/DamageMeter.cpp). 724-759 are left for other modules. */ \
+    EVENT(DAMAGE_METER_COMBAT_SESSION_UPDATED, 760) \
+    EVENT(DAMAGE_METER_CURRENT_SESSION_UPDATED, 761) \
+    EVENT(DAMAGE_METER_RESET, 762)
 
 enum SCRIPT_EVENT {
 #define SCRIPT_EVENT_ENUM(name, index) SCRIPT_EVENT_##name = index,

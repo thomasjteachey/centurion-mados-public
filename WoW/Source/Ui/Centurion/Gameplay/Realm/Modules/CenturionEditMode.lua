@@ -2165,3 +2165,14 @@ function CenturionEditMode_Refresh(key)
 		EditMode_RefreshOverlays();
 	end
 end
+
+-- A system changes one of its own settings while Edit Mode is open (a handle on the frame that
+-- does what a slider on its settings page does). Saved or reverted with the rest of the layout.
+function CenturionEditMode_SetSetting(key, setting, value)
+	local sys = systems[key];
+	if ( not sys or not db or not editing ) then
+		return false;
+	end
+	ChangeSetting(sys, setting, value);
+	return true;
+end
