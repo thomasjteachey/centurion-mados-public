@@ -84,6 +84,7 @@ static int32_t s_atlasEnable;
 
 // STATIC: 0x00B49C90
 static MipBits* s_mipBits;
+static uint32_t s_mipBitsBytes; // Claude TGA1: what s_mipBits can hold (TextureInitialize: 1024 x 1024)
 
 // STATIC: 0x00B49C94
 static int32_t s_pumping;
@@ -1643,6 +1644,15 @@ int32_t LoadTgaMips(char* fileName, char* extension, int32_t flags, MipBits** im
     uint32_t mipCount = TextureCalcMipCount(imageWidth, imageHeight);
 
     if (*images) {
+        // Claude TGA1 (23 dec 2026): s_mipBits is sized for 1024 x 1024 and a bigger TGA (HD art, 2048 wide) wrote past
+        // its end (crash in the pixel copy below). Grow it first; the Latch that follows reads the new pointer.
+        const uint32_t needed = MippedImgCalcSize(PIXEL_ARGB8888, imageWidth, imageHeight);
+        if (images == &s_mipBits && needed > s_mipBitsBytes) {
+            SMemFree(s_mipBits, __FILE__, __LINE__, 0);
+            s_mipBits = static_cast<MipBits*>(SMemAlloc(needed, __FILE__, __LINE__, 0));
+            s_mipBitsBytes = needed;
+            *images = s_mipBits;
+        }
         MippedImgSet(PIXEL_ARGB8888, imageWidth, imageHeight, *images);
     } else {
         *images = TextureAllocMippedImg(PIXEL_ARGB8888, imageWidth, imageHeight);
@@ -1930,7 +1940,8 @@ int32_t AsyncTextureStatus() {
 // VERIFY: f4a9a3e6 manual
 // OFFSET: 0x004B7F80
 void TextureInitialize() {
-    s_mipBits = static_cast<MipBits*>(SMemAlloc(MippedImgCalcSize(PIXEL_ARGB8888, 1024, 1024), __FILE__, __LINE__, 0));
+    s_mipBitsBytes = MippedImgCalcSize(PIXEL_ARGB8888, 1024, 1024); // Claude TGA1
+    s_mipBits = static_cast<MipBits*>(SMemAlloc(s_mipBitsBytes, __FILE__, __LINE__, 0));
     AsyncFileReadAddPollHandler(AsyncTextureHandler);
     AsyncFileReadAddStatusHandler(AsyncTextureStatus);
     s_currentTime = OsGetAsyncTimeMs();
@@ -2081,6 +2092,7 @@ void TextureDestroy() {
     s_gxTexCacheFree.Clear();
     SMemFree(s_mipBits, __FILE__, __LINE__, 0);
     s_mipBits = nullptr;
+    s_mipBitsBytes = 0; // Claude TGA1
 
     for (int32_t x = 0; x < 6; x++) {
         for (int32_t y = 0; y < 6; y++) {

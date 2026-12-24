@@ -23,13 +23,13 @@ constexpr const char* names[NS]={"render","prepareMap","wmoPrepare","terrain","w
  "cullVolumes","cullChunks","cullGroups","cullLiquid","cullEntitys","cullDoodads","cullOcclusion","cullHorizon","cullChunkDoodads","cullChunkPrep",
  "loopWait","loopUpdate","loopTimer","loopInput","loopPoll","loopQueue","loopIdle","loopPaint","present",
  "idleWorld","idleUi","luaGc","pollNet",
- "shadowDyn","shadowGather","shadowTerrainQ0","shadowTerrainQ1","shadowTerrainQ2","shadowBand0","shadowBand1","shadowBand2","grassBake","shadowQGatherCall","shadowQEntities","shadowQMapObj","shadowRGroups","shadowROptimize","shadowRBillboards","shadowRModels"}; // lot H2: grassBake
+ "shadowDyn","shadowGather","shadowTerrainQ0","shadowTerrainQ1","shadowTerrainQ2","shadowBand0","shadowBand1","shadowBand2","grassBake","shadowQGatherCall","shadowQEntities","shadowQMapObj","shadowRGroups","shadowROptimize","shadowRBillboards","shadowRModels","shadowQWorkers","shadowQMainOnly","shadowQAppend","shadowQGpuFixed"}; // lot H2: grassBake
 static_assert(size_t(Stage::Present)-size_t(Stage::LoopWait)==EVTPERF_PRESENT,"Stage loop order must follow EvtPerfPhase");
 constexpr const char* counterNames[NC]={"wmoDefs","wmoGroups","rootWaits","groupWaits","asyncReads","horizonAll","horizonCandidates","horizonFallbacks","horizonMismatch","grassChunks","grassDraws","grassFills","grassSingleModel","grassMixedModels","grassInsts","grassPackVertices","grassPackAcquires","grassPackFull","grassPackIndices","grassPackIndexFull","grassPackEvicts","grassFillSkipped","cullChunksTested","cullChunksKept","cullClipUpdates","cullDoodadsTested","terrainStreamed","terrainPoolFull",
  "m2Batchable","m2NoCacheFlag","m2NoModelFlag","m2OneBoneOnly","m2NoBatchFlag","m2LocalLights","m2Transparent","m2Projected","m2BatchDraws","m2BatchInstances","m2ShadowDraws","m2ShadowDrawNs","m2ShadowConstNs",
  "doodadsTo100","doodads100To300","doodads300To600","doodadsBeyond600","shadowQChunks","shadowQDoodads","shadowQGathers","shadowBatchOneBone","shadowBatchBoned","shadowBandGroups",
  "shadowStaticCandidates","shadowDynamicCandidates","shadowStaticLayerHits","shadowStaticLayerBuilds",
- "shadowStaticBuildSun","shadowStaticBuildCenter","shadowStaticBuildList","shadowStaticBuildSettings","shadowStaticCacheable"};
+ "shadowStaticBuildSun","shadowStaticBuildCenter","shadowStaticBuildList","shadowStaticBuildSettings","shadowStaticCacheable","shadowQMainOnlyReqs"};
 static_assert(size_t(Counter::M2ShadowConstNs)-size_t(Counter::M2Batchable)+1==HDM2Count::Count,"lot I1: Counter::M2* must follow HDM2Count order");
 // Spike recorder: per scheduler pass sums; a pass much longer than the usual one is written to
 // Logs/CataRenderSpikes.log with every stage and counter of that pass (lines kept in memory, written every 2 s).

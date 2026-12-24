@@ -25,7 +25,9 @@ enum class Stage:uint32_t {Render,PrepareMap,WmoPrepare,Terrain,WmoDraw,Horizon,
  // Claude QPROF1: inside the sun query: every GatherModelBatchesShadowMap of the band queries, the entities' gather, the map objects' query.
  ShadowQGatherCall,ShadowQEntities,ShadowQMapObj,
  // Claude QPROF1: inside the sun band render: map object groups, Optimize, billboard turn and restore, model batches.
- ShadowRGroups,ShadowROptimize,ShadowRBillboards,ShadowRModels,Count};
+ ShadowRGroups,ShadowROptimize,ShadowRBillboards,ShadowRModels,
+ // Claude QPROF3 (mesure): inside shadowQGatherCall, the worker part, the main-thread-only gathers, the append; then the GPU fixed sweep.
+ ShadowQWorkers,ShadowQMainOnly,ShadowQAppend,ShadowQGpuFixed,Count};
 enum class Counter:uint32_t {WmoDefs,WmoGroups,RootWaits,GroupWaits,AsyncReads,HorizonAll,HorizonCandidates,HorizonFallbacks,HorizonMismatch,GrassChunks,GrassDraws,GrassFills,
  // Grass batches by models: one model (the Cata instancing can take them) or several sharing a texture (it cannot).
  GrassSingleModel,GrassMixedModels,GrassInsts,
@@ -45,7 +47,9 @@ enum class Counter:uint32_t {WmoDefs,WmoGroups,RootWaits,GroupWaits,AsyncReads,H
  ShadowBatchOneBone,ShadowBatchBoned,ShadowBandGroups,ShadowStaticCandidates,ShadowDynamicCandidates,
  ShadowStaticLayerHits,ShadowStaticLayerBuilds,
  // GPT CACHE1b: layer rebuilds by cause (sun, band centre, list, settings), batches really kept in a layer.
- ShadowStaticBuildSun,ShadowStaticBuildCenter,ShadowStaticBuildList,ShadowStaticBuildSettings,ShadowStaticCacheable,Count};
+ ShadowStaticBuildSun,ShadowStaticBuildCenter,ShadowStaticBuildList,ShadowStaticBuildSettings,ShadowStaticCacheable,
+ // Claude QPROF3: sun gathers left to the main thread (attachments, billboards, models still loading).
+ ShadowQMainOnlyReqs,Count};
 void Initialize(); void Shutdown(); bool Enabled();
 uint64_t Begin(); void End(Stage,uint64_t start); void Add(Counter,uint64_t amount=1); void FrameEnd(); void FrameStart();
 // Claude GPU0 (mesure) : les etapes du moteur qui dessinent sont aussi des zones du chrono GPU (hdGpuZones).

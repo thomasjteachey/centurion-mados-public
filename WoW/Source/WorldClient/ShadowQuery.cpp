@@ -566,10 +566,12 @@ namespace {
     // compared (Logs\preuve-soleil.txt).
     CVar* s_hdGatherThreads = nullptr;
     CVar* s_hdGatherCheck = nullptr;
+    CVar* s_hdGatherTrees = nullptr; // Claude PARQ3
 
     uint32_t HdGatherThreads() {
         if (!s_hdGatherThreads) {
             s_hdGatherThreads = CVar::Register("hdShadowGatherThreads", "HD (Claude PARQ2): threads that help the sun gathers (same batches, same order, same lists); 0 = the original gathers on the main thread only", 1, "4", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+            s_hdGatherTrees = CVar::Register("hdShadowGatherTrees", "HD (Claude PARQ3): 1 = the sun gathers of attached, billboard and face-pose models run on the helper threads too, a whole attach tree on one thread; 0 = on the main thread", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
             s_hdGatherCheck = CVar::Register("hdShadowGatherCheck", "HD (Claude PARQ2, mesure seulement): 1 = toutes les 121 requetes, refait la requete d'origine et compare les listes (Logs\\preuve-soleil.txt); 0 = arret", 1, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
         }
         const int32_t n = s_hdGatherThreads->m_intValue;
@@ -600,6 +602,27 @@ namespace {
     bool HdSimpleGather(const CM2Model* model) {
         return !model->m_attachParent && !model->m_attachList && (model->m_fFlags & 1) && model->m_shared
             && !model->m_shared->m_billboardBoneCount;
+    }
+
+    // Claude PARQ3 (23 dec 2026): the models HdSimpleGather leaves to the main thread (attachments, billboards, face
+    // poses) cost ~2.6 ms a frame there, nearly all of it CM2Model::Animate of models the camera does not see. Their
+    // gather writes only into their own attach tree: Animate goes up to the root and runs AnimateMT down the tree, the
+    // part the original engine already runs on a second thread for other roots (M2UseThreads, CM2Scene::AnimateThread).
+    // So a tree whose models are all loaded (no InitializeLoaded, which allocates) goes whole to one worker, chosen by its
+    // root, which does its requests in the original order. hdShadowGatherTrees 0 = back to the main thread.
+    const CM2Model* HdTreeRoot(const CM2Model* model) {
+        while (model->m_attachParent) model = model->m_attachParent;
+        return model;
+    }
+    bool HdTreeLoaded(const CM2Model* model) {
+        if (!(model->m_fFlags & 1) || !model->m_shared) return false;
+        for (const CM2Model* child = model->m_attachList; child; child = child->m_attachNext) {
+            if (!HdTreeLoaded(child)) return false;
+        }
+        return true;
+    }
+    bool HdTreeGather(const CM2Model* model) {
+        return s_hdGatherTrees && s_hdGatherTrees->m_intValue && HdTreeLoaded(HdTreeRoot(model));
     }
 
     // The cacheable test of the original classify for one batch of the request (pure).
@@ -715,11 +738,14 @@ namespace {
             std::array<uint32_t, 2048> previous{};
             for (uint32_t index : s_cpuFRequests[part]) {
                 HdGatherReq& r = s_hdReqs[index];
-                if (!HdSimpleGather(r.model)) { r.part = kHdParts; continue; }
+                const bool simple = HdSimpleGather(r.model);
+                if (!simple && !HdTreeGather(r.model)) { r.part = kHdParts; continue; } // Claude PARQ3: + trees
                 r.part = part;
                 const size_t slot = HD::CpuF::RowSeen<CM2Model, 2048>::Slot(r.model);
                 const uint32_t prev = previous[slot];
-                if (!prev || !CpuFReuse(r, s_hdReqs[prev - 1], ctx, out)) HdGatherOne(r, ctx, out);
+                // Claude PARQ3: a tree member's state can change between two of its requests (another member's
+                // Animate runs the root's AnimateMT), so its batches are always gathered again.
+                if (!simple || !prev || !CpuFReuse(r, s_hdReqs[prev - 1], ctx, out)) HdGatherOne(r, ctx, out);
                 previous[slot] = index + 1;
             }
             return;
@@ -732,8 +758,8 @@ namespace {
         HdChunkOut& out = s_hdChunks[part];
         HdPrepareChunk(out);
         for (HdGatherReq& r : s_hdReqs) {
-            if (HdPartOf(r.model) != part) continue;
-            if (!HdSimpleGather(r.model)) {
+            if (HdPartOf(HdTreeRoot(r.model)) != part) continue; // Claude PARQ3: a whole attach tree on one thread
+            if (!HdSimpleGather(r.model) && !HdTreeGather(r.model)) {
                 r.part = kHdParts;
                 continue;
             }
@@ -758,12 +784,12 @@ namespace {
         const bool profile = s_shadowStaticProfile && s_shadowStaticProfile->m_intValue && Enabled();
         HdGatherCtx ctx{ split, cache, profile };
 
-        // 1. The simple models, on the workers.
+        // 1. The simple models and the loaded attach trees (Claude PARQ3), on the workers.
         if (HD::CpuF::On(HD::CpuF::Gather)) {
             for (auto& indices : s_cpuFRequests) indices.clear();
-            for (uint32_t i = 0; i < count; ++i) s_cpuFRequests[HdPartOf(s_hdReqs[i].model)].push_back(i);
+            for (uint32_t i = 0; i < count; ++i) s_cpuFRequests[HdPartOf(HdTreeRoot(s_hdReqs[i].model))].push_back(i); // Claude PARQ3: by tree root
         }
-        HD::Parallel::For(kHdParts, HdGatherPart, &ctx, threads);
+        { Scope hdQw(Stage::ShadowQWorkers); HD::Parallel::For(kHdParts, HdGatherPart, &ctx, threads); } // Claude QPROF3
         if (HD::CpuF::proof.load(std::memory_order_relaxed)) {
             static uint64_t queries = 0;
             if ((++queries % 120) == 0) {
@@ -778,8 +804,13 @@ namespace {
         // 2. The others, here, in the original order.
         HdChunkOut& mine = s_hdChunks[kHdParts];
         HdPrepareChunk(mine);
-        for (HdGatherReq& r : s_hdReqs) {
-            if (r.part == kHdParts) HdGatherOne(r, ctx, mine);
+        {
+            Scope hdQm(Stage::ShadowQMainOnly); // Claude QPROF3
+            uint32_t mainOnly = 0;
+            for (HdGatherReq& r : s_hdReqs) {
+                if (r.part == kHdParts) { HdGatherOne(r, ctx, mine); ++mainOnly; }
+            }
+            if (Enabled()) Add(Counter::ShadowQMainOnlyReqs, mainOnly);
         }
         bool full = false;
         for (const HdChunkOut& c : s_hdChunks) full |= c.full;
@@ -790,6 +821,7 @@ namespace {
         }
 
         // 3. Appended in the original order, then the original classify over each request's range.
+        Scope hdQa(Stage::ShadowQAppend); // Claude QPROF3
         const bool counting = Enabled();
         for (uint32_t k = 0; k < count; ++k) {
             const HdGatherReq& r = s_hdReqs[k];
@@ -1672,7 +1704,7 @@ int32_t CShadowQuery::QueryCallback(CShadowCacheQueryData& data, uint32_t frame)
             std::fclose(f);
         }
     }
-    HdGpuFixedEnd(data);
+    { HD::CataRenderPerf::Scope hdQf(HD::CataRenderPerf::Stage::ShadowQGpuFixed); HdGpuFixedEnd(data); } // Claude QPROF3
     return 1;
 }
 
