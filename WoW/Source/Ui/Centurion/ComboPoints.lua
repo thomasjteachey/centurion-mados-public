@@ -200,37 +200,25 @@ row:SetScript("OnEvent", function(self, event, unit)
 	ComboFrame_Update()
 end)
 
--- The Centurion page registers before this module is loaded.
-local panel = CenturionUnitFrameOptionsPanel
-if panel then
-	local header = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-	header:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -16)
-	header:SetText("Combo points")
-
-	local dropDown = CreateFrame("Frame", "CenturionComboPointsDropDown", panel, "UIDropDownMenuTemplate")
-	dropDown:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -16, -4)
-	UIDropDownMenu_SetWidth(dropDown, 200)
-
-	local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-	hint:SetPoint("TOPLEFT", dropDown, "BOTTOMLEFT", 18, -2)
-	hint:SetPoint("RIGHT", panel, "RIGHT", -32, 0)
-	hint:SetJustifyH("LEFT")
-	hint:SetJustifyV("TOP")
-	hint:SetHeight(24) -- a FontString only wraps when it has a height
-
-	local function ModeText(value)
-		for _, m in ipairs(MODES) do
-			if m.value == value then
-				return m.text
-			end
-		end
-		return MODES[1].text
+-- Interface > Centurion > Unit Frames (Options.lua runs before this file).
+if CenturionOptions then
+	local section = CenturionOptions.Section(CenturionUnitFrameOptionsPanel, "comboPoints", "Combo points")
+	local choices = {}
+	for _, m in ipairs(MODES) do
+		choices[#choices + 1] = { m.value, m.text }
 	end
 
-	local function Refresh()
+	local hint
+	local dropDown = section:DropDown("CenturionComboPointsDropDown", 200, choices, Mode, function(value)
+		CENTURION_COMBO_POINTS = value
+		ComboFrame_Update()
+	end)
+	hint = section:Note("", 2, 2)
+
+	local load = dropDown.Load
+	dropDown.Load = function(self)
+		load(self)
 		local mode = Mode()
-		UIDropDownMenu_SetSelectedValue(dropDown, mode)
-		UIDropDownMenu_SetText(dropDown, ModeText(mode))
 		if mode == "dynamic" then
 			hint:SetText("Under your character frame while you have Unfinished Business, on your target's frame otherwise.")
 		elseif mode == "character" then
@@ -239,25 +227,5 @@ if panel then
 			hint:SetText("Always on your target's frame, the standard place.")
 		end
 	end
-
-	local function OnSelect(button)
-		CENTURION_COMBO_POINTS = button.value
-		Refresh()
-		ComboFrame_Update()
-	end
-
-	UIDropDownMenu_Initialize(dropDown, function()
-		for _, m in ipairs(MODES) do
-			local info = UIDropDownMenu_CreateInfo()
-			info.text = m.text
-			info.value = m.value
-			info.func = OnSelect
-			info.checked = (Mode() == m.value)
-			UIDropDownMenu_AddButton(info)
-		end
-	end)
-
-	panel:HookScript("OnShow", Refresh)
-	Refresh()
+	dropDown:Load()
 end
-

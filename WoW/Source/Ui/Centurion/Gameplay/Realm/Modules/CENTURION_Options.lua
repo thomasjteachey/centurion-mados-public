@@ -1,48 +1,20 @@
--- CENTURION: the Auction House, PvP and Interface pages under
--- Interface > Game > Centurion, for the settings of the modules that used to be
--- addons (Auto Auction, Diminish, ClassBoot, First Run Defaults).
+-- CENTURION: the Auction House and Presets pages under Interface > Game > Centurion, and
+-- the diminishing returns section of its Unit Frames page, for the settings of the modules
+-- that used to be addons (Auto Auction, Diminish, ClassBoot, First Run Defaults).
 --
--- Loads after every module, so their hooks exist: CenturionAutoAuction_Options,
+-- Loads after those modules, so their hooks exist: CenturionAutoAuction_Options,
 -- CenturionDiminish_Refresh, ClassBoot_(Set)IncludeGlobals and
 -- CenturionDefaults_ApplyNow / _ApplyNextLogin. Every change applies at once.
 -- Where frames sit is Edit Mode's job, not these pages'.
+--
+-- Pages, sections and their place in the list come from Options.lua (CenturionOptions).
+-- The stock panel container is 413 x 428: every page below is laid out to fit it.
 
 local AA = CenturionAutoAuction_Options;
 
--- The stock panel container is 413 x 428 (InterfaceOptionsFrame.xml): every
--- page below is laid out to fit it (render: staged-centurion-ui/render/
--- centurion_pages_render.py). InterfaceOptions_AddCategory puts each child
--- straight under its parent, so the pages are registered last-first.
-local pages = {};
-
-local function NewPage(globalName, name, text)
-	local panel = CreateFrame("Frame", globalName, UIParent);
-	panel.name = name;
-	panel.parent = "Centurion";
-	panel:Hide();
-	panel.widgets = {};
-
-	local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
-	title:SetPoint("TOPLEFT", 16, -16);
-	title:SetText(name);
-
-	local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
-	subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8);
-	subtitle:SetPoint("RIGHT", panel, "RIGHT", -32, 0);
-	subtitle:SetJustifyH("LEFT");
-	subtitle:SetJustifyV("TOP");
-	subtitle:SetNonSpaceWrap(true);
-	subtitle:SetHeight(36); -- a FontString only wraps when it has a height
-	subtitle:SetText(text);
-	panel.subtitle = subtitle;
-	tinsert(pages, 1, panel);
-
-	panel:SetScript("OnShow", function(self)
-		for _, widget in ipairs(self.widgets) do
-			widget:Load();
-		end
-	end);
-	return panel;
+local function NewPage(globalName, name, order, text, lines)
+	-- its widgets (Load) are refreshed whenever the page shows
+	return CenturionOptions.Page(globalName, name, order, text, lines);
 end
 
 local function Header(panel, text, anchor, x, y)
@@ -159,9 +131,9 @@ end
 -- Auction House (Auto Auction)
 -- ====================================================================
 if ( AA ) then
-	local page = NewPage("CenturionAuctionOptionsPanel", "Auction House",
+	local page = NewPage("CenturionAuctionOptionsPanel", "Auction House", 60,
 		"Auto Auction sells what is in your bags at the auction house. Buyout, bid, undercut and "..
-		"rarities are on its panel there. Never sell an item: /aa skip <item link>.");
+		"rarities are on its panel there.\nNever sell an item: /aa skip <item link>.", 3);
 	local function Getter(key) return function() return AA.Get(key); end; end
 	local function Setter(key) return function(value) AA.Set(key, value); end; end
 
@@ -233,11 +205,10 @@ if ( AA ) then
 end
 
 -- ====================================================================
--- PvP (Diminish)
+-- Unit Frames: diminishing returns icons (Diminish)
 -- ====================================================================
 do
-	local page = NewPage("CenturionPvPOptionsPanel", "PvP",
-		"Diminishing returns icons on enemy frames. Changes apply at once. Where PvP frames sit is set in Edit Mode.");
+	local section = CenturionOptions.Section(CenturionUnitFrameOptionsPanel, "diminish", "Diminishing returns icons");
 	local function DB()
 		if ( type(DiminishStandaloneDB) ~= "table" ) then
 			DiminishStandaloneDB = {};
@@ -250,25 +221,24 @@ do
 		end
 	end
 
-	local header = Header(page, "Diminishing returns", page.subtitle, 0, -16);
-	local grey = Check(page, "CenturionPvPDiminishGrey", "Grey out the icon while a diminish runs",
-		header, -2, -4,
+	section:Note("Icons beside your target's frame for each kind of control that is on diminishing returns.", 2);
+	section:Check("CenturionPvPDiminishGrey", "Grey out the icon while a diminish runs", nil,
 		function() return DB().greyOut; end,
 		function(on) DB().greyOut = on; Changed(); end);
-	Slider(page, "CenturionPvPDiminishSize", "Icon size", 16, 48, 1, "%d", grey, 8, -30,
+	section:Slider("CenturionPvPDiminishSize", "Icon size", 16, 48, 1, "%d",
 		function() return DB().iconSize or 24; end,
-		function(value) DB().iconSize = value; Changed(); end);
-	Slider(page, "CenturionPvPDiminishSpacing", "Icon spacing", 0, 10, 1, "%d", grey, 203, -30,
+		function(value) DB().iconSize = value; Changed(); end, 0);
+	section:Slider("CenturionPvPDiminishSpacing", "Icon spacing", 0, 10, 1, "%d",
 		function() return DB().spacing or 2; end,
-		function(value) DB().spacing = value; Changed(); end);
+		function(value) DB().spacing = value; Changed(); end, 1);
 end
 
 -- ====================================================================
--- Interface (ClassBoot macro sets, First Run Defaults)
+-- Presets (ClassBoot macro sets, First Run Defaults)
 -- ====================================================================
 do
-	local page = NewPage("CenturionInterfaceOptionsPanel", "Interface Presets",
-		"Macro sets and the Centurion starting settings. Where frames sit is set in Edit Mode.");
+	local page = NewPage("CenturionInterfaceOptionsPanel", "Presets", 70,
+		"Macro sets and the Centurion starting settings.", 1);
 
 	local macros = Header(page, "Macro sets", page.subtitle, 0, -16);
 	local globals = Check(page, "CenturionInterfaceMacroGlobals", "Include account-wide macros in macro sets",
@@ -281,7 +251,7 @@ do
 	local defaults = Header(page, "Centurion starting settings", macroNote, -24, -18);
 	local about = Note(page, "What a new account starts with: auto loot, status text, camera zoomed out "..
 		"further and never following, enemy nameplates on, all four extra action bars, the equipment "..
-		"manager and talent previews.", defaults, 0, -6, 36);
+		"manager and talent previews.", defaults, 0, -9, 36);
 
 	local done = page:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall");
 
@@ -313,8 +283,4 @@ do
 	page:HookScript("OnShow", function()
 		done:SetText("Your other settings are left as they are.");
 	end);
-end
-
-for _, page in ipairs(pages) do
-	InterfaceOptions_AddCategory(page);
 end

@@ -21,7 +21,7 @@
 -- Not in Forever: the hunter's shot lines on the Ranged bar ("shot lines" below), after the
 -- Classic swing timer addons.
 --
--- Options > Interface > Centurion: "Enable Swing Timer" (CVar showSwingTimer, off by default).
+-- Options > Interface > Centurion > Combat: "Enable Swing Timer" (CVar showSwingTimer, off by default).
 
 local Art = CenturionSwingTimerArt;
 CenturionSwingTimerArt = nil;
