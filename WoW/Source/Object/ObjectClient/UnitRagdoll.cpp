@@ -31,9 +31,12 @@ constexpr float kMaxDistance = 70.0f;       // yd from the camera
 constexpr uint32_t kPendingMs = 2000;
 constexpr uint32_t kBlowMs = 1000;
 
-// Both as the server has them (DeathThrow.h and .cpp): the world state that tells its
-// Centurion.DeathThrow.Scale, and the overkill, as a part of full health, that throws hardest.
-constexpr int32_t kScaleWorldState = 45100;
+// The world states a server tells its throws' settings in (DeathThrow.h there): the hardest throw's distance in
+// hundredths of a yard plus 1, and the overkill that throws so far in thousandths of full health.
+constexpr int32_t kDistanceWorldState = 45100;
+constexpr int32_t kFullOverkillWorldState = 45101;
+// Where a server says nothing of them.
+constexpr float kFullDistance = 20.0f;
 constexpr float kFullOverkill = 0.5f;
 
 struct Blow {
@@ -70,15 +73,14 @@ bool Forced(const WOWGUID& guid) {
 struct Thrown {
     WOWGUID guid;
     float overkill;
-    float strength;
-    float scale;
+    float distance;
     C3Vector push;
 };
 
 Thrown s_lastThrown;                // self-test harness: the last body's start
 #endif
 
-// "bend=11,fold=70,drag=1.2,friction=0.55,leash=0.5,radius=0.09,topple=1.2,push=2.2,lift=0.6": only what is
+// "bend=11,fold=70,drag=1.2,friction=0.55,leash=0.5,radius=0.09,topple=1.2,push=0.25,lift=0.07": only what is
 // named changes.
 float Tune(const char* name, float value) {
     const char* text = s_ragdollTune ? s_ragdollTune->m_stringValue.m_str : nullptr;
@@ -116,17 +118,22 @@ bool Ground(const C3Vector& pos, float up, float down, float* height) {
     return true;
 }
 
-// The server's Centurion.DeathThrow.Scale; 1 where the server says nothing of it.
-float ServerScale() {
-    const int32_t value = GetWorldState(kScaleWorldState);
-    return value > 0 ? std::min(static_cast<float>(value - 1) * 0.001f, 5.0f) : 1.0f;
+float FullDistance() {
+    const int32_t value = GetWorldState(kDistanceWorldState);
+    return value > 0 ? std::min(static_cast<float>(value - 1) * 0.01f, 60.0f) : kFullDistance;
 }
 
-// The server's own reckoning of how hard this blow throws this body (DeathThrow::OnUnitKilled): 0 to 1.5.
-float Strength(const CGUnit_C* unit, float overkill) {
+float FullOverkill() {
+    const int32_t value = GetWorldState(kFullOverkillWorldState);
+    return value > 0 ? static_cast<float>(value) * 0.001f : kFullOverkill;
+}
+
+// The server's own reckoning (DeathThrow::OnUnitKilled) of how far this blow throws this body, if nothing is in
+// the way: yards.
+float ThrowDistance(const CGUnit_C* unit, float overkill) {
     const float reach = unit->m_unit->m_unitFieldCombatreach;
     const float size = reach > 1.5f ? 1.5f / reach : 1.0f;
-    return 1.5f * sqrtf(std::min(overkill / kFullOverkill, 1.0f)) * size;
+    return FullDistance() * std::min(overkill / FullOverkill(), 1.0f) * size;
 }
 
 // Level, unit length: away from the killer; without one, or right on top of it, backwards.
@@ -282,19 +289,20 @@ int32_t Script_QaRagdollInfo(lua_State* L) {
     return 9;
 }
 
-// MadosQARagdollThrow(): the last body made: its GUID, the overkill that killed it as a part of its full health,
-// the strength and the server's scale, and the push it got (x, y, z).
+// MadosQARagdollThrow(): the last body made: its GUID, the overkill that killed it as a part of its full health, how
+// far that throws it, and the push it got (x, y, z); then the server's settings: the farthest throw and its overkill.
 int32_t Script_QaRagdollThrow(lua_State* L) {
     char guid[24];
     snprintf(guid, sizeof(guid), "0x%016llX", static_cast<unsigned long long>(s_lastThrown.guid.m_guid));
     lua_pushstring(L, guid);
     lua_pushnumber(L, s_lastThrown.overkill);
-    lua_pushnumber(L, s_lastThrown.strength);
-    lua_pushnumber(L, ServerScale());
+    lua_pushnumber(L, s_lastThrown.distance);
     lua_pushnumber(L, s_lastThrown.push.x);
     lua_pushnumber(L, s_lastThrown.push.y);
     lua_pushnumber(L, s_lastThrown.push.z);
-    return 7;
+    lua_pushnumber(L, FullDistance());
+    lua_pushnumber(L, FullOverkill());
+    return 8;
 }
 #endif
 
@@ -382,20 +390,21 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
 
         // The body starts from the pose the unit died in and topples away from its killer, the harder the more
         // the blow overkilled it. The server throws the unit itself by the same reckoning, and the unit's
-        // movement carries the body along; its scale stretches a throw's length, so speeds take the root.
+        // movement carries the body along; the push on top of that turns it over. It goes by the throw's speed
+        // along the ground, as the server has it: 18.7 yd/s for 20 yards.
         M2RagdollParams params;
         params.ground = &Ground;
-        const float strength = Strength(unit, death.overkill);
-        const float thrown = strength * sqrtf(ServerScale());
+        const float distance = ThrowDistance(unit, death.overkill);
+        const float speed = sqrtf(distance * 19.29f / 1.1f);
         float x, y;
 
         if (ThrowDirection(model, death.attacker, &x, &y)) {
-            const float push = Tune("topple", 1.2f) + Tune("push", 2.2f) * thrown;
-            params.push = C3Vector(x * push, y * push, 0.2f + Tune("lift", 0.6f) * thrown);
+            const float push = Tune("topple", 1.2f) + Tune("push", 0.25f) * speed;
+            params.push = C3Vector(x * push, y * push, 0.2f + Tune("lift", 0.07f) * speed);
         }
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
-        s_lastThrown = Thrown{death.guid, death.overkill, strength, ServerScale(), params.push};
+        s_lastThrown = Thrown{death.guid, death.overkill, distance, params.push};
 #endif
 
         params.bendStiffness = Tune("bend", params.bendStiffness);

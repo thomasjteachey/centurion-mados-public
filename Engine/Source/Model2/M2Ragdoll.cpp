@@ -676,9 +676,10 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
         return;
     }
 
+    const float passed = dt;
     dt = std::min(dt, 0.1f);
-    const C3Vector from = this->m_anchor;
-    const C3Vector move = anchor - from;
+    C3Vector from = this->m_anchor;
+    C3Vector move = anchor - from;
     this->m_anchor = anchor;
 
     if (this->m_asleep) {
@@ -707,16 +708,16 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
         return;
     }
 
-    const bool carried = Len(move) > kCarrySpeed * dt;
-    const float speed = carried ? sqrtf(move.x * move.x + move.y * move.y) / dt : 0.0f;
+    const bool carried = Len(move) > kCarrySpeed * passed;
+    const float speed = carried ? sqrtf(move.x * move.x + move.y * move.y) / passed : 0.0f;
 
-    const float up = carried ? move.z / dt : 0.0f;
+    const float up = carried ? move.z / passed : 0.0f;
 
     if (speed > this->m_launch || up > this->m_launchUp) {
         C3Vector launch(0.0f, 0.0f, std::max(up - this->m_launchUp, 0.0f) * kLaunchShare * this->m_time);
 
         if (speed > this->m_launch) {
-            const float gain = kLaunchShare * (speed - this->m_launch) / (speed * dt) * this->m_time;
+            const float gain = kLaunchShare * (speed - this->m_launch) / (speed * passed) * this->m_time;
             launch.x = move.x * gain;
             launch.y = move.y * gain;
         }
@@ -727,7 +728,8 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
 
         this->m_launch = std::max(this->m_launch, speed);
         this->m_launchUp = std::max(this->m_launchUp, up);
-    } else if (!carried) {
+    } else if (speed < this->m_launch * 0.5f) {
+        // Down: in the last frame of a flight the unit may still go a little way.
         if (this->m_launch > kSlideSpeed) {
             const float lost = 1.0f - kSlideSpeed / this->m_launch;
 
@@ -736,13 +738,26 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
             }
         }
 
-        this->m_launch = 0.0f;
+        this->m_launch = speed;
         this->m_launchUp = 0.0f;
     }
 
     const uint32_t steps = std::clamp(static_cast<uint32_t>(ceilf(dt * 60.0f)), 1u, 4u);
     const float h = std::min(dt / steps, 1.0f / 60.0f);
     Particle& root = this->m_particles[0];
+
+    if (carried && passed > h * steps * 1.01f) {
+        // A slow frame: the steps below do not make up all of it, and the unit flew on through the rest.
+        const C3Vector skipped = move * (1.0f - h * steps / passed);
+
+        for (Particle& particle : this->m_particles) {
+            particle.pos += skipped;
+            particle.prev += skipped;
+        }
+
+        from += skipped;
+        move = anchor - from;
+    }
 
     for (uint32_t s = 0; s < steps; s++) {
         const float ratio = h / this->m_time;
