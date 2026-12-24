@@ -1126,13 +1126,22 @@ local function AddOptions()
 		end
 	end
 
+	-- The stock Combat page is full down to its two key dropdowns: the alert box goes under the
+	-- left one (Self Cast Key) and the opacity slider under the right one (Focus Cast Key).
 	local combat = InterfaceOptionsCombatPanel;
 	if ( combat and not CenturionLossOfControlCheck ) then
-		local anchor = LastControl(combat, { "EnemyCastBarsOnNameplates", "EnemyCastBarsOnPortrait", "EnemyCastBars", "TargetOfTarget" });
-		if ( anchor ) then
+		local left = LastControl(combat, { "AutoSelfCast" });
+		local right = LastControl(combat, { "FocusCastKeyDropDown" });
+		if ( left and right ) then
+			AddCheck(combat, "CenturionLossOfControlCheck", "lossOfControl", LOSS_OF_CONTROL,
+				OPTION_TOOLTIP_LOSS_OF_CONTROL, left, 0, -62);
+			AddOpacitySlider(combat, "CenturionSpellAlertOpacitySlider", right, 20, -26);
+		else
 			local check = AddCheck(combat, "CenturionLossOfControlCheck", "lossOfControl", LOSS_OF_CONTROL,
-				OPTION_TOOLTIP_LOSS_OF_CONTROL, anchor, 0, -8);
-			AddOpacitySlider(combat, "CenturionSpellAlertOpacitySlider", check, 8, -24);
+				OPTION_TOOLTIP_LOSS_OF_CONTROL, combat, 16, -290);
+			check:ClearAllPoints();
+			check:SetPoint("TOPLEFT", combat, "TOPLEFT", 16, -290);
+			AddOpacitySlider(combat, "CenturionSpellAlertOpacitySlider", check, 220, -8);
 		end
 	end
 end
@@ -1181,8 +1190,29 @@ starter:SetScript("OnEvent", function(self, event)
 	end
 end);
 
+-- Points the module at another art folder. The self-test harness uses it: its
+-- client cannot take a patch archive, so the art sits in a loose folder there.
+local function SetMedia(folder)
+	MEDIA = folder;
+	LoC.blackBg:SetTexture(MEDIA .. "LoCShadow.tga");
+	LoC.RedLineTop:SetTexture(MEDIA .. "LoCRedLine.tga");
+	LoC.RedLineBottom:SetTexture(MEDIA .. "LoCRedLine.tga");
+	LoC.Cooldown:SetEdgeTexture(MEDIA .. "LoCEdge.tga");
+	ForEachActionButton(function(button)
+		local alert = button.SpellActivationAlert;
+		if ( alert ) then
+			alert.ProcStartFlipbook:SetTexture(MEDIA .. Art.ProcStart[1]);
+			alert.ProcLoopFlipbook:SetTexture(MEDIA .. Art.ProcLoop[1]);
+		end
+		if ( button.lossOfControlCooldown ) then
+			button.lossOfControlCooldown:SetEdgeTexture(MEDIA .. "LoCEdge.tga");
+		end
+	end);
+end
+
 -- for the tests and the self-test harness
 CenturionButtonVisuals = {
+	SetMedia = SetMedia,
 	SpellAlerts = SpellAlerts, ButtonAlerts = ButtonAlerts, LossOfControl = LoC,
 	ApplyCVars = ApplyCVars, FlipbookCoords = FlipbookCoords, PulseScale = PulseScale,
 	IntroShape = IntroShape, TextHeight = TextHeight, TimeText = TimeText, SchoolString = SchoolString,
