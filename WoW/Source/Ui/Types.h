@@ -1389,7 +1389,14 @@ enum UIErrors {
     EVENT(CHAT_MSG_BN_INLINE_TOAST_CONVERSATION, 721) \
     /* Centurion: the swing timer (Ui/SwingTimer.cpp). */ \
     EVENT(PLAYER_SWING, 722) \
-    EVENT(PLAYER_SWING_RANGE_UPDATE, 723)
+    EVENT(PLAYER_SWING_RANGE_UPDATE, 723) \
+    /* Centurion: spell alerts (Ui/SpellActivationOverlay.cpp) and loss of control (Ui/LossOfControl.cpp). Numbers may have gaps: the event table skips the unused ones. */ \
+    EVENT(SPELL_ACTIVATION_OVERLAY_SHOW, 740) \
+    EVENT(SPELL_ACTIVATION_OVERLAY_HIDE, 741) \
+    EVENT(SPELL_ACTIVATION_OVERLAY_GLOW_SHOW, 742) \
+    EVENT(SPELL_ACTIVATION_OVERLAY_GLOW_HIDE, 743) \
+    EVENT(LOSS_OF_CONTROL_ADDED, 744) \
+    EVENT(LOSS_OF_CONTROL_UPDATE, 745)
 
 enum SCRIPT_EVENT {
 #define SCRIPT_EVENT_ENUM(name, index) SCRIPT_EVENT_##name = index,
@@ -1397,7 +1404,7 @@ enum SCRIPT_EVENT {
     SCRIPT_EVENTS(SCRIPT_EVENT_ENUM, SCRIPT_EVENT_ALIAS_ENUM)
 #undef SCRIPT_EVENT_ALIAS_ENUM
 #undef SCRIPT_EVENT_ENUM
-    NUM_SCRIPT_EVENTS = 724
+    NUM_SCRIPT_EVENTS = 750
 };
 
 enum BATTLENET_PRESENCE_FIELD {

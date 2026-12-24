@@ -134,6 +134,8 @@
 #include "WoW/Source/Ui/RuneInfo.h"
 #include "WoW/Source/Ui/SpellBookFrame.h"
 #include "WoW/Source/Ui/StableInfo.h"
+#include "WoW/Source/Ui/LossOfControl.h"
+#include "WoW/Source/Ui/SpellActivationOverlay.h"
 #include "WoW/Source/Ui/TaxiMapFrame.h"
 #include "WoW/Source/Ui/TotemInfo.h"
 #include "WoW/Source/Ui/Tutorial.h"
@@ -13753,6 +13755,12 @@ void CGUnit_C::OnAuraUpdate(CDataStore* msg, bool updateAll) {
                 }
             }
         }
+    }
+
+    // Centurion: Forever's spell alerts and loss-of-control list are worked out from these auras.
+    if (guid == ClntObjMgrGetActivePlayer()) {
+        SpellActivationOverlay::OnPlayerAurasChanged(this);
+        LossOfControl::OnPlayerAurasChanged(this);
     }
 
     Script_SendUniqueSignal(this->m_obj->m_guid, SCRIPT_EVENT_UNIT_AURA);

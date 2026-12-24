@@ -36,6 +36,7 @@
 #include "WoW/Source/Game/ValidateName.h"
 #include "Engine/Source/Base/ConvertUTF.h"
 #include "WoW/Source/Object/CreatureStats.h"
+#include "WoW/Source/Ui/LossOfControl.h"
 #include "WoW/Source/DB/Rec/SummonPropertiesRec.h"
 
 // STATIC: 0x00ADB758
@@ -1764,6 +1765,7 @@ int32_t CombatLog::HandleSpellLogExecute(CDataStore* msg, int32_t timeOffset) {
                     uint32_t interrupted = 0;
                     msg->Get(interrupted);
                     UnitCombatLogInterrupt(caster, target, spellId, interrupted);
+                    LossOfControl::OnInterrupt(target, spellId, interrupted);
                     break;
                 }
 
