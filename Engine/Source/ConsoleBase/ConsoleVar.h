@@ -50,6 +50,12 @@ struct CVar : public TSHashObject<CVar, HASHKEY_STRI> {
     /* 005C */ RCString m_help;
     /* 0068 */ bool (*m_callback)(CVar*, const char*, const char*, void*);
     /* 006C */ void* m_arg;
+    // Centurion (raid and battleground graphics): while a cvar is overridden the engine reads the override
+    // from m_stringValue / m_intValue / m_floatValue, and m_baseValue keeps what the player set. Scripts, the
+    // console and Config.wtf read and write the base value (UserValue), the way Forever keeps "farclip" and
+    // "RAIDfarclip" apart.
+    RCString m_baseValue;
+    bool m_overridden = false;
 
     CVar();
     void Default();
@@ -59,6 +65,9 @@ struct CVar : public TSHashObject<CVar, HASHKEY_STRI> {
     bool Set(int32_t value, bool setValue, bool setReset, bool setDefault, bool setNeedsSave);
     void SetReadOnly(bool readOnly);
     bool Update();
+    bool SetOverride(const char* value);
+    void ClearOverride();
+    const char* UserValue() const { return this->m_overridden ? this->m_baseValue.m_str : this->m_stringValue.m_str; }
 };
 
 class CVarArrayWrapper {
