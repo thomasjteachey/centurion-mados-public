@@ -96,6 +96,7 @@ extern CVar* g_autoDismountFlyingCVar;
 extern CVar* g_autoUnshiftCVar;
 extern CVar* s_cvQuestLogCollapseFilter;
 extern CVar* s_cvAutoRangedCombat;
+extern CVar* g_rightClickAutoShotCVar;
 extern CVar* s_cvAutoFilledMultiCastSlots;
 extern CVar* g_threatWarningCVar;
 extern CVar* g_autojoinPartyVoiceCVar;

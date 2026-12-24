@@ -71,6 +71,8 @@ Realm/Modules/CENTURION_VioletHold_BoonDraft.lua
 Realm/Modules/CENTURION_WSGHelper.lua
 Realm/Modules/CENTURION_ZoneBands.lua
 Realm/Modules/CENTURION_Options.lua
+Realm/Modules/CenturionSwingTimerArt.lua
+Realm/Modules/CenturionSwingTimer.lua
 Realm/Modules/CenturionEditMode.lua
 Nameplates/Nameplates.lua
 Nameplates/PlayerCastBar.lua

@@ -4596,7 +4596,7 @@ void CGPlayer_C::PlayerInitializeMessageHandlers() {
 
 // VERIFY: ea8acbe5 manual
 // OFFSET: 0x006E4950
-void CGPlayer_C::CombatModeEnter(const WOWGUID& target, int32_t queueRanged, int32_t silent) {
+void CGPlayer_C::CombatModeEnter(const WOWGUID& target, int32_t queueRanged, int32_t silent, bool rightClick) {
     if (!CGGameUI::CanPerformAction(1)) {
         return;
     }
@@ -4609,12 +4609,25 @@ void CGPlayer_C::CombatModeEnter(const WOWGUID& target, int32_t queueRanged, int
 
     int32_t rangedSpell = s_cvAutoRangedCombat->m_intValue ? CGSpellBook::m_autoRangedSpell : 0;
 
+    // Centurion: what a right-click may start is its own setting (rightClickAutoShot). Off, a
+    // right-click only ever starts Auto Attack. On without autoRangedCombat, it starts Auto Shot
+    // outside melee range and nothing switches afterwards.
+    int32_t shotOnly = 0;
+
+    if (rightClick) {
+        if (!g_rightClickAutoShotCVar->m_intValue) {
+            rangedSpell = 0;
+        } else if (!rangedSpell) {
+            shotOnly = CGSpellBook::m_autoRangedSpell;
+        }
+    }
+
     if (this->m_mountDisplayId > 0 && !(this->m_clientFlags & 0x10000000) && !this->MountedCombatAllowed()) {
         float minRange;
         float maxRange;
 
-        if (rangedSpell) {
-            Spell_C::GetSpellRange(this, rangedSpell, &minRange, &maxRange, unit);
+        if (rangedSpell || shotOnly) {
+            Spell_C::GetSpellRange(this, rangedSpell ? rangedSpell : shotOnly, &minRange, &maxRange, unit);
         } else {
             maxRange = this->CGUnit::GetMeleeRange(unit);
         }
@@ -4637,6 +4650,14 @@ void CGPlayer_C::CombatModeEnter(const WOWGUID& target, int32_t queueRanged, int
     }
 
     this->m_combatTarget = target;
+
+    if (shotOnly && !this->IsInMeleeRange(unit)) {
+        if (this->m_obj->m_guid == ClntObjMgrGetActivePlayer() && this->CanAttackNow(unit) && Spell_C_GetAutoRepeatingSpell() != shotOnly) {
+            Spell_C::CastSpell(shotOnly, nullptr, target, false);
+        }
+
+        return;
+    }
 
     if (!rangedSpell) {
         this->MeleeModeEnter(target);
@@ -8157,6 +8178,38 @@ void CGPlayer_C::ExitAutoCombatMode() {
     CGGameUI::UpdateCombatMode();
 }
 
+// Centurion: an Auto Shot the player started by hand joins the Auto Attack / Auto Shot switching
+// that the Attack button starts (autoRangedCombat), so a target that closes in is met with Auto
+// Attack. Called when a spell starts auto-repeating.
+void CGPlayer_C::AutoCombatModeJoin(int32_t spellId) {
+    if (!s_cvAutoRangedCombat->m_intValue || spellId != CGSpellBook::m_autoRangedSpell) {
+        return;
+    }
+
+    if (this->m_obj->m_guid != ClntObjMgrGetActivePlayer() || (this->m_combatModeFlags & 0x2)) {
+        return;
+    }
+
+    EventRegister(EVENT_ID_IDLE, CGPlayer_C::AutoCombatModeEventHandler);
+    this->m_combatModeFlags |= 0x6;
+    Spell_C_SetAutoRangedCombatSpell(spellId);
+    CGGameUI::UpdateCombatMode();
+}
+
+// Centurion: the automatic Auto Shot is tried at most four times a second, so a shot the server
+// keeps refusing (line of sight) is not sent again every frame.
+static bool AutoShotAttemptDue() {
+    static uint32_t s_lastAttempt;
+    uint32_t now = OsGetAsyncTimeMs();
+
+    if (now - s_lastAttempt < 250) {
+        return false;
+    }
+
+    s_lastAttempt = now;
+    return true;
+}
+
 // VERIFY: 3148365b manual
 // OFFSET: 0x006D5F70
 void CGPlayer_C::MeleeModeLeave() {
@@ -8412,7 +8465,7 @@ int32_t CGPlayer_C::AutoCombatModeEventHandler(const void* data, void* param) {
 
         C3Vector direction = player->m_movementData.GetDirection();
 
-        if (direction.y * toTarget.y + direction.z * toTarget.z + direction.x * toTarget.x > 0.0f && !(player->m_movement->m_flags & 0x33) && maxRange * maxRange > distanceSq && Spell_C::CastSpell(CGSpellBook::m_autoRangedSpell, nullptr, target->m_obj->m_guid, false)) {
+        if (direction.y * toTarget.y + direction.z * toTarget.z + direction.x * toTarget.x > 0.0f && !(player->m_movement->m_flags & 0x33) && maxRange * maxRange > distanceSq && AutoShotAttemptDue() && Spell_C::CastSpell(CGSpellBook::m_autoRangedSpell, nullptr, target->m_obj->m_guid, false)) {
             Spell_C_ClearLastAutoRangedCombatError();
         }
     }

@@ -374,7 +374,9 @@ void CGSpellBook::AddKnownSpell(int32_t spellId, int32_t notify, int32_t replace
         }
     }
 
-    if (spell.m_attributesExD & 0x1000000) {
+    // Centurion: no player spell carries the attribute in 3.3.5 data, which left autoRangedCombat
+    // dead. Auto Shot (75) is the spell it was made for.
+    if ((spell.m_attributesExD & 0x1000000) || spellId == 75) {
         CGSpellBook::m_autoRangedSpell = spellId;
     }
 

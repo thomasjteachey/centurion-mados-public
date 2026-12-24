@@ -5105,7 +5105,7 @@ void CGUnit_C::OnRightClick() {
         }
 
         target = this->m_obj->m_guid;
-        player->CombatModeEnter(target, 0, player->CanAutoInteract());
+        player->CombatModeEnter(target, 0, player->CanAutoInteract(), true);
         CGPlayer_C* mover = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPEMASK_UNIT, __FILE__, __LINE__));
 
         if (mover && mover->m_obj->m_guid == player->m_obj->m_guid && !mover->IsInVehicle()) {

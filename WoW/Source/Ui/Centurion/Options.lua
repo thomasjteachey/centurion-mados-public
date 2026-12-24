@@ -27,12 +27,13 @@ local function Check(panel, name, label, anchor, y, tooltip)
     return check
 end
 
-local function BindCVar(panel, name, cvar, label, anchor, y, tooltip)
+local function BindCVar(panel, name, cvar, label, anchor, y, tooltip, onChange)
     local check = Check(panel, name, label, anchor, y, tooltip)
     check:SetScript("OnClick", function(self)
         local on = self:GetChecked() and "1" or "0"
         SetCVar(cvar, on)
         PlaySound(on == "1" and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
+        if onChange then onChange(on == "1") end
     end)
     panel:HookScript("OnShow", function()
         local ok, value = pcall(GetCVar, cvar)
@@ -117,6 +118,33 @@ end
 
 PageButton(controls, "Gamepad Settings", "CenturionGamePadPanel", 0, 2, -54)
 PageButton(controls, "Gamepad Bindings", "CenturionGamePadButtonsPanel", 1, 2, -54)
+
+-- Combat: WoW Forever's swing timer (CenturionSwingTimer.lua; the bars are set up in Edit Mode)
+-- and Auto Shot for hunters. autoRangedCombat is the stock CVar behind Interface > Combat >
+-- "Auto Attack/Auto Shot"; the client only acts on it since Auto Shot counts as its ranged attack.
+local combat = controls:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+combat:SetPoint("TOPLEFT", 16, -150)
+combat:SetText("Combat")
+local swingTimer = BindCVar(controls, "CenturionSwingTimerCheck", "showSwingTimer", "Enable Swing Timer", combat, -6,
+    "Show timing bars for your equipped weapon auto attacks, helping you see when your next swing or shot will occur. Move and resize the bars in Edit Mode.",
+    function() if CenturionSwingTimer_Refresh then CenturionSwingTimer_Refresh() end end)
+local rightClickShot = BindCVar(controls, "CenturionRightClickAutoShotCheck", "rightClickAutoShot",
+    "Right-click starts Auto Shot", swingTimer, -2,
+    "Right-clicking an enemy that is out of melee range starts Auto Shot. Up close it starts Auto Attack as before.")
+BindCVar(controls, "CenturionAutoRangedCombatCheck", "autoRangedCombat",
+    "Switch between Auto Attack and Auto Shot", rightClickShot, -2,
+    "While you are attacking, switch to Auto Attack when your target comes into melee range and back to Auto Shot when it leaves.",
+    function(on)
+        -- keep the stock Combat page's own box in step
+        local stock = InterfaceOptionsCombatPanelAutoRange
+        if stock and stock.SetValue then
+            pcall(function()
+                stock:SetValue(on and "1" or "0")
+                stock.newValue = nil
+                BlizzardOptionsPanel_CheckButton_Refresh(stock)
+            end)
+        end
+    end)
 
 if hasPacks then
     local packs = NewPanel("CenturionGraphicsPacksPanel", "Graphics Packs", home.name)

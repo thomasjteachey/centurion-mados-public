@@ -406,7 +406,8 @@ class CGPlayer_C : public CGUnit_C, public CGPlayer {
     void HandleSkinning(CGObject_C* object, bool autoInteract, bool a4);
     void HandleOnRightClick(CGUnit_C* unit, bool autoInteract);
     bool CTMAttackUnit(CGUnit_C* unit);
-    void CombatModeEnter(const WOWGUID& target, int32_t queueRanged, int32_t silent);
+    void CombatModeEnter(const WOWGUID& target, int32_t queueRanged, int32_t silent, bool rightClick = false);
+    void AutoCombatModeJoin(int32_t spellId);
     void MeleeModeEnter(const WOWGUID& target);
     void ExitAutoCombatMode();
     void OnLevelChange();

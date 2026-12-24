@@ -30,6 +30,7 @@
 #include "WoW/Source/Ui/TradeSkillFrame.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/Ui/SwingTimer.h"
 #include "WoW/Source/DB/Rec/SpellVisualRec.h"
 #include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
 #include "WoW/Source/Game/ViolenceLevels.h"
@@ -1934,6 +1935,10 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
     uint32_t castFlags = this->m_data.m_castFlags;
     uint32_t serverTime = 0;
     msg->Get(serverTime);
+
+    if (caster && caster == ClntObjMgrGetActivePlayer()) {
+        SwingTimer::OnPlayerSpellGo(spellId);
+    }
 
     uint8_t hitCount = 0;
     msg->Get(hitCount);
@@ -5084,7 +5089,10 @@ void Spell_C_SetAutoRepeatingSpell(int32_t spellId) {
     }
 
     if (s_autoRepeatingSpell) {
-        ClntObjMgrGetActivePlayerObj()->MeleeModeLeave();
+        CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+        player->MeleeModeLeave();
+        // Centurion: an Auto Shot the player started switches with Auto Attack too (autoRangedCombat).
+        player->AutoCombatModeJoin(s_autoRepeatingSpell);
     }
 }
 

@@ -154,6 +154,7 @@ end
 --   Layout(sys, data)   lays out children; Unlayout(sys) puts them back
 --   Restore(sys)        extra work when going back to stock
 --   OnApply(sys, data)  extra work after it is placed
+--   OnEditMode(sys, on) Edit Mode opened or closed (e.g. show a frame that is hidden in play)
 
 local function Data(sys)
 	return working[sys.key];
@@ -686,6 +687,7 @@ local BAG_BUTTONS = {
 -- { type = "slider", key, label, min, max, step, default, format, percent }
 -- { type = "choice", key, label, default, choices = { {value, text}, ... } }
 -- { type = "check",  label, Get(sys), Set(sys, on) }      (not saved in the layout)
+-- { type = "check",  key, label, default }                (saved in the layout)
 -- default may be a function(sys). store = "<system key>" keeps the value
 -- on another system (the main bar style is shown on two boxes).
 
@@ -1464,7 +1466,7 @@ local function MakeSlider(page, def, y)
 		_G[self:GetName().."Text"]:SetText(def.label..": |cffffffff"..format(def.format, value).."|r");
 	end;
 	slider:SetScript("OnValueChanged", function(self, value)
-		value = floor(value / def.step + 0.5) * def.step;
+		value = def.min + floor((value - def.min) / def.step + 0.5) * def.step;
 		_G[self:GetName().."Text"]:SetText(def.label..": |cffffffff"..format(def.format, value).."|r");
 		if ( not self.loading and Settings.sys ) then
 			if ( def.percent ) then
@@ -1531,14 +1533,23 @@ local function MakeCheck(page, def, y)
 	check:SetPoint("TOPLEFT", page, "TOPLEFT", -4, y - 2);
 	_G[check:GetName().."Text"]:SetText(def.label);
 	check.Load = function(self, sys)
-		self:SetChecked(def.Get(sys));
+		if ( def.key ) then
+			self:SetChecked(Setting(sys, def.key, def.default));
+		else
+			self:SetChecked(def.Get(sys));
+		end
 	end;
 	check:SetScript("OnClick", function(self)
 		if ( InCombatLockdown() ) then
 			self:SetChecked(not self:GetChecked());
 			return;
 		end
-		def.Set(Target(def), self:GetChecked() and true or false);
+		local on = self:GetChecked() and true or false;
+		if ( def.key ) then
+			ChangeSetting(Target(def), def.key, on);
+			return;
+		end
+		def.Set(Target(def), on);
 		EditMode_RefreshOverlays();
 	end);
 	check.SetUsable = function(self, usable)
@@ -1829,10 +1840,22 @@ end
 
 -- open / close -------------------------------------------------------------
 
+local function NotifyEditMode()
+	for _, sys in ipairs(systemList) do
+		if ( sys.OnEditMode ) then
+			sys:OnEditMode(editing);
+		end
+	end
+end
+
 local function Close()
+	local wasEditing = editing or OverlayParent:IsShown();
 	editing = false;
 	Select(nil);
 	OverlayParent:Hide();
+	if ( wasEditing ) then
+		NotifyEditMode();
+	end
 	UpdateGrid();
 	EditMode_RefreshOverlays();
 end
@@ -1850,6 +1873,7 @@ function CenturionEditMode_Open()
 	end
 	editing = true;
 	OverlayParent:Show();
+	NotifyEditMode();
 	UpdateGrid();
 	EditMode_RefreshOverlays();
 	Manager.Refresh();
@@ -2085,5 +2109,31 @@ function CenturionEditMode_RegisterSystem(def)
 	if ( db and not Blocked(sys) ) then
 		ApplySystem(sys);
 	end
+	if ( editing and sys.OnEditMode ) then
+		sys:OnEditMode(true);
+	end
 	return sys;
+end
+
+-- A system's Available() changed (its feature was switched on or off): apply or drop its saved
+-- layout and redraw its box.
+function CenturionEditMode_Refresh(key)
+	local sys = systems[key];
+	if ( not sys or not db ) then
+		return;
+	end
+	if ( Blocked(sys) ) then
+		pendingApply = true;
+		return;
+	end
+	ApplySystem(sys);
+	if ( editing ) then
+		if ( sys.OnEditMode ) then
+			sys:OnEditMode(true);
+		end
+		if ( selected == sys and not IsAvailable(sys) ) then
+			Select(nil);
+		end
+		EditMode_RefreshOverlays();
+	end
 end
