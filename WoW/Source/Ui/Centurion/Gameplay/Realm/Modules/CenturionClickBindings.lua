@@ -1626,24 +1626,41 @@ local adopted = setmetatable({}, { __mode = "k" });
 
 -- Frames made before this file ran hold the stock function; give them this
 -- one, and let every mouse button reach them.
+local function Adopt(unitFrame)
+	if ( adopted[unitFrame] or not unitFrame.HasScript or not unitFrame:HasScript("OnClick") ) then
+		return false;
+	end
+	local script = unitFrame:GetScript("OnClick");
+	if ( script ~= stockUnitClick and script ~= UnitFrameClick ) then
+		return false;
+	end
+	if ( script == stockUnitClick ) then
+		unitFrame:SetScript("OnClick", UnitFrameClick);
+	end
+	unitFrame:RegisterForClicks("AnyUp");
+	adopted[unitFrame] = true;
+	return true;
+end
+
 local function AdoptUnitFrames()
 	local count = 0;
 	local unitFrame = EnumerateFrames();
 	while ( unitFrame ) do
-		if ( not adopted[unitFrame] and unitFrame.HasScript and unitFrame:HasScript("OnClick") ) then
-			local script = unitFrame:GetScript("OnClick");
-			if ( script == stockUnitClick or script == UnitFrameClick ) then
-				if ( script == stockUnitClick ) then
-					unitFrame:SetScript("OnClick", UnitFrameClick);
-				end
-				unitFrame:RegisterForClicks("AnyUp");
-				adopted[unitFrame] = true;
-				count = count + 1;
-			end
+		if ( Adopt(unitFrame) ) then
+			count = count + 1;
 		end
 		unitFrame = EnumerateFrames(unitFrame);
 	end
 	return count;
+end
+
+-- Raid pull-outs make their buttons when the player drags one out.
+local pulloutsHooked = false;
+local function HookRaidPullouts()
+	if ( not pulloutsHooked and RaidPulloutButton_OnLoad ) then
+		pulloutsHooked = true;
+		hooksecurefunc("RaidPulloutButton_OnLoad", function(self) Adopt(self); end);
+	end
 end
 
 if ( stockUnitClick ) then
@@ -1654,7 +1671,11 @@ if ( stockUnitClick ) then
 	watcher:RegisterEvent("ADDON_LOADED");
 	watcher:RegisterEvent("PARTY_MEMBERS_CHANGED");
 	watcher:RegisterEvent("RAID_ROSTER_UPDATE");
-	watcher:SetScript("OnEvent", AdoptUnitFrames);
+	watcher:SetScript("OnEvent", function()
+		HookRaidPullouts();
+		AdoptUnitFrames();
+	end);
+	HookRaidPullouts();
 	AdoptUnitFrames();
 end
 
