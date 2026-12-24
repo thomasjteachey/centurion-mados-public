@@ -537,12 +537,28 @@ bool CWorldParam::MapObjLightLODCallback(CVar* var, const char* oldValue, const 
     return true;
 }
 
+// HD: set once CWorldParam::Initialize has registered every CVar. Before that, the
+// saved baseMip is being applied at startup and may still drop textures.
+static bool s_baseMipStartupDone = false;
+// HD: debug switch, 1 = the old live drop (to reproduce the black models on purpose).
+static CVar* s_baseMipLive = nullptr;
+
 // VERIFY: b09da230 auto
 // OFFSET: 0x0078DF00
 bool CWorldParam::BaseMipCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
     uint32_t level = SStrToInt(value);
 
     if (level == g_theGxDevicePtr->DeviceBaseMipLevel()) {
+        return true;
+    }
+
+    // HD: on Vulkan a live change drops every texture and render target for recreation,
+    // and unit models came back black until a restart (a preset change from Ultra to Low,
+    // or /console baseMip 1). Keep the new value for the next start instead.
+    if (level <= 1 && s_baseMipStartupDone && g_theGxDevicePtr->DeviceApi() == GxApi_Vulkan
+            && !(s_baseMipLive && s_baseMipLive->m_intValue)) {
+        ConsoleWrite("Texture resolution changes on restart.", DEFAULT_COLOR);
+
         return true;
     }
 
@@ -701,4 +717,6 @@ void CWorldParam::Initialize() {
     HD::CataOptim::Native335::InitializeSettings(); // HD: Cata terrain/grass optimisation switches, all 0
     HD::CataViewDistance::Initialize(); // HD: apply only after the native CVars exist
     CVar::Register("hdTestDoodads", "HD (Claude B2, mesure seulement) : 0 = objets du decor hors de la scene ; 1 = normal", 0, "1", HdTestDoodadsCallback, CATEGORY_DEBUG, false, nullptr, false);
+    s_baseMipLive = CVar::Register("hdBaseMipLive", "HD debug: 1 = baseMip changes drop and recreate every texture live (old behaviour), 0 = they apply at the next start", 0, "0", nullptr, CATEGORY_DEBUG, false, nullptr, false);
+    s_baseMipStartupDone = true;
 }
