@@ -75,6 +75,8 @@ class CGUIBindings {
     static char* MouseEventToString(const CMouseEvent& evt, char* binding, int32_t maxLength);
     static void SaveBindings();
     static void SaveBindingsCallback(HOSFILE localFile, HOSFILE file, void* param);
+    // Centurion: rewrites one saved set's block after its click bindings changed (Ui/ClickBindings.cpp).
+    static void SaveClickBindings(BINDING_SET set);
     static void Shutdown();
     static void StripModifiers(uint32_t& modifiers, const char* binding);
 

@@ -15,6 +15,7 @@
 #include "Engine/Source/Frame/CSimpleTop.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/FrameXML/LoadXML.h"
+#include "WoW/Source/Ui/ClickBindings.h"
 #include "Engine/Source/FrameXML/XMLTree.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Storm/Source/MD5.h"
@@ -538,6 +539,9 @@ void CGUIBindings::LoadBindings(BINDING_SET set, const char* data) {
                     click->SetBinding(set, key);
                 }
             }
+        } else {
+            // Centurion: the click cast bindings kept beside the key bindings.
+            ClickBindings::LoadLine(set, text);
         }
     }
 }
@@ -552,6 +556,7 @@ void CGUIBindings::LoadBindingsCallback(HOSFILE localFile, HOSFILE file, void* p
     }
 
     BINDING_SET set = static_cast<BINDING_SET>(value & 0xFFFF);
+    ClickBindings::BeginLoad(set);
 
     if (file != OS_INVALID_FILE) {
         uint32_t size = static_cast<uint32_t>(OsGetFileSize(file));
@@ -647,6 +652,19 @@ void CGUIBindings::SaveBindingsCallback(HOSFILE localFile, HOSFILE file, void* p
     if (file != OS_INVALID_FILE && (set == BINDING_SET_ACCOUNT || set == CGUIBindings::s_bindings->m_saveSet)) {
         CGUIBindings::s_bindings->SaveBindings(set, file);
     }
+
+    // Centurion: click cast bindings are the character's whichever set its key bindings use.
+    if (file != OS_INVALID_FILE) {
+        ClickBindings::Save(set, file);
+    }
+}
+
+void CGUIBindings::SaveClickBindings(BINDING_SET set) {
+    if (s_loadPendingMask || !CGUIBindings::s_bindings || (set != BINDING_SET_ACCOUNT && set != BINDING_SET_CHARACTER)) {
+        return;
+    }
+
+    SaveAccountData(set == BINDING_SET_ACCOUNT ? 2 : 3, CGUIBindings::SaveBindingsCallback, reinterpret_cast<void*>(static_cast<uintptr_t>(set)));
 }
 
 // VERIFY: 1db2ae9b manual
