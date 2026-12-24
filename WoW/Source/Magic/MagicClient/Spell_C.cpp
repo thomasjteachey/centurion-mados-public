@@ -88,6 +88,7 @@
 #include "Engine/Source/ConsoleBase/IConsole.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/DB/Rec/GameObjectDisplayInfoRec.h"
+#include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/Object/GameObjectStats.h"
@@ -166,6 +167,17 @@ static CMapEntity* s_spellWorldObject;
 // STATIC: 0x00D3F574
 static CM2Model* s_spellWorldModel;
 static bool s_editorWorldObject;
+
+// Centurion: which way the model at the cursor turns. Stock previews copy the
+// caster's facing. A ground summon faces its caster and Wall of Faith runs
+// across the caster's line of sight, as the server places them.
+enum CursorWorldObjectAim : uint8_t {
+    CursorAimCasterFacing,
+    CursorAimAtCaster,
+    CursorAimFromCaster,
+};
+static CursorWorldObjectAim s_cursorWorldObjectAim;
+static bool s_cursorWorldObjectKeepsReticle;
 
 // STATIC: 0x00AF5270
 static TSList<SpellInTransit, TSGetLink<SpellInTransit>> s_spellsInTransit;
@@ -4579,8 +4591,22 @@ float Spell_C_GetCursorWorldObjectFacing() {
         return s_cursorWorldObjectFacing;
     }
 
+    if (s_cursorWorldObjectAim != CursorAimCasterFacing) {
+        C3Vector toCursor = s_cursorWorldObjectPosition - caster->GetPosition();
+
+        if (toCursor.x * toCursor.x + toCursor.y * toCursor.y > 0.01f) {
+            float angle = std::atan2(toCursor.y, toCursor.x);
+            s_cursorWorldObjectFacing = s_cursorWorldObjectAim == CursorAimAtCaster ? angle + 3.1415927f : angle;
+            return s_cursorWorldObjectFacing;
+        }
+    }
+
     s_cursorWorldObjectFacing = caster->GetFacing();
     return s_cursorWorldObjectFacing;
+}
+
+bool Spell_C_CursorWorldObjectKeepsReticle() {
+    return s_cursorWorldObjectKeepsReticle;
 }
 
 // VERIFY: 78608420 manual
@@ -8092,6 +8118,64 @@ static void Spell_C_CreateSpellWorldObject(const GameObjectDisplayInfoRec* displ
     if (s_spellWorldModel) {
         s_spellWorldObject = CMap::ObjectCreate(s_spellWorldModel, Spell_C_UpdateSpellWorldObject, nullptr, 0, 0, 10);
     }
+
+    // A Centurion preview stays out of sight until the cursor finds ground,
+    // or it would flash wherever the last one stood.
+    if (s_spellWorldObject && s_cursorWorldObjectAim != CursorAimCasterFacing) {
+        s_spellWorldModel->m_baseAlpha = 0.4f;
+        World::ObjectSetHidden(s_spellWorldObject, 1);
+    }
+}
+
+// Centurion: the creature a ground summon will place, shown at the cursor.
+static void CreateSummonWorldObject(const CreatureStats_C* stats) {
+    uint32_t displayId = 0;
+
+    for (uint32_t i = 0; !displayId && i < sizeof(stats->m_displayId) / sizeof(stats->m_displayId[0]); i++) {
+        displayId = stats->m_displayId[i];
+    }
+
+    const CreatureDisplayInfoRec* display = displayId ? g_creatureDisplayInfoDB.GetRecord(displayId) : nullptr;
+    const CreatureModelDataRec* modelData = display ? g_creatureModelDataDB.GetRecord(display->m_modelID) : nullptr;
+
+    // A dressed humanoid needs a character component; it gets no preview.
+    if (!modelData || display->m_extendedDisplayInfoID || !World::s_m2Scene || s_spellWorldObject) {
+        return;
+    }
+
+    s_editorWorldObject = false;
+    s_spellWorldModel = World::s_m2Scene->CreateModel(modelData->m_modelName, 0);
+
+    if (!s_spellWorldModel) {
+        return;
+    }
+
+    CCharacterComponent::ReplaceMonsterSkin(s_spellWorldModel, display, modelData);
+    s_spellWorldModel->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+    s_spellWorldModel->SetAnimating(1);
+    s_spellWorldModel->m_baseAlpha = 0.4f;
+
+    float scale = display->m_creatureModelScale * modelData->m_modelScale;
+    s_cursorWorldObjectScale = scale > 0.0f ? scale : 1.0f;
+    s_spellWorldObject = CMap::ObjectCreate(s_spellWorldModel, Spell_C_UpdateSpellWorldObject, nullptr, 0, 0, 10);
+
+    if (s_spellWorldObject) {
+        World::ObjectSetHidden(s_spellWorldObject, 1);
+    }
+}
+
+static void CreatureStatsCallback(int32_t id, const WOWGUID& guid, void* param, bool success) {
+    if (!s_targetingSpell || s_targetingSpell->m_data.m_castCount != static_cast<uint8_t>(reinterpret_cast<uintptr_t>(param))
+        || s_cursorWorldObjectAim != CursorAimAtCaster) {
+        return;
+    }
+
+    WOWGUID none = { 0 };
+    CreatureStats_C* stats = g_creatureDBCache.GetRecord(id, none, nullptr, nullptr, false);
+
+    if (stats) {
+        CreateSummonWorldObject(stats);
+    }
 }
 
 static bool CanPreviewEditorObject() {
@@ -8733,9 +8817,43 @@ bool Spell_C_CastSpell(CGUnit_C* caster, int32_t spellId, const CGItem_C* item, 
         s_cursorWorldObjectFacing = 0.0f;
         s_cursorWorldObjectHousing = 0;
         s_cursorWorldObjectScale = 1.0f;
+        s_cursorWorldObjectAim = CursorAimCasterFacing;
+        s_cursorWorldObjectKeepsReticle = false;
 
+        // Centurion: Wall of Faith raises its wall from a script, so the spell
+        // names no object. Show the wall it will raise in place of the reticle.
+        constexpr int32_t wallOfFaithSpell = 81801;
+        constexpr int32_t wallOfFaithObject = 900030;
         const bool editorPreview = CreateEditorWorldObject(unit);
-        for (uint32_t i = 0; !editorPreview && i < sizeof(spell.m_effect) / sizeof(spell.m_effect[0]); i++) {
+        const bool groundTarget = !editorPreview && (s_needTargets & 0x40);
+        const WOWGUID previewGuid = { static_cast<uint64_t>(static_cast<int64_t>(spell.m_id)) | 0x1FE0000000000000ull };
+        void* previewCast = reinterpret_cast<void*>(static_cast<uintptr_t>(s_targetingSpell->m_data.m_castCount));
+
+        if (groundTarget && spell.m_id == wallOfFaithSpell) {
+            s_cursorWorldObjectAim = CursorAimFromCaster;
+            GameObjectStats_C* stats = g_gameObjectDBCache.GetRecord(wallOfFaithObject, previewGuid, GameObjectStatsCallback, previewCast, false);
+            GameObjectDisplayInfoRec* display = stats ? g_gameObjectDisplayInfoDB.GetRecord(stats->m_displayID) : nullptr;
+
+            if (display) {
+                s_cursorWorldObjectScale = stats->m_scale;
+                Spell_C_CreateSpellWorldObject(display);
+            }
+        }
+
+        // Centurion: a ground summon shows the creature it will place.
+        for (uint32_t i = 0; groundTarget && s_cursorWorldObjectAim == CursorAimCasterFacing && i < sizeof(spell.m_effect) / sizeof(spell.m_effect[0]); i++) {
+            if ((spell.m_effect[i] == 28 || spell.m_effect[i] == 56) && spell.m_effectMiscValue[i] > 0) {
+                s_cursorWorldObjectAim = CursorAimAtCaster;
+                s_cursorWorldObjectKeepsReticle = true;
+                CreatureStats_C* stats = g_creatureDBCache.GetRecord(spell.m_effectMiscValue[i], previewGuid, CreatureStatsCallback, previewCast, false);
+
+                if (stats) {
+                    CreateSummonWorldObject(stats);
+                }
+            }
+        }
+
+        for (uint32_t i = 0; !editorPreview && s_cursorWorldObjectAim == CursorAimCasterFacing && i < sizeof(spell.m_effect) / sizeof(spell.m_effect[0]); i++) {
             int32_t objectEffect = spell.m_effect[i];
 
             if (objectEffect == 50 || objectEffect == 104 || objectEffect == 105 || objectEffect == 106 || objectEffect == 107 || objectEffect == 76 || objectEffect == 81) {

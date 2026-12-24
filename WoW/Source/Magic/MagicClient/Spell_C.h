@@ -168,6 +168,7 @@ int32_t Packet_SMSG_SET_PROJECTILE_POSITION(void* param, NETMESSAGE msgId, uint3
 int32_t Packet_SMSG_MEETINGSTONE_IN_PROGRESS(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 int32_t Packet_SMSG_UNIT_SPELLCAST_START(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 CMapEntity* Spell_C_GetSpellWorldObject();
+bool Spell_C_CursorWorldObjectKeepsReticle();
 void Spell_C_UpdateInTransitList();
 bool Spell_C_CanTargetTerrain();
 bool Spell_C_CanTargetUnits();

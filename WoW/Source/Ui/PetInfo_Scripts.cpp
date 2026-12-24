@@ -7,6 +7,7 @@
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
+#include <cmath>
 #include <cstdint>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
@@ -535,6 +536,41 @@ static int32_t Script_PetMoveTo(lua_State* L) {
     // PetMoveTo('cancel') drops the reticle, as Escape does.
     if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "cancel", STORM_MAX_STR)) {
         CGPetInfo::StopMoveToTargeting();
+        return 0;
+    }
+    // PetMoveTo('aim', spellId) starts aiming that spell, known or not, as its button would.
+    // PetMoveTo('aim') stops aiming, as Escape does.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "aim", STORM_MAX_STR)) {
+        const char* aimTaint = lua_tainted;
+        const int aimClosure = lua_taintedclosure;
+        lua_tainted = nullptr;
+        lua_taintedclosure = 0;
+
+        if (lua_isnumber(L, 2)) {
+            WOWGUID none = WOWGUID();
+            Spell_C::CastSpell(static_cast<int32_t>(lua_tointeger(L, 2)), nullptr, none, false);
+        } else {
+            Spell_C_StopTargeting();
+        }
+
+        lua_taintedclosure = aimClosure;
+        lua_tainted = aimTaint;
+        return 0;
+    }
+    // PetMoveTo('ahead', yards) holds the reticle that far in front of the player, at the player's
+    // height (flat ground), for the Move To order and for a spell being aimed.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "ahead", STORM_MAX_STR)) {
+        CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+
+        if (player && lua_isnumber(L, 2)) {
+            float yards = static_cast<float>(lua_tonumber(L, 2));
+            float facing = player->GetFacing();
+            C3Vector point = player->GetPosition();
+            point.x += cosf(facing) * yards;
+            point.y += sinf(facing) * yards;
+            CGPetInfo::QaSetHover(&point);
+        }
+
         return 0;
     }
     // PetMoveTo('hover', x, y, z) holds the reticle on that spot; PetMoveTo('hover') lets the mouse have it back.

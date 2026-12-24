@@ -1641,7 +1641,7 @@ static CGxTex* BuildSkillshotShadow(CAaBox& box, C44Matrix& textureTransform) {
 // VERIFY: 5b70d219 manual
 // OFFSET: 0x004F8A40
 static void DrawSpellCursorShadow(uint32_t a1) {
-    if (Spell_C_GetSpellWorldObject() && !s_spellShadowStyle) {
+    if (Spell_C_GetSpellWorldObject() && !s_spellShadowStyle && !Spell_C_CursorWorldObjectKeepsReticle()) {
         return;
     }
 
@@ -2113,8 +2113,8 @@ void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
     s_spellShadowStyle = 3;
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
-    // Self-test harness: the Move To reticle tracks a given ground point in place of the mouse.
-    if (CGPetInfo::IsMoveToTargeting() && CGPetInfo::QaGetHover(hit.m_point)) {
+    // Self-test harness: the Move To or spell reticle tracks a given ground point in place of the mouse.
+    if ((CGPetInfo::IsMoveToTargeting() || Spell_C_IsTargeting()) && CGPetInfo::QaGetHover(hit.m_point)) {
         hit.m_guid = WOWGUID();
         kind = 1;
     }
