@@ -19,6 +19,10 @@ constexpr float kRootShare = 0.02f;
 constexpr float kCarrySpeed = 0.6f;        // yd/s: the anchor moving faster than this carries the body with it
 constexpr float kCalmSpeedSq = 0.02f;      // (yd/s)^2
 constexpr uint32_t kGroundBudget = 12;     // ground rays a frame once the body is made
+constexpr float kMaxSize = 12.0f;          // yd: anything bigger falls by its own animation
+constexpr float kLimbShare = 0.03f;        // a part carrying this much of the mesh is a limb or a head, not a finger
+constexpr float kTrunkFold = -0.77f;       // cosine of the smallest angle inside the trunk (140 degrees)
+constexpr float kHipFold = -0.17f;         // and between the trunk and a leg (100 degrees)
 constexpr float kHoldTime = 1.0f;          // s the joints keep their full pull back to the start pose
 constexpr float kSlackTime = 1.5f;         // s over which that pull then fades to nothing
 
@@ -261,7 +265,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
         }
     }
 
-    if (!(size > 0.01f)) {
+    if (!(size > 0.01f && size <= kMaxSize)) {
         delete rag;
         return nullptr;
     }
@@ -379,6 +383,20 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
         children[rag->m_bodies[i].parent].push_back(static_cast<uint16_t>(i));
     }
 
+    // The trunk: the first body and every one below it that still leads to two limbs or more (spine, chest).
+    // It hardly bends; without that a body folds shut like a pocket knife.
+    std::vector<uint8_t> trunk(bodyCount, 0);
+
+    for (uint32_t i = bodyCount; i-- > 0;) {
+        uint32_t limbs = 0;
+
+        for (uint16_t kid : children[i]) {
+            limbs += trunk[kid] ? 2 : subtree[rag->m_bodies[kid].bone] >= total * kLimbShare ? 1 : 0;
+        }
+
+        trunk[i] = i == 0 || limbs >= 2;
+    }
+
     auto distance = [&](uint32_t a, uint32_t b) { return Len(rag->m_particles[a].pos - rag->m_particles[b].pos); };
     auto link = [&](uint32_t a, uint32_t b, float minRest, bool soft) {
         Link l{};
@@ -399,7 +417,8 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
             const Body& above = rag->m_bodies[body.parent];
 
             if (above.parent >= 0) {
-                float folded = FoldedDistance(distance(above.parent, body.parent), distance(body.parent, i), params.bendMinCos);
+                float minCos = trunk[i] ? kTrunkFold : params.bendMinCos;
+                float folded = FoldedDistance(distance(above.parent, body.parent), distance(body.parent, i), minCos);
                 link(above.parent, i, std::min(folded, distance(above.parent, i) * 0.95f), true);
             }
         }
@@ -472,6 +491,28 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
                     longest = length;
                     body.dirA = static_cast<int16_t>(end);
                 }
+            }
+        }
+    }
+
+    // The hips: no leg folds up against the far end of the trunk.
+    uint32_t top = 0;
+
+    for (uint32_t i = 1; i < bodyCount; i++) {
+        if (trunk[i] && distance(0, i) > distance(0, top)) {
+            top = i;
+        }
+    }
+
+    if (top) {
+        for (uint32_t hip = 1; hip < bodyCount; hip++) {
+            if (rag->m_bodies[hip].parent != 0 || trunk[hip]) {
+                continue;
+            }
+
+            for (uint16_t knee : children[hip]) {
+                float folded = FoldedDistance(distance(hip, top), distance(hip, knee), kHipFold);
+                link(knee, top, std::min(folded, distance(knee, top) * 0.95f), true);
             }
         }
     }
@@ -742,7 +783,7 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
         this->m_still = !carried && moved < still * still ? this->m_still + 1 : 0;
     }
 
-    if ((this->m_age > 1.0f && (this->m_calm > 45 || this->m_still >= 2)) || this->m_age > 12.0f) {
+    if ((this->m_age > kHoldTime + kSlackTime * 0.7f && (this->m_calm > 45 || this->m_still >= 2)) || this->m_age > 12.0f) {
         this->m_asleep = true;
         s_active -= s_active ? 1 : 0;
     }

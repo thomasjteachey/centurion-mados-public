@@ -164,13 +164,23 @@ int32_t Script_QaRagdoll(lua_State* L) {
     return 0;
 }
 
-// MadosQARagdollInfo(unit): nil without a body, else asleep, bodies, particles, size, age, hips' distance
+// MadosQARagdollInfo(unit or "0x..." GUID): nil without a body, else asleep, bodies, particles, size, age, hips' distance
 // from their place, and the unit's own position x, y, z.
 int32_t Script_QaRagdollInfo(lua_State* L) {
     WOWGUID guid;
     CGUnit_C* unit = nullptr;
 
-    if (Script_GetGUIDFromToken(lua_tolstring(L, 1, nullptr), guid, false)) {
+    const char* token = lua_tolstring(L, 1, nullptr);
+    bool known = false;
+
+    if (token && token[0] == '0' && token[1] == 'x') {
+        guid.m_guid = strtoull(token, nullptr, 16);     // as the combat log gives it: a corpse is no longer a target
+        known = true;
+    } else if (token) {
+        known = Script_GetGUIDFromToken(token, guid, false);
+    }
+
+    if (known) {
         unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPEMASK_UNIT, __FILE__, __LINE__));
     }
 
