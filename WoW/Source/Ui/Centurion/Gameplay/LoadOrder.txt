@@ -75,6 +75,8 @@ Realm/Modules/CENTURION_ZoneBands.lua
 Realm/Modules/CENTURION_Options.lua
 Realm/Modules/CenturionSwingTimerArt.lua
 Realm/Modules/CenturionSwingTimer.lua
+Realm/Modules/CenturionDamageMeterArt.lua
+Realm/Modules/CenturionDamageMeter.lua
 Realm/Modules/CenturionEditMode.lua
 Nameplates/Nameplates.lua
 Nameplates/PlayerCastBar.lua
