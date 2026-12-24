@@ -7,11 +7,12 @@
 local Legacy = CenturionLegacy;
 local UI = CenturionLegacyUI;
 
--- The server sends numbers only; names and icons of its trees are the client's.
+-- The server sends numbers only; names and pictures of its trees are the client's. The pictures are
+-- round already.
 local TREES = {
-	[1187] = { name = "Professions", icon = "Interface\\Icons\\Trade_BlackSmithing" },
-	[1188] = { name = "Adventure", icon = "Interface\\Icons\\INV_Misc_Map_01" },
-	[1189] = { name = "Resourcefulness", icon = "Interface\\Icons\\INV_Misc_Bag_10" },
+	[1187] = { name = "Professions", icon = UI.MEDIA .. "TreeProfessions" },
+	[1188] = { name = "Adventure", icon = UI.MEDIA .. "TreeAdventure" },
+	[1189] = { name = "Resourcefulness", icon = UI.MEDIA .. "TreeResourcefulness" },
 };
 local OTHER_TREE = { name = "Legacy Tree", icon = "Interface\\Icons\\INV_Misc_QuestionMark" };
 local LOCK = "Interface\\LFGFrame\\UI-LFG-ICON-LOCK";
@@ -478,7 +479,7 @@ function page:Refresh()
 		local tree = trees[i];
 		if ( tree ) then
 			card.tree = tree.id;
-			SetPortraitToTexture(card.Icon, TreeInfo(tree.id).icon);
+			card.Icon:SetTexture(TreeInfo(tree.id).icon);
 			UI.SetShown(card.Glow, tree.id == self.tree);
 			card:Show();
 		else
@@ -493,7 +494,7 @@ function page:Refresh()
 	pointsText:SetText("Available points: " .. available);
 	UI.Color(pointsText, available > 0 and UI.GREEN or UI.GOLD);
 
-	SetPortraitToTexture(emblemIcon, TreeInfo(self.tree).icon);
+	emblemIcon:SetTexture(TreeInfo(self.tree).icon);
 	emblemName:SetText(TreeInfo(self.tree).name);
 	spent.Text:SetText(Legacy.GetSpent(self.tree));
 

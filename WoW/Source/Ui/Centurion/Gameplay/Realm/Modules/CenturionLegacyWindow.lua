@@ -390,9 +390,9 @@ local pages, tabs = {}, {};
 UI.PAGE_TRACK, UI.PAGE_CHALLENGES, UI.PAGE_TREES = 1, 2, 3;
 
 local TABS = {
-	{ tip = "Legacy Rewards", icon = "Interface\\Icons\\INV_Misc_Gift_02" },
-	{ tip = "Legacy Challenges", icon = "Interface\\Icons\\Achievement_Quests_Completed_08" },
-	{ tip = "Legacy Trees", icon = "Interface\\Icons\\Ability_Druid_TreeofLife" },
+	{ tip = "Legacy Rewards", icon = "Interface\\Icons\\UI_Chat" },
+	{ tip = "Legacy Challenges", icon = "Interface\\Icons\\Achievement_GuildPerk_HonorableMention" },
+	{ tip = "Legacy Trees", icon = "Interface\\Icons\\Achievement_GuildPerk_EverybodysFriend" },
 };
 
 function UI.NewPage(index, name, background)
