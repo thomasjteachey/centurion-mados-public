@@ -18,7 +18,7 @@
 --   * the spell side is the 3.3.5 spellbook, opened to the right of the
 --     window; the macro window opens to its left, as in Forever;
 --   * the "bindable thing on the cursor" signal is worked out here from
---     CURSOR_UPDATE instead of arriving as a client event;
+--     the action bars' grid events instead of arriving as a client event;
 --   * Mouseover Cast belongs to the combat input options: its checkbox and
 --     key menu are shown here and drive that option when the client has it.
 
@@ -1130,7 +1130,7 @@ do
 	summary:SetText(CLICK_CAST_TITLE);
 	local info = tutorial:CreateFontString(nil, "OVERLAY", "GameFontNormal");
 	info:SetPoint("LEFT", tutorial, "CENTER", 25, 0);
-	info:SetPoint("RIGHT", tutorial, "RIGHT", -25, 0);
+	info:SetWidth(198);
 	info:SetJustifyH("LEFT");
 	info:SetText(CLICK_CAST_INFO);
 	local alternate = tutorial:CreateFontString(nil, "OVERLAY", "GameFontHighlight");
@@ -1299,7 +1299,8 @@ frame:SetScript("OnHide", function(self)
 	RefreshNeighbours();
 end);
 
-for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "SPELLS_CHANGED", "CURSOR_UPDATE", "CVAR_UPDATE", "ADDON_LOADED", "UPDATE_MACROS" }) do
+for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "SPELLS_CHANGED", "CVAR_UPDATE", "ADDON_LOADED", "UPDATE_MACROS",
+		"ACTIONBAR_SHOWGRID", "ACTIONBAR_HIDEGRID", "PET_BAR_SHOWGRID", "PET_BAR_HIDEGRID" }) do
 	frame:RegisterEvent(event);
 end
 
@@ -1320,9 +1321,10 @@ frame:SetScript("OnEvent", function(self, event, first)
 		end
 	elseif ( not self:IsShown() ) then
 		return;
-	elseif ( event == "CURSOR_UPDATE" ) then
-		-- A modern client sends this as an event of its own.
-		local show = CursorAction() ~= nil;
+	elseif ( event:find("GRID", 1, true) ) then
+		-- The client tells the action bars when the cursor picks up or lets go of
+		-- an action. A modern client has an event of its own for this window.
+		local show = event:find("SHOWGRID", 1, true) ~= nil and CursorAction() ~= nil;
 		if ( show ~= highlights ) then
 			self:GetScript("OnEvent")(self, "CLICKBINDINGS_SET_HIGHLIGHTS_SHOWN", show);
 		end
@@ -1414,9 +1416,9 @@ AddKeyBindingsButton = function()
 		CenturionQuickKeybind_AddButton();
 	end
 	KeyBindingFrameDefaultButton:SetWidth(110);
-	KeyBindingFrameUnbindButton:SetWidth(84);
-	KeyBindingFrameOkayButton:SetWidth(84);
-	KeyBindingFrameCancelButton:SetWidth(84);
+	KeyBindingFrameUnbindButton:SetWidth(80);
+	KeyBindingFrameOkayButton:SetWidth(80);
+	KeyBindingFrameCancelButton:SetWidth(80);
 
 	local button = CreateFrame("Button", "KeyBindingFrameClickCastingButton", KeyBindingFrame, "UIPanelButtonTemplate");
 	button:SetWidth(92);
@@ -1433,7 +1435,7 @@ AddKeyBindingsButton = function()
 		end
 	end);
 	if ( KeyBindingFrameQuickKeybindButton ) then
-		KeyBindingFrameQuickKeybindButton:SetWidth(124);
+		KeyBindingFrameQuickKeybindButton:SetWidth(134);
 		KeyBindingFrameQuickKeybindButton:ClearAllPoints();
 		KeyBindingFrameQuickKeybindButton:SetPoint("LEFT", button, "RIGHT", 0, 0);
 	end
@@ -1444,11 +1446,13 @@ AddKeyBindingsButton();
 local GLOW_SCALE = ART.IconHighlight[8] / 35;
 
 local function BookSpell(button)
-	local slot = SpellBook_GetSpellID(button:GetID());
-	local book = SpellBookFrame.bookType;
-	if ( slot > MAX_SPELLS or not GetSpellTexture(slot, book) ) then
+	-- An empty square has no icon. Its number is no help: after a tab's last
+	-- spell the squares carry the numbers of the next tab's spells.
+	if ( not _G[button:GetName() .. "IconTexture"]:IsShown() ) then
 		return;
 	end
+	local slot = SpellBook_GetSpellID(button:GetID());
+	local book = SpellBookFrame.bookType;
 	local id, action = SpellFromBook(slot, book);
 	local usable = id and not IsPassiveSpell(slot, book) and API.CanSpellBeClickBound(id);
 	return id, action, usable and true or false;
