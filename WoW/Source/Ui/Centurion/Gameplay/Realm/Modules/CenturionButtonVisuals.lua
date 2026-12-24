@@ -1155,7 +1155,7 @@ end
 -- for the tests and the self-test harness
 CenturionButtonVisuals = {
 	SetMedia = SetMedia,
-	SpellAlerts = SpellAlerts, ButtonAlerts = ButtonAlerts, LossOfControl = LoC,
+	SpellAlertRows = OverlayRows, SpellAlerts = SpellAlerts, ButtonAlerts = ButtonAlerts, LossOfControl = LoC,
 	ApplyCVars = ApplyCVars, FlipbookCoords = FlipbookCoords, PulseScale = PulseScale,
 	IntroShape = IntroShape, TextHeight = TextHeight, TimeText = TimeText, SchoolString = SchoolString,
 	LossOfControlCooldownInfo = LossOfControlCooldownInfo, Art = Art,
