@@ -80,6 +80,7 @@
 #include "WoW/Source/Ui/MailInfo.h"
 #include "WoW/Source/Ui/MinimapFrame.h"
 #include "WoW/Source/Ui/NamePlateFrame.h"
+#include "WoW/Source/Ui/PetInfo.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Ui/TabardModelFrame.h"
 #include "WoW/Source/Ui/UIBindings.h"
@@ -324,6 +325,32 @@ void CGWorldFrame::GetCameraPosition(C3Vector* position) {
 // VERIFY: c8cc818e auto
 // OFFSET: 0x004F66C0
 void CGWorldFrame::OnLayerTrackTerrain(const HITTESTRESULT& result) {
+    if (CGPetInfo::IsMoveToTargeting()) {
+        // Centurion: the pet Move To order's reticle, green within reach of
+        // the owner and the out-of-range mark beyond it.
+        s_spellShadowPos = result.m_point;
+
+        if ((result.m_guid.m_guid & 0xF000000000000000ull) == 0x1000000000000000ull && (result.m_guid.m_guid & 0x0FF0000000000000ull) == 0x0FC0000000000000ull) {
+            CGObject_C* transport = ClntObjMgrObjectPtr(result.m_guid, TYPEMASK_OBJECT, __FILE__, __LINE__);
+
+            if (transport) {
+                s_spellShadowPos *= transport->GetMatrix();
+            }
+        }
+
+        if (CGPetInfo::CanMoveToPoint(s_spellShadowPos)) {
+            s_spellShadowStyle = 0;
+            s_spellShadowSize = 1.5f;
+            CursorSetMode(2);
+        } else {
+            s_spellShadowStyle = 1;
+            s_spellShadowSize = 0.0f;
+            CursorSetMode(28);
+        }
+
+        return;
+    }
+
     if (!Spell_C_IsTargeting() || !Spell_C_CanTargetTerrain()) {
         CursorResetMode();
         this->HandleSpriteTrack(WOWGUID());
@@ -587,6 +614,11 @@ int32_t CGWorldFrame::IsLegalSelection(CGObject_C* object, uint32_t flags) {
 // VERIFY: 4da5a71a manual
 // OFFSET: 0x004F7650
 uint32_t CGWorldFrame::GetHitTestFilterFlags(int32_t a1) {
+    if (CGPetInfo::IsMoveToTargeting()) {
+        // Centurion: the Move To reticle sees the ground only, through units.
+        return 0x3;
+    }
+
     if (Spell_C_IsTargeting()) {
         uint32_t flags = 0;
 
@@ -2079,9 +2111,17 @@ void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
 
     s_spellShadowStyle = 3;
 
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    // Self-test harness: the Move To reticle tracks a given ground point in place of the mouse.
+    if (CGPetInfo::IsMoveToTargeting() && CGPetInfo::QaGetHover(hit.m_point)) {
+        hit.m_guid = WOWGUID();
+        kind = 1;
+    }
+#endif
+
     switch (kind) {
         case 0:
-            if (Spell_C_IsTargeting()) {
+            if (Spell_C_IsTargeting() || CGPetInfo::IsMoveToTargeting()) {
                 CursorSetMode(28);
             } else {
                 CursorResetMode();

@@ -7396,6 +7396,9 @@ void Spell_C_StopTargeting() {
     if (s_targetingSpell) {
         Spell_C_CancelSpell(s_targetingSpell, true, true, 27);
     }
+
+    // Centurion: whatever drops a spell's reticle drops the pet Move To one.
+    CGPetInfo::StopMoveToTargeting();
 }
 
 // VERIFY: 287a51ff manual
@@ -8715,6 +8718,7 @@ bool Spell_C_CastSpell(CGUnit_C* caster, int32_t spellId, const CGItem_C* item, 
             return false;
         }
 
+        CGPetInfo::StopMoveToTargeting();
         s_targetingSpell = cast;
         CursorSetResetMode(2);
         CursorSetMode(28);

@@ -24,6 +24,11 @@
 #include "WoW/Source/Object/ObjectClient/VehiclePassenger_C.h"
 #include "WoW/Source/Ui/StableInfo.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
+#include "Engine/Source/Frame/CSimpleTop.h"
+#include "Engine/Source/Tempest/C3Vector.h"
+#include "Engine/Source/Tempest/C44Matrix.h"
+#include "WoW/Source/UIUtil/Cursor.h"
+#include "WoW/Source/UIUtil/InputControl.h"
 
 // STATIC: 0x00C234DC
 int32_t CGPetInfo::m_attackingTarget;
@@ -50,7 +55,15 @@ uint32_t CGPetInfo::m_petMode;
 static const char s_petModeTokens[3][32] = { "PASSIVE", "DEFENSIVE", "AGGRESSIVE" };
 
 // STATIC: 0x00A1A8C0
-static const char s_petOrderTokens[4][32] = { "WAIT", "FOLLOW", "ATTACK", "DISMISS" };
+// Centurion: a fifth order, Move To.
+static const char s_petOrderTokens[5][32] = { "WAIT", "FOLLOW", "ATTACK", "DISMISS", "MOVE_TO" };
+
+// Centurion: the Move To order. The server refuses a spot further than this
+// from the owner.
+static constexpr uint32_t PetOrderMoveTo = 4;
+static constexpr float PetMoveToRange = 100.0f;
+static constexpr float PetMoveToReticleSize = 1.5f;
+static bool s_moveToTargeting;
 
 // STATIC: 0x00C234CC
 uint32_t CGPetInfo::m_expirationTime;
@@ -157,7 +170,114 @@ const char* CGPetInfo::GetModeToken(uint32_t mode) {
 // VERIFY: 5d255e3f auto
 // OFFSET: 0x005D3060
 const char* CGPetInfo::GetOrdersToken(uint32_t order) {
-    return s_petOrderTokens[order];
+    return s_petOrderTokens[order < sizeof(s_petOrderTokens) / sizeof(s_petOrderTokens[0]) ? order : 0];
+}
+
+bool CGPetInfo::IsMoveToTargeting() {
+    return s_moveToTargeting;
+}
+
+void CGPetInfo::StartMoveToTargeting() {
+    // One reticle at a time: a spell that is waiting for its target gives way.
+    Spell_C_StopTargeting();
+
+    if (s_moveToTargeting) {
+        return;
+    }
+
+    s_moveToTargeting = true;
+    CursorSetResetMode(2);
+    CursorSetMode(28);
+    CGInputControl* input = CGInputControl::GetActive();
+    input->m_mouseModeFlags |= 0x10;
+    input->UpdateMouseMode(0);
+    CSimpleTop::s_instance->m_checkFocus = 1;
+}
+
+bool CGPetInfo::StopMoveToTargeting() {
+    if (!s_moveToTargeting) {
+        return false;
+    }
+
+    s_moveToTargeting = false;
+    CursorSetResetMode(1);
+    CursorSetMode(1);
+    CGInputControl* input = CGInputControl::GetActive();
+    input->m_mouseModeFlags &= ~0x10u;
+    input->UpdateMouseMode(0);
+    return true;
+}
+
+static bool s_qaHover;
+static C3Vector s_qaHoverPoint;
+
+void CGPetInfo::QaSetHover(const C3Vector* point) {
+    s_qaHover = point != nullptr;
+
+    if (point) {
+        s_qaHoverPoint = *point;
+    }
+}
+
+bool CGPetInfo::QaGetHover(C3Vector& point) {
+    if (s_qaHover) {
+        point = s_qaHoverPoint;
+    }
+
+    return s_qaHover;
+}
+
+bool CGPetInfo::CanMoveToPoint(const C3Vector& point) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+
+    if (!player) {
+        return false;
+    }
+
+    C3Vector delta = point - player->GetPosition();
+    return delta.SquaredMag() <= PetMoveToRange * PetMoveToRange;
+}
+
+bool CGPetInfo::HandleMoveToTerrainClick(const CTerrainClickEvent& evt) {
+    if (!s_moveToTargeting) {
+        return false;
+    }
+
+    if (!CGGameUI::CanPerformAction(2) || !CGPetInfo::PetActionsUsable(false)) {
+        CGPetInfo::StopMoveToTargeting();
+        return true;
+    }
+
+    // A point on a transport arrives in the transport's own space.
+    C3Vector point = evt.m_point;
+
+    if (evt.m_guid.m_guid) {
+        CGObject_C* transport = ClntObjMgrObjectPtr(evt.m_guid, TYPEMASK_OBJECT, __FILE__, __LINE__);
+
+        if (transport) {
+            point *= transport->GetMatrix();
+        }
+    }
+
+    if (!CGPetInfo::CanMoveToPoint(point)) {
+        // The reticle stays up for another try.
+        CGGameUI::DisplayError(ERR_OUT_OF_RANGE);
+        return true;
+    }
+
+    CDataStore msg;
+    msg.Put(static_cast<uint32_t>(CMSG_PET_ACTION));
+    msg.Put(CGPetInfo::GetPet(0).m_guid);
+    msg.Put(static_cast<uint32_t>(0x07000000 | PetOrderMoveTo));
+    msg.Put(static_cast<uint64_t>(0));
+    msg.Put(point.x);
+    msg.Put(point.y);
+    msg.Put(point.z);
+    msg.Finalize();
+    ClientServices::Send2(&msg);
+
+    CGPetInfo::StopMoveToTargeting();
+    return true;
 }
 
 // VERIFY: 804722ba auto
@@ -737,6 +857,13 @@ void CGPetInfo::SendPetAction(const PetAction& action, const WOWGUID& target, in
                 break;
             }
 
+            if (orders == PetOrderMoveTo) {
+                // Nothing is sent until the ground is clicked. The server
+                // answers with SMSG_PET_MODE, which lights the button.
+                CGPetInfo::StartMoveToTargeting();
+                return;
+            }
+
             if (orders != 2) {
                 break;
             }
@@ -917,6 +1044,7 @@ int32_t Packet_SMSG_PET_SPELLS(void* param, NETMESSAGE msgId, uint32_t time, CDa
         }
     } else {
         ClearPetSpellInfo();
+        CGPetInfo::StopMoveToTargeting();
     }
 
     CGPetInfo::SetPet(WOWGUID{ pet }, expiration, family);
@@ -1234,6 +1362,7 @@ void CGPetInfo::ShutdownGame() {
 // VERIFY: 92931bd9 auto
 // OFFSET: 0x005D3360
 void CGPetInfo::LeaveWorld() {
+    CGPetInfo::StopMoveToTargeting();
     int32_t possessSpell = CGPetInfo::m_possessSpell;
     CGPetInfo::m_possessSpell = 0;
 

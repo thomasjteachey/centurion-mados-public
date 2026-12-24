@@ -7,6 +7,8 @@
 #include "WoW/Source/Object/WGUID.h"
 
 class CDataStore;
+class C3Vector;
+class CTerrainClickEvent;
 struct lua_State;
 
 class PetAction {
@@ -68,6 +70,17 @@ class CGPetInfo {
     static void SetPetOrders(uint32_t orders);
     static const char* GetModeToken(uint32_t mode);
     static const char* GetOrdersToken(uint32_t order);
+
+    // Centurion: the Move To order (orders id 4). Pressing it puts a reticle
+    // on the ground; the click sends the pet there.
+    static bool IsMoveToTargeting();
+    static void StartMoveToTargeting();
+    static bool StopMoveToTargeting();
+    static bool CanMoveToPoint(const C3Vector& point);
+    static bool HandleMoveToTerrainClick(const CTerrainClickEvent& evt);
+    // Self-test harness (QA builds): a ground point the Move To reticle tracks in place of the mouse.
+    static void QaSetHover(const C3Vector* point);
+    static bool QaGetHover(C3Vector& point);
 };
 
 void PetInfoRegisterScriptFunctions();

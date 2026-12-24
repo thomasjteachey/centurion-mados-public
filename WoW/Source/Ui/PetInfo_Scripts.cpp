@@ -526,6 +526,60 @@ static int32_t Script_PetFollow(lua_State* L) {
     return 0;
 }
 
+// Centurion: PetMoveTo() puts the Move To reticle on the ground, like pressing
+// the pet bar button.
+static int32_t Script_PetMoveTo(lua_State* L) {
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    // Self-test harness only: with an argument the order runs as secure code, so an addon can give it,
+    // and PetMoveTo(x, y, z) also clicks that spot.
+    // PetMoveTo('cancel') drops the reticle, as Escape does.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "cancel", STORM_MAX_STR)) {
+        CGPetInfo::StopMoveToTargeting();
+        return 0;
+    }
+    // PetMoveTo('hover', x, y, z) holds the reticle on that spot; PetMoveTo('hover') lets the mouse have it back.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "hover", STORM_MAX_STR)) {
+        if (lua_isnumber(L, 2) && lua_isnumber(L, 3) && lua_isnumber(L, 4)) {
+            C3Vector point(static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)), static_cast<float>(lua_tonumber(L, 4)));
+            CGPetInfo::QaSetHover(&point);
+        } else {
+            CGPetInfo::QaSetHover(nullptr);
+        }
+
+        return 0;
+    }
+
+    const bool qaSecure = lua_gettop(L) > 0;
+    const char* qaTaint = lua_tainted;
+    const int qaClosure = lua_taintedclosure;
+    if (qaSecure) {
+        lua_tainted = nullptr;
+        lua_taintedclosure = 0;
+    }
+#endif
+
+    WOWGUID target = WOWGUID();
+    PetAction action;
+    action.m_data = 0x07000004;
+    CGPetInfo::SendPetAction(action, target, 0);
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    if (CGPetInfo::IsMoveToTargeting() && lua_isnumber(L, 1) && lua_isnumber(L, 2) && lua_isnumber(L, 3)) {
+        CTerrainClickEvent evt;
+        evt.m_guid = WOWGUID();
+        evt.m_point = C3Vector(static_cast<float>(lua_tonumber(L, 1)), static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)));
+        evt.m_button = MOUSE_BUTTON_LEFT;
+        CGGameUI::HandleTerrainClick(evt);
+    }
+    if (qaSecure) {
+        lua_taintedclosure = qaClosure;
+        lua_tainted = qaTaint;
+    }
+#endif
+
+    return 0;
+}
+
 // VERIFY: 4e80b8d7 auto
 // OFFSET: 0x005D55B0
 static int32_t Script_PetAttack(lua_State* L) {
@@ -745,6 +799,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "PetAggressiveMode", &Script_PetAggressiveMode },
     { "PetWait", &Script_PetWait },
     { "PetFollow", &Script_PetFollow },
+    { "PetMoveTo", &Script_PetMoveTo },
     { "PetAttack", &Script_PetAttack },
     { "PetStopAttack", &Script_PetStopAttack },
     { "PetAbandon", &Script_PetAbandon },

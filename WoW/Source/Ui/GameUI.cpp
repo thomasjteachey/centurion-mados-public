@@ -2924,6 +2924,10 @@ void CGGameUI::Target(WOWGUID guid) {
 // OFFSET: 0x00527360
 int32_t CGGameUI::OnTerrainClick(const CTerrainClickEvent& evt) {
     if (evt.m_button == MOUSE_BUTTON_LEFT) {
+        if (CGPetInfo::HandleMoveToTerrainClick(evt)) {
+            return 1;
+        }
+
         if (Spell_C_HandleTerrainClick(evt)) {
             return 1;
         }
@@ -3915,6 +3919,8 @@ int32_t CGGameUI::HandleMouseDown(const CMouseEvent& evt) {
             Spell_C_StopTargeting();
         }
     }
+
+    CGPetInfo::StopMoveToTargeting();
 
     if (CGPlayer_C::IsGiftWrapping()) {
         CGGameUI::ClearCursor(1, 1);

@@ -11,12 +11,15 @@
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/UIUtil/InputControl.h"
+#include "WoW/Source/Ui/PetInfo.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 
 // VERIFY: bf97997d auto
 // OFFSET: 0x007FDCD0
 static int32_t Script_SpellIsTargeting(lua_State* L) {
-    if (s_targetingSpell) {
+    // Centurion: the pet Move To reticle counts, so Escape and a right-click
+    // on a unit frame drop it the way they drop a spell's.
+    if (s_targetingSpell || CGPetInfo::IsMoveToTargeting()) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -146,6 +149,10 @@ static int32_t Script_SpellStopTargeting(lua_State* L) {
 
         if (s_targetingSpell) {
             Spell_C_CancelSpell(s_targetingSpell, true, true, 27);
+        }
+
+        if (CGPetInfo::StopMoveToTargeting()) {
+            targeting = true;
         }
 
         if (targeting) {

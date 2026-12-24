@@ -5,4 +5,10 @@
 	<Binding name="CENTURIONRIFT_SHOP">
 		CENTURION_RiftShop_Toggle();
 	</Binding>
+	<Binding name="CENTURIONPET_MOVETO" header="CENTURIONPET">
+		PetMoveTo();
+	</Binding>
+	<Binding name="CENTURIONPET_STAY">
+		PetWait();
+	</Binding>
 </Bindings>
