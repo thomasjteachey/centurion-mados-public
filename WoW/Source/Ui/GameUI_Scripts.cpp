@@ -147,6 +147,7 @@
 #include "WoW/Source/Ui/UILCD/LCD.h"
 #include "WoW/Source/Ui/UIMacros.h"
 #include "WoW/Source/Ui/SwingTimer.h"
+#include "WoW/Source/Ui/CooldownViewer.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
@@ -6537,6 +6538,7 @@ void LoadScriptFunctions() {
     CameraRegisterScriptFunctions();
     GamePad::RegisterScriptFunctions();
     SwingTimer::RegisterScriptFunctions();
+    CooldownViewer::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
@@ -6621,6 +6623,7 @@ void UnloadScriptFunctions() {
     CameraUnregisterScriptFunctions();
     GamePad::UnregisterScriptFunctions();
     SwingTimer::UnregisterScriptFunctions();
+    CooldownViewer::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();
