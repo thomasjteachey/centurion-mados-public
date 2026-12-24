@@ -18,6 +18,9 @@
 --   * Forever stacks the bars under its cast bar in the bottom managed frame container. This HUD
 --     has no room there, so unmoved bars stack above the cast bar.
 --
+-- Not in Forever: the hunter's shot lines on the Ranged bar ("shot lines" below), after the
+-- Classic swing timer addons.
+--
 -- Options > Interface > Centurion: "Enable Swing Timer" (CVar showSwingTimer, off by default).
 
 local Art = CenturionSwingTimerArt;
@@ -731,6 +734,103 @@ for _, frame in ipairs(frames) do
 	frame:OnLoad();
 end
 
+-- ====================================================================
+-- shot lines (not in Forever)
+-- ====================================================================
+-- Two marks on a hunter's Ranged bar, as the Classic swing timer addons draw them:
+--   red   Auto Shot: from here to the end of the bar the shot is being aimed. Move, or have
+--         another shot under way, past this line and the Auto Shot is late.
+--   gold  Multi-Shot: a Multi-Shot started after this line makes the next Auto Shot late.
+--
+-- The numbers are this server's (Unit::_UpdateAutoRepeatSpell and SpellInfo::CalcCastTime;
+-- measured on CenturionDev 2026-12-24 with qa/scenarios/auto_shot_clip.lua):
+--   * The aim is 0.5 s at the weapon's own speed and ranged haste (quiver, Rapid Fire, slows)
+--     scales it with the swing, so it is always the same share of the bar: 0.5 / weapon speed.
+--     MaNGOS keeps it a flat 0.5 s whatever the haste.
+--   * Multi-Shot is a hidden 0.5 s cast that haste does not shorten, and the aim comes after
+--     it: the gold line is that cast ahead of the red one.
+-- The lines mark the cast and the aim only, as the owner asked (2026-12-24). The server at that
+-- date also holds Auto Shot back while a shot's arrow is still in the air, which the lines
+-- leave out.
+local AUTO_SHOT_SPELL, MULTI_SHOT_SPELL = 75, 2643;
+local AIM_AT_WEAPON_SPEED = 0.5;    -- seconds
+local MULTI_SHOT_CAST = 0.5;        -- seconds
+local SHOT_LINE_WIDTH = 2;
+
+local rangedFrame = frames[3];
+local knowsAutoShot, knowsMultiShot = false, false;
+
+local function MakeShotLine(red, green, blue)
+	local statusBar = rangedFrame:GetStatusBar();
+	local line = statusBar:CreateTexture(nil, "OVERLAY");
+	line:SetTexture(red, green, blue, 0.9);
+	line:SetWidth(SHOT_LINE_WIDTH);
+	line:Hide();
+	return line;
+end
+
+rangedFrame.AutoShotLine = MakeShotLine(1, 0.15, 0.15);
+rangedFrame.MultiShotLine = MakeShotLine(1, 0.82, 0);
+rangedFrame.showShotLines = true;
+
+-- seconds before the end of the swing, or nil for no line
+local function PlaceShotLine(line, secondsBeforeEnd, duration)
+	if ( not secondsBeforeEnd ) then
+		line:Hide();
+		return;
+	end
+	local statusBar = rangedFrame:GetStatusBar();
+	local width = rangedFrame:GetWidth() - 10;
+	local share = math.max(0, math.min(1, 1 - secondsBeforeEnd / duration));
+	line:ClearAllPoints();
+	line:SetPoint("TOP", statusBar, "TOPLEFT", width * share, 0);
+	line:SetPoint("BOTTOM", statusBar, "BOTTOMLEFT", width * share, 0);
+	line:Show();
+end
+
+-- Seconds before the next Auto Shot at which its aim starts, and at which a Multi-Shot has to
+-- have been started; nil for a line that does not apply.
+function rangedFrame:GetShotLineTimes()
+	if ( not self.showShotLines or not knowsAutoShot or not CenturionSwingTimer_GetRangedWeaponSpeed ) then
+		return nil, nil, nil;
+	end
+	local weaponSpeed = CenturionSwingTimer_GetRangedWeaponSpeed();
+	local duration = self.swingDuration or self:GetEquippedSwingDuration();
+	if ( not weaponSpeed or weaponSpeed <= 0 or not duration or duration <= 0 ) then
+		return nil, nil, nil;
+	end
+	local aim = duration * AIM_AT_WEAPON_SPEED / weaponSpeed;
+	return aim, knowsMultiShot and (aim + MULTI_SHOT_CAST) or nil, duration;
+end
+
+function rangedFrame:UpdateShotLines()
+	local aim, multiShot, duration = self:GetShotLineTimes();
+	PlaceShotLine(self.AutoShotLine, aim, duration);
+	PlaceShotLine(self.MultiShotLine, multiShot, duration);
+end
+
+local shotLines = CreateFrame("Frame", nil, rangedFrame);
+rangedFrame.shotLines = shotLines;
+local shotLinesElapsed = 0;
+shotLines:SetScript("OnUpdate", function(self, elapsed)
+	-- haste moves the Multi-Shot line, and a new weapon both
+	shotLinesElapsed = shotLinesElapsed + elapsed;
+	if ( shotLinesElapsed >= 0.25 ) then
+		shotLinesElapsed = 0;
+		rangedFrame:UpdateShotLines();
+	end
+end);
+shotLines:SetScript("OnShow", function() rangedFrame:UpdateShotLines(); end);
+shotLines:RegisterEvent("PLAYER_ENTERING_WORLD");
+shotLines:RegisterEvent("SPELLS_CHANGED");
+shotLines:SetScript("OnEvent", function()
+	knowsAutoShot = IsSpellKnown(AUTO_SHOT_SPELL) and true or false;
+	-- any rank: a name only resolves while it is in the spellbook
+	local multiShot = GetSpellInfo(MULTI_SHOT_SPELL);
+	knowsMultiShot = (multiShot and GetSpellInfo(multiShot)) and true or false;
+	rangedFrame:UpdateShotLines();
+end);
+
 -- showSwingTimer has no change event here.
 local cvarElapsed = 0;
 SwingTimerManagerFrame:SetScript("OnUpdate", function(self, elapsed)
@@ -797,6 +897,11 @@ local function ApplySettings(frame, data)
 	local statusBar = frame:GetStatusBar();
 	statusBar:SetValue(statusBar:GetValue());
 
+	if ( frame == rangedFrame ) then
+		frame.showShotLines = data.showShotLines ~= false;
+		frame:UpdateShotLines();
+	end
+
 	frame.visibility = VISIBILITY[data.visibility or "always"] or Enum.EditModeSwingTimerVisibility.Always;
 	frame:UpdateShownStateAndRegistration();
 	LayoutManagedFrames();
@@ -809,11 +914,21 @@ editMode:SetScript("OnEvent", function(self)
 	if ( not CenturionEditMode_RegisterSystem ) then
 		return;
 	end
+	-- the hunter's Ranged bar has one more box
+	local rangedSettings = SETTINGS;
+	if ( select(2, UnitClass("player")) == "HUNTER" ) then
+		rangedSettings = {};
+		for index, setting in ipairs(SETTINGS) do
+			rangedSettings[index] = setting;
+		end
+		table.insert(rangedSettings, #rangedSettings, { type = "check", key = "showShotLines",
+			label = "Show Shot Lines", default = true });
+	end
 	for _, frame in ipairs(frames) do
 		CenturionEditMode_RegisterSystem({
 			key = frame.systemKey, name = "Swing Timer: " .. frame.systemNameString, frame = frame,
 			required = true,   -- Visibility has its own "Hidden"
-			settings = SETTINGS,
+			settings = frame == rangedFrame and rangedSettings or SETTINGS,
 			Available = function() return showSwingTimer; end,
 			Home = function(sys)
 				sys.frame.editModePlaced = nil;

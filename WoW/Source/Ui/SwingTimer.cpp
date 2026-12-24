@@ -4,9 +4,13 @@
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "Engine/Source/Os/TimeManager.h"
+#include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
+#include "WoW/Source/Object/ItemStats.h"
+#include "WoW/Source/Object/ObjectClient/Bag_C.h"
+#include "WoW/Source/Object/ObjectClient/Item_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/GameUI.h"
@@ -150,6 +154,33 @@ int32_t Script_IsTargetWithinSwingRange(lua_State* L) {
     }
     return 1;
 }
+
+// CenturionSwingTimer_GetRangedWeaponSpeed() -> the ranged weapon's own speed in seconds, before
+// haste, or nil without one. The swing timer places its Auto Shot and Multi-Shot lines with it.
+int32_t Script_GetRangedWeaponSpeed(lua_State* L) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    uint32_t delay = 0;
+
+    if (player) {
+        CGItem_C* item = static_cast<CGItem_C*>(ClntObjMgrObjectPtr(WOWGUID{ player->m_bag.GetItemGuid(17) }, TYPEMASK_ITEM, __FILE__, __LINE__));
+
+        if (item) {
+            ItemStats_C* stats = g_itemDBCache.GetRecord(item->m_obj->m_entryID, player->m_obj->m_guid, nullptr, nullptr, false);
+
+            if (stats) {
+                delay = stats->m_delay;
+            }
+        }
+    }
+
+    if (delay) {
+        lua_pushnumber(L, delay / 1000.0);
+    } else {
+        lua_pushnil(L);
+    }
+
+    return 1;
+}
 }
 
 void RegisterScriptFunctions() {
@@ -160,6 +191,7 @@ void RegisterScriptFunctions() {
     UpdatePoll();
     FrameScript_RegisterFunction("CenturionSwingTimer_EnableRangeCheck", &Script_EnableRangeCheck);
     FrameScript_RegisterFunction("CenturionSwingTimer_IsTargetWithinSwingRange", &Script_IsTargetWithinSwingRange);
+    FrameScript_RegisterFunction("CenturionSwingTimer_GetRangedWeaponSpeed", &Script_GetRangedWeaponSpeed);
 }
 
 void UnregisterScriptFunctions() {
@@ -169,6 +201,7 @@ void UnregisterScriptFunctions() {
     UpdatePoll();
     FrameScript_UnregisterFunction("CenturionSwingTimer_EnableRangeCheck");
     FrameScript_UnregisterFunction("CenturionSwingTimer_IsTargetWithinSwingRange");
+    FrameScript_UnregisterFunction("CenturionSwingTimer_GetRangedWeaponSpeed");
 }
 
 void OnPlayerAttackRound(uint32_t hitInfo) {
