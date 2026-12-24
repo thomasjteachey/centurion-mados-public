@@ -143,6 +143,7 @@ class CM2Cloth {
         std::vector<C3Vector> shown;
         std::vector<float> rest;            // links
         std::vector<float> tether;
+        std::vector<uint16_t> order;        // the nodes, from the roots to the ends
     };
 
     void Simulate(Moving& cloth, float dt, const C3Vector& moved, float turned, float scale);

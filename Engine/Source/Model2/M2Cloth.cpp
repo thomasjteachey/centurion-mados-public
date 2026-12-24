@@ -41,13 +41,15 @@ struct Stuff {
     float margin;           // yd: how far into the animated cloth it may sink
     float shortest;         // yd: the shortest pendulum
     float most;             // how far from its place it may get, in its reach
+    float bend;             // rad: how sharply a strand may bend from one node to the next, 0: as it likes
+    float wave;             // how many ripples it has, 1: a cloth's
 };
 
 constexpr Stuff kStuff[M2ClothRig::Kinds] = {
-    {1.05f, 0.95f, 0.22f, 0.50f, 0.9f, 0.30f, 0.015f, 0.25f, 0.75f},      // cape
-    {3.20f, 0.90f, 0.20f, 0.30f, 11.0f, 0.30f, 0.004f, 0.25f, 0.25f},      // skirt
-    {1.90f, 0.85f, 0.20f, 0.40f, 2.0f, 0.40f, 0.010f, 0.20f, 0.55f},      // tabard
-    {2.00f, 0.60f, 0.35f, 0.18f, 1.6f, 0.30f, 0.012f, 0.16f, 0.55f},      // hair
+    {1.05f, 0.95f, 0.22f, 0.50f, 0.9f, 0.30f, 0.015f, 0.25f, 0.75f, 0.0f, 1.0f},        // cape
+    {3.20f, 0.90f, 0.20f, 0.30f, 11.0f, 0.30f, 0.004f, 0.25f, 0.25f, 0.0f, 1.0f},       // skirt
+    {1.90f, 0.85f, 0.20f, 0.40f, 2.0f, 0.40f, 0.010f, 0.20f, 0.55f, 0.0f, 1.0f},        // tabard
+    {2.00f, 0.60f, 0.35f, 0.18f, 3.5f, 0.30f, 0.012f, 0.16f, 0.55f, 0.20f, 0.3f},       // hair
 };
 
 float Dot(const C3Vector& a, const C3Vector& b) {
@@ -261,6 +263,13 @@ bool CM2Cloth::Prepare(const M2ClothParams& params) {
         }
 
         cloth.rest.assign(wanted[kind] ? wanted[kind]->links.size() : 0, 0.0f);
+        cloth.order.resize(count);
+
+        for (size_t n = 0; n < count; n++) {
+            cloth.order[n] = static_cast<uint16_t>(n);
+        }
+
+        std::sort(cloth.order.begin(), cloth.order.end(), [&](uint16_t a, uint16_t b) { return cloth.piece->nodes[a].reach < cloth.piece->nodes[b].reach; });
         cloth.tether.assign(count, 0.0f);
     }
 
@@ -517,7 +526,7 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
             const float across = Dot(air, cloth.normal[n]);
             const float speed = std::min(Length(air), 14.0f);
             const float ripple = stuff.flutter * drag * speed
-                * (sinf(time * (5.0f + 0.7f * speed) - node.reach * 6.5f + node.bind.y * 2.0f) + 0.5f * sinf(time * (8.3f + 0.9f * speed) - node.reach * 9.0f - node.bind.y * 5.0f));
+                * (sinf(time * (5.0f + 0.7f * speed) - stuff.wave * (node.reach * 6.5f - node.bind.y * 2.0f)) + 0.5f * sinf(time * (8.3f + 0.9f * speed) - stuff.wave * (node.reach * 9.0f + node.bind.y * 5.0f)));
             const C3Vector animated = Add(this->m_velocity, Mul(Sub(cloth.target[n], cloth.before[n]), 1.0f / dt));
             C3Vector push = Add(Mul(air, slip), Mul(cloth.normal[n], drag * across + ripple));
             push = Add(push, Mul(cloth.tilt[n], weight));
@@ -565,6 +574,31 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
 
         for (uint32_t iteration = 0; iteration < kIterations; iteration++) {
             pull(false);
+        }
+
+        // A strand curves, it has no creases: from the root on, each part goes on much the way the one before it does.
+        if (stuff.bend > 0.0f) {
+            const float c = cosf(stuff.bend), s = sinf(stuff.bend);
+
+            for (const uint16_t n : cloth.order) {
+                const uint32_t up = piece.nodes[n].up, root = piece.nodes[up].up;
+                Rot rot;
+
+                if (piece.nodes[n].reach == 0.0f || root == up || !Swing(Unit(Sub(cloth.target[up], cloth.target[root]), C3Vector(0.0f, 0.0f, -1.0f)),
+                        Unit(Sub(cloth.pos[up], cloth.pos[root]), C3Vector(0.0f, 0.0f, -1.0f)), rot)) {
+                    continue;
+                }
+
+                const C3Vector straight = Unit(rot.Apply(Sub(cloth.target[n], cloth.target[up])), C3Vector(0.0f, 0.0f, -1.0f));
+                const C3Vector way = Sub(cloth.pos[n], cloth.pos[up]);
+                const float length = Length(way);
+                const float along = Dot(way, straight);
+
+                if (along < c * length) {
+                    const C3Vector side = Unit(Sub(way, Mul(straight, along)), cloth.normal[n]);
+                    cloth.pos[n] = Add(cloth.pos[up], Mul(Add(Mul(straight, c), Mul(side, s)), length));
+                }
+            }
         }
 
         for (size_t n = 0; n < count; n++) {
