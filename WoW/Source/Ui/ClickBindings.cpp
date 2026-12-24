@@ -151,7 +151,7 @@ void SaveCharacter() {
 
 void WriteLine(HOSFILE file, const char* line) {
     uint32_t written;
-    OsWriteFile(file, line, SStrLen(line), &written);
+    OsWriteFile(file, line, static_cast<uint32_t>(SStrLen(line)), &written);
 }
 
 // Where a bound spell goes: a unit token, or (Centurion's squad frames have no unit token for
@@ -180,7 +180,7 @@ void CastBound(uint32_t spellId, bool petSpell, const WOWGUID& target) {
         CGSpellBook::CastSpell(slot, 1, target);
         return;
     }
-    PetAction* action = CGPetInfo::FindSpellByID(static_cast<int32_t>(spellId));
+    ::PetAction* action = CGPetInfo::FindSpellByID(static_cast<int32_t>(spellId));
     if (action) {
         CGPetInfo::SendPetAction(*action, target, 0);
     }
