@@ -126,6 +126,17 @@ static int32_t CaptureScreen() {
         char timeStamp[260];
         OsGetTimeStamp(timeStamp, sizeof(timeStamp));
 
+        // Claude: the stamp counts seconds, so a second screenshot within one used to overwrite the first.
+        static char s_lastStamp[260];
+        static uint32_t s_sameStamp;
+
+        if (SStrCmp(s_lastStamp, timeStamp, STORM_MAX_STR)) {
+            SStrCopy(s_lastStamp, timeStamp, sizeof(s_lastStamp));
+            s_sameStamp = 0;
+        } else {
+            SStrPrintf(timeStamp, sizeof(timeStamp), "%s_%02u", s_lastStamp, ++s_sameStamp + 1);
+        }
+
         if (SStrCmpI(s_screenshotFormat, "tga", STORM_MAX_STR) && SStrCmpI(s_screenshotFormat, "png", STORM_MAX_STR) && s_screenshotQuality < 100) {
             ImageWriterEmbedData(pixels, width, height, 4, s_screenshotData, s_screenshotDataSize);
         }
