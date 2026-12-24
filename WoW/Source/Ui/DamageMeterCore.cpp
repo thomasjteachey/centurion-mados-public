@@ -429,6 +429,16 @@ void Meter::RecordDeath(const Event& event, int32_t displayType) {
     this->Dirty(Deaths);
 }
 
+// Training dummies have a health of 1 to 3 and shrug off every blow, but the server still calls
+// all of it beyond that health overkill. There it is the damage done. Two older dummies do the
+// same with the health of a level 1 creature.
+static bool OutlivesEveryBlow(const Event& event) {
+    constexpr uint32_t kTheramoreCombatDummy = 4952;
+    constexpr uint32_t kHellfireTrainingDummy = 17578;
+    const uint32_t entry = event.dest.creatureId;
+    return entry && ((event.destMaxHealth > 0 && event.destMaxHealth <= 3) || entry == kTheramoreCombatDummy || entry == kHellfireTrainingDummy);
+}
+
 void Meter::OnEvent(const Event& event) {
     const bool fight = this->OpensSession(event);
     if (!this->OpenSession()) {
@@ -455,7 +465,7 @@ void Meter::OnEvent(const Event& event) {
                 this->NoteBoss(event.dest.isBoss ? event.dest.name : event.source.name, event.time);
             }
 
-            const double overkill = static_cast<double>(std::max<int64_t>(0, event.overkill));
+            const double overkill = OutlivesEveryBlow(event) ? 0.0 : static_cast<double>(std::max<int64_t>(0, event.overkill));
             const double amount = std::max(0.0, static_cast<double>(event.amount) - overkill);
             Unit attacker = Acting(event.source);
             if (!attacker.guid && attacker.name.empty()) {
