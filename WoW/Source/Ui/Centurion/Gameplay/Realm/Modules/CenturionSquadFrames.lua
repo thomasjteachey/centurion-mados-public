@@ -108,6 +108,16 @@ local function NewMember(group, squad, index)
 	frame:RegisterForClicks("AnyUp");
 	frame:SetAttribute("type1", "macro");
 	frame:SetAttribute("type2", "macro");
+	-- Click cast bindings (CenturionClickBindings.lua) apply here as on a unit
+	-- frame. The member is known by name only, and the frame's own left and
+	-- right click stand in for "target" and "menu".
+	frame:SetScript("OnClick", function(self, button, down)
+		if ( CenturionClickBindings_NamedClick ) then
+			CenturionClickBindings_NamedClick(self, button, self.memberName, down);
+		else
+			SecureActionButton_OnClick(self, button, down);
+		end
+	end);
 
 	frame.portrait = frame:CreateTexture(nil, "BACKGROUND");
 	frame.portrait:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles");
@@ -355,8 +365,10 @@ function CenturionSquadFrames_Layout()
 				if ( member ) then
 					frame:SetAttribute("macrotext1", "/targetexact "..member.name);
 					frame:SetAttribute("macrotext2", "/focus "..member.name);
+					frame.memberName = member.name;
 					frame:Show();
 				else
+					frame.memberName = nil;
 					frame:SetAttribute("macrotext1", nil);
 					frame:SetAttribute("macrotext2", nil);
 					frame:Hide();
