@@ -752,6 +752,10 @@ end
 -- The lines mark the cast and the aim only, as the owner asked (2026-12-24). The server at that
 -- date also holds Auto Shot back while a shot's arrow is still in the air, which the lines
 -- leave out.
+--
+-- A hunter's Ranged bar also waits the way those addons do: it fills to the red line and stays
+-- there while the shot cannot be aimed (moving, falling, casting, Auto Shot not running), runs
+-- the aim once it can, and starts over when the shot goes. It never runs out and empties.
 local AUTO_SHOT_SPELL, MULTI_SHOT_SPELL = 75, 2643;
 local AIM_AT_WEAPON_SPEED = 0.5;    -- seconds
 local MULTI_SHOT_CAST = 0.5;        -- seconds
@@ -788,19 +792,80 @@ local function PlaceShotLine(line, secondsBeforeEnd, duration)
 	line:Show();
 end
 
--- Seconds before the next Auto Shot at which its aim starts, and at which a Multi-Shot has to
--- have been started; nil for a line that does not apply.
-function rangedFrame:GetShotLineTimes()
-	if ( not self.showShotLines or not knowsAutoShot or not CenturionSwingTimer_GetRangedWeaponSpeed ) then
-		return nil, nil, nil;
+-- Seconds of aim at the end of the swing shown, and that swing's length; nil when the bar is
+-- not a hunter's.
+function rangedFrame:GetAimTime()
+	if ( not knowsAutoShot or not CenturionSwingTimer_GetRangedWeaponSpeed ) then
+		return nil, nil;
 	end
 	local weaponSpeed = CenturionSwingTimer_GetRangedWeaponSpeed();
 	local duration = self.swingDuration or self:GetEquippedSwingDuration();
 	if ( not weaponSpeed or weaponSpeed <= 0 or not duration or duration <= 0 ) then
+		return nil, nil;
+	end
+	return duration * AIM_AT_WEAPON_SPEED / weaponSpeed, duration;
+end
+
+-- Seconds before the next Auto Shot at which its aim starts, and at which a Multi-Shot has to
+-- have been started; nil for a line that does not apply.
+function rangedFrame:GetShotLineTimes()
+	if ( not self.showShotLines ) then
 		return nil, nil, nil;
 	end
-	local aim = duration * AIM_AT_WEAPON_SPEED / weaponSpeed;
+	local aim, duration = self:GetAimTime();
+	if ( not aim ) then
+		return nil, nil, nil;
+	end
 	return aim, knowsMultiShot and (aim + MULTI_SHOT_CAST) or nil, duration;
+end
+
+-- A cast the client has sent and not yet heard the end of. Multi-Shot's hidden cast has no
+-- cast bar, so UnitCastingInfo does not see it.
+local CAST_SENT_TIMEOUT = 1.5;
+local castSentAt;
+
+-- Whether the server cannot be aiming the next Auto Shot right now.
+local function ShotHeldBack()
+	if ( GetUnitSpeed("player") > 0 or IsFalling() ) then
+		return true;
+	end
+	if ( UnitCastingInfo("player") or UnitChannelInfo("player") ) then
+		return true;
+	end
+	if ( castSentAt and GetTime() - castSentAt < CAST_SENT_TIMEOUT ) then
+		return true;
+	end
+	local autoShot = GetSpellInfo(AUTO_SHOT_SPELL);
+	return not (autoShot and IsAutoRepeatSpell(autoShot));
+end
+
+-- The hunter's bar in place of SwingTimerMixin.OnUpdate: see "waits" above.
+function rangedFrame:OnUpdate(elapsed)
+	if ( not self:HasSwingTimer() ) then
+		return;
+	end
+	local aim = self:GetAimTime();
+	if ( not aim ) then
+		SwingTimerMixin.OnUpdate(self, elapsed);
+		return;
+	end
+
+	local now = GetTime();
+	local remaining = self.swingEndTime - now;
+	if ( remaining < aim and ShotHeldBack() ) then
+		-- the aim starts over once the shot is free
+		self.swingEndTime = now + aim;
+		remaining = aim;
+	elseif ( remaining < 0 ) then
+		-- aimed and waiting (range, facing): it goes the moment it can
+		remaining = 0;
+	end
+
+	local statusBar = self:GetStatusBar();
+	statusBar:SetValue((self.swingDuration - remaining) / self.swingDuration);
+
+	local timeLabel = self:GetTimeLabel();
+	timeLabel:SetFormattedText("%.1f", remaining);
 end
 
 function rangedFrame:UpdateShotLines()
@@ -823,7 +888,19 @@ end);
 shotLines:SetScript("OnShow", function() rangedFrame:UpdateShotLines(); end);
 shotLines:RegisterEvent("PLAYER_ENTERING_WORLD");
 shotLines:RegisterEvent("SPELLS_CHANGED");
-shotLines:SetScript("OnEvent", function()
+shotLines:RegisterEvent("UNIT_SPELLCAST_SENT");
+shotLines:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED");
+shotLines:RegisterEvent("UNIT_SPELLCAST_FAILED");
+shotLines:RegisterEvent("UNIT_SPELLCAST_FAILED_QUIET");
+shotLines:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED");
+shotLines:SetScript("OnEvent", function(self, event, unit, spellName)
+	if ( event ~= "PLAYER_ENTERING_WORLD" and event ~= "SPELLS_CHANGED" ) then
+		-- Auto Shot's own casts are the shots the bar is waiting for
+		if ( unit == "player" and spellName ~= GetSpellInfo(AUTO_SHOT_SPELL) ) then
+			castSentAt = (event == "UNIT_SPELLCAST_SENT") and GetTime() or nil;
+		end
+		return;
+	end
 	knowsAutoShot = IsSpellKnown(AUTO_SHOT_SPELL) and true or false;
 	-- any rank: a name only resolves while it is in the spellbook
 	local multiShot = GetSpellInfo(MULTI_SHOT_SPELL);
