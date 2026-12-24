@@ -209,6 +209,7 @@ local function Look()
     label:ClearAllPoints()
     label:SetPoint("TOPLEFT", box, "TOPLEFT", raid and 38 or 16, -8)
     label:SetPoint("RIGHT", box, "RIGHT", -16, 0)
+    VideoOptionsEffectsPanelQualitySubText:SetWidth(raid and 328 or 350)  -- beside the check box it starts 22 further in
     if raid then
         CenturionGraphicsOptions.check:SetChecked(on)
         CenturionGraphicsOptions.check:Show()
