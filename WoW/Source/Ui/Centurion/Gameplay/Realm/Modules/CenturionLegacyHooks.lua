@@ -83,6 +83,44 @@ hooksecurefunc("UpdateMicroButtons", function()
 	end
 end);
 
+-- ------------------------------------------------------------------ key binding
+
+-- Only Eternity has the system, but the binding is built in. Every list of bindings (the Key
+-- Bindings screen, the gamepad page, saved profiles) walks these two calls, so while the server
+-- has not announced the system they leave out its header and its one command.
+local BINDING_HEADER = "HEADER_CENTURIONLEGACY";
+local BINDING_ROWS = 2;
+local stockNumBindings, stockGetBinding = GetNumBindings, GetBinding;
+local bindingAt;
+
+local function HiddenBinding()
+	if ( Legacy.IsActive() ) then
+		return;
+	end
+	if ( not bindingAt or stockGetBinding(bindingAt) ~= BINDING_HEADER ) then
+		bindingAt = nil;
+		for i = 1, stockNumBindings() do
+			if ( stockGetBinding(i) == BINDING_HEADER ) then
+				bindingAt = i;
+				break;
+			end
+		end
+	end
+	return bindingAt;
+end
+
+function GetNumBindings()
+	return stockNumBindings() - (HiddenBinding() and BINDING_ROWS or 0);
+end
+
+function GetBinding(index, ...)
+	local at = HiddenBinding();
+	if ( at and type(index) == "number" and index >= at ) then
+		index = index + BINDING_ROWS;
+	end
+	return stockGetBinding(index, ...);
+end
+
 -- ------------------------------------------------------------------ perks the client acts on
 
 -- The client keeps the fare between characters, so every one of them starts at the full price.
