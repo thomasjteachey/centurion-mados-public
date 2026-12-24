@@ -4,6 +4,7 @@
 #include <array>
 #include <vector>
 #include "Engine/Source/Model2/CM2SceneRender.h"
+#include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "native/Present.hpp"
@@ -225,7 +226,39 @@ void DrawMask(CM2Scene& scene, const CM2Model* target, int32_t targetReaction,
             batches[1].push_back(index);
         }
     }
-    if (batches[0].empty() && batches[1].empty()) return;
+
+    // A faded unit (Shadowform, stealth, a ghost) has no opaque batch: a model alpha below one
+    // moves every batch to the transparent passes. Those batches enter the mask as copies drawn
+    // with the opaque pass's states, so a solid material still passes the mask's blend filter.
+    // Left out: the depth-only twin of a depth-sorted batch (flag 1) and really blended materials.
+    // Flag 2, the water line's clip that splits one batch over both transparent passes, is
+    // dropped from the copy: the mask takes the whole batch once.
+    std::array<std::vector<uint32_t>, 2> fadedIndices;
+    for (const M2PASS pass : {M2PASS_1, M2PASS_2}) {
+        if (!(scene.m_passMask & (1u << pass))) continue;
+        const auto& list = scene.m_passElements[pass];
+        for (uint32_t i = 0; i < list.m_count; ++i) {
+            const uint32_t index = list.m_data[i];
+            const auto& element = scene.m_elements.m_data[index];
+            if (element.m_type != 0 || (element.m_flags & 1) || (element.m_model->m_fFlags & 0x2000)) continue;
+            const auto* root = Root(element.m_model);
+            if (root != targetRoot && root != hoverRoot) continue;
+            const auto* data = element.m_model->m_shared->m_data;
+            if (data->m_materials[element.m_batch->m_materialIndex].m_blendMode > 1) continue;
+            auto& indices = fadedIndices[root == targetRoot ? 0 : 1];
+            if (std::find(indices.begin(), indices.end(), index) == indices.end()) indices.push_back(index);
+        }
+    }
+    std::array<std::vector<M2Element>, 2> faded;
+    for (size_t i = 0; i < faded.size(); ++i) {
+        faded[i].reserve(fadedIndices[i].size());
+        for (uint32_t& index : fadedIndices[i]) {
+            faded[i].push_back(scene.m_elements.m_data[index]);
+            faded[i].back().m_flags &= ~2u;
+            index = static_cast<uint32_t>(faded[i].size() - 1);
+        }
+    }
+    if (batches[0].empty() && batches[1].empty() && faded[0].empty() && faded[1].empty()) return;
 
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{};
@@ -251,10 +284,16 @@ void DrawMask(CM2Scene& scene, const CM2Model* target, int32_t targetReaction,
     // GX's color write bits are R, B, G, A. Draw only the selected M2 geometry.
     const uint32_t channels[] = {1u, 4u};
     for (size_t i = 0; i < batches.size(); ++i) {
-        if (batches[i].empty()) continue;
+        if (batches[i].empty() && faded[i].empty()) continue;
         g_maskChannel = channels[i];
-        CM2SceneRender render(&scene);
-        render.Draw(M2PASS_0, scene.m_elements.m_data, batches[i].data(), static_cast<uint32_t>(batches[i].size()));
+        if (!batches[i].empty()) {
+            CM2SceneRender render(&scene);
+            render.Draw(M2PASS_0, scene.m_elements.m_data, batches[i].data(), static_cast<uint32_t>(batches[i].size()));
+        }
+        if (!faded[i].empty()) {
+            CM2SceneRender render(&scene);
+            render.Draw(M2PASS_0, faded[i].data(), fadedIndices[i].data(), static_cast<uint32_t>(faded[i].size()));
+        }
     }
     s.params.target = ReactionColor(targetReaction, 1.0f);
     s.params.hover = ReactionColor(hoverReaction, 0.75f);
