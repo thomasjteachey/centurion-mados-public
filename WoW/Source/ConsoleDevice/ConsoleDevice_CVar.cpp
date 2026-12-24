@@ -8,6 +8,7 @@
 #include "Engine/Source/Gx/CGxDevice/Types.h"
 #include "Engine/Source/Gx/CGxFormat.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Gx/GxDynamicScale.h"
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/Client.h"
@@ -48,6 +49,8 @@ CVar* s_cvGxFixLag;
 
 // STATIC: 0x00CABAC4
 static CVar* s_cvMaxFPS;
+static CVar* s_cvUseMaxFPS;
+static CVar* s_cvUseMaxFPSBk;
 
 // STATIC: 0x00CABAEC
 static CVar* s_cvGxVSync;
@@ -285,7 +288,45 @@ static bool CVGxMaxFPSCallback(CVar* var, const char* oldValue, const char* valu
         maxFPS = 8;
     }
 
+    // Centurion (WoW Forever parity): the limit counts only while "useMaxFPS" is on.
+    if (s_cvUseMaxFPS && !s_cvUseMaxFPS->m_intValue) {
+        maxFPS = 0;
+    }
+
     GxSetMaxFPS(maxFPS);
+
+    return true;
+}
+
+// Centurion (WoW Forever parity): "useMaxFPS" and "useMaxFPSBk", Forever's switches for the two limits.
+static bool CVGxUseMaxFPSCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    if (!s_cvMaxFPS) {
+        return true;
+    }
+
+    uint32_t maxFPS = s_cvMaxFPS->m_intValue;
+
+    if (maxFPS - 1 <= 6) {
+        maxFPS = 8;
+    }
+
+    GxSetMaxFPS(SStrToInt(value) ? maxFPS : 0);
+
+    return true;
+}
+
+static bool CVGxUseMaxFPSBkCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    if (!s_cvMaxFPSBk) {
+        return true;
+    }
+
+    uint32_t maxFPSBk = s_cvMaxFPSBk->m_intValue;
+
+    if (maxFPSBk - 1 <= 6) {
+        maxFPSBk = 8;
+    }
+
+    GxSetMaxFPSBk(SStrToInt(value) ? maxFPSBk : 0);
 
     return true;
 }
@@ -297,6 +338,10 @@ static bool CVGxMaxFPSBkCallback(CVar* var, const char* oldValue, const char* va
 
     if (maxFPSBk - 1 <= 6) {
         maxFPSBk = 8;
+    }
+
+    if (s_cvUseMaxFPSBk && !s_cvUseMaxFPSBk->m_intValue) {
+        maxFPSBk = 0;
     }
 
     GxSetMaxFPSBk(maxFPSBk);
@@ -569,8 +614,26 @@ void RegisterGxCVars() {
 
     s_cvGxStereoEnabled = CVar::Register("gxStereoEnabled", "Enable stereoscopic rendering", 1, "0", CVGxStereoEnabledCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvGxOverride = CVar::Register("gxOverride", "gx overrides", 1, "", CVGxOverrideCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    // Centurion (WoW Forever parity): Forever's switches for the two limits. Both default to on here, which is
+    // what this client did before they existed (Forever's useMaxFPS defaults to off).
+    s_cvUseMaxFPS = CVar::Register("useMaxFPS", "1 = maxFPS limits the frame rate", 1, "1", CVGxUseMaxFPSCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    s_cvUseMaxFPSBk = CVar::Register("useMaxFPSBk", "1 = maxFPSBk limits the frame rate in the background", 1, "1", CVGxUseMaxFPSBkCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvMaxFPS = CVar::Register("maxFPS", "Set FPS limit", 1, "200", CVGxMaxFPSCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvMaxFPSBk = CVar::Register("maxFPSBk", "Set background FPS limit", 1, "30", CVGxMaxFPSBkCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+
+    // A saved limit of 0 meant "no limit" before the switches existed: it becomes the switch turned off.
+    if (s_cvMaxFPS && s_cvUseMaxFPS && s_cvMaxFPS->m_intValue == 0) {
+        s_cvUseMaxFPS->Set("0", true, false, false, true);
+        s_cvMaxFPS->Set("200", true, false, false, true);
+    }
+
+    if (s_cvMaxFPSBk && s_cvUseMaxFPSBk && s_cvMaxFPSBk->m_intValue == 0) {
+        s_cvUseMaxFPSBk->Set("0", true, false, false, true);
+        s_cvMaxFPSBk->Set("30", true, false, false, true);
+    }
+
+    // Centurion (WoW Forever parity): Target FPS (useTargetFPS, targetFPS, DynamicRenderScale...).
+    GxDynamicScale::RegisterCVars();
     s_cvVideoOptionsVersion = CVar::Register("videoOptionsVersion", "Video options version", 3, "0", CVVideoOptionsVersionCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvWindowResizeLock = CVar::Register("windowResizeLock", "prevent resizing in windowed mode", 1, "0", CVGxWindowResizeLockCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvFixedFunction = CVar::Register("fixedFunction", "Force fixed function rendering", 3, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);

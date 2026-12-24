@@ -136,7 +136,8 @@ namespace wxlvk::native::present::detail
                 && Make(w.motion, VK_FORMAT_R16G16_SFLOAT, render, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                         "FSR motion vectors")
                 && Make(w.output, VK_FORMAT_R8G8B8A8_UNORM, native,
-                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                            | VK_IMAGE_USAGE_TRANSFER_DST_BIT,   // Centurion: WorldTargetTestLoad writes it
                         "FSR output");
             w.colour = colour.image;
             w.colourView = colour.view;
@@ -400,6 +401,24 @@ namespace wxlvk::native::present
             Barrier(in.cmd, s.backImage, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, s.backLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, false);
         s.backLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         Blit(in.cmd, from, extent, s.backImage, s.extent);
+    }
+
+    // Centurion (self-test harness, Target FPS): `passes` copies of the world colour into the output image, each
+    // the size of the world, so the GPU's frame time grows with the render size. Nothing reads the result.
+    void WorldTargetTestLoad(const WorldImages& in, uint32_t passes)
+    {
+        WorldSet& w = s.world;
+        if (!passes || !in.cmd || w.active || in.back != s.backImage || w.colour == VK_NULL_HANDLE
+            || w.output.image == VK_NULL_HANDLE || w.extent.width > w.output.extent.width
+            || w.extent.height > w.output.extent.height)
+            return;
+        if (w.colourLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+            Barrier(in.cmd, w.colour, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, w.colourLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, false);
+        w.colourLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        Barrier(in.cmd, w.output.image, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                true);
+        w.output.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        for (uint32_t i = 0; i < passes; ++i) Blit(in.cmd, w.colour, w.extent, w.output.image, w.extent);
     }
 
     bool WorldTargetHudless(const WorldImages& in, uint32_t index, WorldImageDesc& out)
