@@ -1,4 +1,5 @@
 #include "Unit_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include <algorithm>
 #include <cmath>
@@ -1395,6 +1396,7 @@ void CGUnit_C::ModelLoaded(CM2Model* model) {
 void CGUnit_C::PreAnimate(CGWorldFrame* frame) {
     uint32_t time = FrameTime::s_curTimeMs;
     UnitRagdoll::PreAnimate(this); // Claude RAGDOLL
+    UnitCloth::PreAnimate(this); // Claude CLOTH
 
     if (this->m_vehiclePassenger) {
         this->m_vehiclePassenger->CheckForVehicleTransitionAnimTimeout();

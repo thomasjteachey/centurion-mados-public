@@ -29,6 +29,10 @@ namespace HD {
     // c53..c59 (28 floats) for one grass chunk. chunkOffset = the chunk's translation in the grass world matrix
     // (CWorldScene::RenderDetailDoodads: chunk->m_topLeftCoords - CWorldScene::s_activeWorldView).
     void GrassWindConstants(float chunkOffsetX, float chunkOffsetY, float chunkOffsetZ, float* out);
+
+    // Claude CLOTH: the same wind for whatever else hangs in it: where it blows (a unit vector in the world plane) and
+    // how hard (1 = the default sway). false: no wind.
+    bool GrassWindBlows(float* x, float* y, float* force);
 }
 
 #endif

@@ -58,6 +58,7 @@ namespace {
     float s_amp1[2] = { 0.0f, 0.0f };      // wave directions * amplitude
     float s_amp2[2] = { 0.0f, 0.0f };
     float s_on = 0.0f;
+    float s_seyris = 1.0f;                 // Claude CLOTH: the wind model's share of the strength
     bool s_havePlayer = false;
     C3Vector s_player;
     float s_push = 0.0f;
@@ -186,7 +187,8 @@ void HD::GrassWindPrepare() {
     float strength = s_strength ? Clamp(s_strength->m_floatValue, 0.0f, 50.0f) : 1.0f;
 #ifdef WOWDECOMP_LUMEN
     float sxStrength = 1.0f, sxSpeed = 1.0f;
-    if (wind && SeyrisWind(dt, &sxStrength, &sxSpeed)) { strength = Clamp(strength * sxStrength, 0.0f, 50.0f); speed *= sxSpeed; } // lot G1
+    s_seyris = 1.0f;
+    if (wind && SeyrisWind(dt, &sxStrength, &sxSpeed)) { strength = Clamp(strength * sxStrength, 0.0f, 50.0f); speed *= sxSpeed; s_seyris = sxStrength; } // lot G1
 #endif
     if (!wind) strength = 0.0f;
 
@@ -212,6 +214,15 @@ void HD::GrassWindPrepare() {
     s_havePlayer = react && PlayerPosition(&s_player);
     s_push = s_havePlayer ? kPushCentre : 0.0f;
     s_on = (strength > 0.0f || s_push > 0.0f) ? 1.0f : 0.0f;
+}
+
+bool HD::GrassWindBlows(float* x, float* y, float* force) {
+    if (!s_wind || s_wind->m_intValue == 0) return false;
+    const float heading = (s_direction ? s_direction->m_floatValue : 45.0f) * static_cast<float>(kTwoPi / 360.0);
+    *x = std::cos(heading);
+    *y = std::sin(heading);
+    *force = (s_strength ? Clamp(s_strength->m_floatValue, 0.0f, 50.0f) : 1.0f) * s_seyris;
+    return *force > 0.0f;
 }
 
 void HD::GrassWindConstants(float chunkOffsetX, float chunkOffsetY, float chunkOffsetZ, float* out) {

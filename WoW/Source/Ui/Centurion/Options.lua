@@ -276,16 +276,21 @@ function Section:Button(name, label, width, onClick)
     return self:Place(button, 22, 0, 4)
 end
 
--- Sliders sit two to a row: column 0 starts a row, column 1 joins it.
+-- Sliders sit two to a row: column 0 starts a row, column 1 joins it. fmt: a format string, or a
+-- function that turns a value into its text.
 function Section:Slider(name, label, lo, hi, step, fmt, get, set, column)
     local slider = CreateFrame("Slider", name, self, "OptionsSliderTemplate")
     slider:SetWidth(165)
     slider:SetMinMaxValues(lo, hi)
     slider:SetValueStep(step)
-    _G[name .. "Low"]:SetText(format(fmt, lo))
-    _G[name .. "High"]:SetText(format(fmt, hi))
+    local function Shown(value)
+        if type(fmt) == "function" then return fmt(value) end
+        return format(fmt, value)
+    end
+    _G[name .. "Low"]:SetText(Shown(lo))
+    _G[name .. "High"]:SetText(Shown(hi))
     local function Label(value)
-        _G[name .. "Text"]:SetText(label .. ": |cffffffff" .. format(fmt, value) .. "|r")
+        _G[name .. "Text"]:SetText(label .. ": |cffffffff" .. Shown(value) .. "|r")
     end
     slider:SetScript("OnValueChanged", function(self, value)
         value = math.floor(value / step + 0.5) * step
@@ -466,7 +471,7 @@ end
 
 local graphics = O.Page("CenturionGraphicsPacksPanel", "Graphics", 30,
     "HD art packs and a sharper interface.")
-O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 } })
+O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 }, { "cloth", 2 } })
 
 if activePacks ~= nil then
     local groups = {
@@ -545,6 +550,16 @@ if activePacks ~= nil then
             refresh(false)
         end
     end)
+end
+
+do
+    -- UnitCloth.cpp reads the CVar every frame: 0 is off, 1 the most
+    local section = O.Section(graphics, "cloth", "Cloth & hair")
+    local slider = section:Slider("CenturionClothPhysicsSlider", "Swing", 0, 100, 5,
+        function(value) return value < 1 and "Off" or format("%d%%", value) end,
+        function() return (tonumber(GetCVar("clothPhysics")) or 0) * 100 end,
+        function(value) SetCVar("clothPhysics", format("%.2f", value / 100)) end)
+    slider.tooltipText = "How freely capes, robes, tabards and long hair swing with movement and wind."
 end
 
 do
