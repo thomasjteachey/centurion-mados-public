@@ -721,7 +721,7 @@ local function MakeBuffBar(viewer)
 
 	frame:SetScript("OnEnter", ItemTooltip);
 	frame:SetScript("OnLeave", ItemLeave);
-	frame.Refresh, frame.Tick = RefreshBuffBar, TickBuffBar;
+	frame.Refresh, frame.Tick, frame.Fill = RefreshBuffBar, TickBuffBar, FillBar;
 	return frame;
 end
 
@@ -873,6 +873,10 @@ function Viewer:Layout()
 		frame:SetSize(width, height);
 		frame:ClearAllPoints();
 		frame:SetPoint("TOPLEFT", self, "TOPLEFT", x, -y);
+		if ( frame.Fill ) then
+			-- a bar's filling follows its width, which is only known once it is placed
+			frame:Fill(GetTime());
+		end
 	end
 	self.shownCount = #shown;
 end
@@ -962,6 +966,7 @@ local function AnyShown()
 end
 
 local manager = CreateFrame("Frame");
+M.manager = manager;
 local enabled = false;      -- CVar cooldownViewerEnabled, as last read
 local sinceTick, sinceCVar = 0, 0;
 
