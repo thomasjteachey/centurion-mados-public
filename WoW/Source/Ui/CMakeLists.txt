@@ -54,4 +54,6 @@ endif ()
 # Self-test harness only: PetMoveTo(x, y, z) clicks the spot itself, PetMoveTo('hover', x, y, z) holds the reticle there.
 if(WIN32 AND MADOS_DEV_CLIENT_AUTOMATION)
     set_property(SOURCE PetInfo_Scripts.cpp WorldFrame.cpp APPEND PROPERTY COMPILE_DEFINITIONS MADOS_DEV_CLIENT_AUTOMATION)
+    # MadosQAGraphicsProfile(type) and MadosQAGpuLoad(passes): the raid/battleground switch and a GPU load on demand.
+    set_property(SOURCE CenturionGraphicsProfile.cpp APPEND PROPERTY COMPILE_DEFINITIONS MADOS_DEV_CLIENT_AUTOMATION)
 endif()

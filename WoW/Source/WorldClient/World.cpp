@@ -120,6 +120,7 @@
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
 #include "WoW/Source/Game/GameClient/ProjectTex.h"
 #include "WoW/Source/WorldClient/HD/HdForever.h" // HD lot NUIT1: ForeverSpecularScale
+#include "WoW/Source/Ui/CenturionGraphicsProfile.h" // Centurion: raid and battleground graphics
 
 // STATIC: 0x00ADEE48
 static const char* s_zonePaths[11] = {
@@ -1400,6 +1401,9 @@ void World::SetFarClip(float farClip) {
 // VERIFY: 833d137a auto
 // OFFSET: 0x00781430
 void CWorld::LoadMap(const char* mapName, C3Vector* position, int32_t zoneID, int32_t unused_a4) {
+    // Centurion: the base or the raid and battleground graphics settings, chosen before the map reads them.
+    CenturionGraphicsProfile::OnLoadMap(zoneID);
+
     World::s_farClip = World::ValidateFarClip(CWorldParam::cvar_farClip->m_floatValue, zoneID);
     World::s_nearClip = 0.2f;
     World::s_prevFarClip = World::s_farClip;

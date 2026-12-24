@@ -147,6 +147,7 @@
 #include "WoW/Source/Ui/UILCD/LCD.h"
 #include "WoW/Source/Ui/UIMacros.h"
 #include "WoW/Source/Ui/SwingTimer.h"
+#include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
@@ -1497,7 +1498,7 @@ static int32_t Script_GetCVarInfo(lua_State* L) {
         return 4;
     }
 
-    lua_pushstring(L, var->m_stringValue.m_str);
+    lua_pushstring(L, var->UserValue());
     lua_pushstring(L, var->m_defaultValue.m_str);
 
     if (var->m_flags & 0x10) {
@@ -1632,7 +1633,7 @@ static int32_t Script_GetCVar(lua_State* L) {
         return 1;
     }
 
-    lua_pushstring(L, var->m_stringValue.m_str);
+    lua_pushstring(L, var->UserValue());
     return 1;
 }
 
@@ -1646,7 +1647,7 @@ static int32_t Script_GetCVarBool(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (var && !(var->m_flags & 0x40) && StringToBOOL(var->m_stringValue.m_str)) {
+    if (var && !(var->m_flags & 0x40) && StringToBOOL(var->UserValue())) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -6537,6 +6538,7 @@ void LoadScriptFunctions() {
     CameraRegisterScriptFunctions();
     GamePad::RegisterScriptFunctions();
     SwingTimer::RegisterScriptFunctions();
+    CenturionGraphicsProfile::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
@@ -6621,6 +6623,7 @@ void UnloadScriptFunctions() {
     CameraUnregisterScriptFunctions();
     GamePad::UnregisterScriptFunctions();
     SwingTimer::UnregisterScriptFunctions();
+    CenturionGraphicsProfile::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();
