@@ -45,7 +45,7 @@ struct Stuff {
 
 constexpr Stuff kStuff[M2ClothRig::Kinds] = {
     {1.05f, 0.95f, 0.22f, 0.50f, 0.9f, 0.30f, 0.015f, 0.25f, 0.75f},      // cape
-    {2.00f, 0.80f, 0.20f, 0.25f, 4.5f, 0.45f, 0.006f, 0.25f, 0.35f},      // skirt
+    {3.20f, 0.90f, 0.20f, 0.30f, 11.0f, 0.30f, 0.004f, 0.25f, 0.25f},      // skirt
     {1.90f, 0.85f, 0.20f, 0.40f, 2.0f, 0.40f, 0.010f, 0.20f, 0.55f},      // tabard
     {2.00f, 0.60f, 0.35f, 0.18f, 1.6f, 0.30f, 0.012f, 0.16f, 0.55f},      // hair
 };
@@ -492,9 +492,8 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
     const float drag = stuff.drag * water;
     const float slip = stuff.slip * water;
     const float floor = this->m_params.grounded ? 0.03f : -1.0e9f;
-    const bool legs = piece.kind == M2ClothRig::Cape && !this->m_limbs.empty();
+    const bool legs = (piece.kind == M2ClothRig::Cape || piece.kind == M2ClothRig::Tabard) && !this->m_limbs.empty();
     const C3Vector& wind = this->m_params.wind;
-    const float gentle = std::min(1.0f, 2.0f * strength);
     const uint32_t limbs = static_cast<uint32_t>(this->m_limbs.size() / 2);
 
     for (uint32_t step = 0; step < steps; step++) {
@@ -591,17 +590,24 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
                     const C3Vector a = Mix(this->m_limbsBefore[2 * i], this->m_limbs[2 * i], at);
                     const C3Vector b = Mix(this->m_limbsBefore[2 * i + 1], this->m_limbs[2 * i + 1], at);
                     const C3Vector along = Sub(b, a);
-                    const float t = std::min(std::max(Dot(Sub(p, a), along) / std::max(Dot(along, along), 1.0e-6f), 0.0f), 1.0f);
-                    const C3Vector out = Sub(p, Add(a, Mul(along, t)));
-                    const float radius = (this->m_rig->m_limbs[i].radius + 0.02f) * scale * gentle;
-                    const float near = Dot(out, normal);
+                    const float whole = std::max(Dot(along, along), 1.0e-6f);
+                    const float radius = (this->m_rig->m_limbs[i].radius + 0.02f) * scale;
+                    const C3Vector out = Sub(p, Add(a, Mul(along, std::min(std::max(Dot(Sub(p, a), along) / whole, 0.0f), 1.0f))));
                     const float square = Dot(out, out);
 
-                    if (square < radius * radius) {
+                    if (square >= radius * radius) {
+                        continue;
+                    }
+
+                    // Where the animation itself lets the cloth touch the leg, that is as far out as it needs to be.
+                    const C3Vector rest = Sub(target, Add(a, Mul(along, std::min(std::max(Dot(Sub(target, a), along) / whole, 0.0f), 1.0f))));
+                    const float clear = std::min(radius * radius, Dot(rest, rest));
+
+                    if (square < clear) {
                         // Out the cloth's own side, whichever side of the leg's middle it got to.
-                        const float side = sqrtf(std::max(0.0f, square - near * near));
-                        const float need = sqrtf(std::max(0.0f, radius * radius - side * side));
-                        p = Add(p, Mul(normal, std::max(0.0f, need - near)));
+                        const float near = Dot(out, normal);
+                        const float side = std::max(0.0f, square - near * near);
+                        p = Add(p, Mul(normal, std::max(0.0f, sqrtf(std::max(0.0f, clear - side)) - near)));
                     }
                 }
             }
