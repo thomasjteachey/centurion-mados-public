@@ -276,13 +276,15 @@ void Meter::Close(double now) {
 }
 
 void Meter::SetGroupInCombat(bool inCombat, double now) {
+    const bool was = m_groupInCombat;
     m_groupInCombat = inCombat;
     if (inCombat) {
         if (!this->OpenSession()) {
             this->Open(now);
         }
         m_lastActivity = now;
-    } else if (this->OpenSession() && now > m_lastActivity) {
+    } else if (was && this->OpenSession() && now > m_lastActivity) {
+        // Only the moment combat ends: this is asked every poll, and the fight closes a while after.
         m_lastActivity = now;
     }
 }
