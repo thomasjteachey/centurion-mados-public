@@ -2193,6 +2193,6 @@ static const CooldownViewerRow s_cooldownRows[] = {
     { 3005217, 1, 5217, 2, 6, 1100, 0, 1365, 3, 1977, 4, -1 },   // Tiger's Fury (Centurion)
     { 3033876, 1, 33876, 2, 2, 1101, 0, 1368, 0, 1981, 1, -1 },   // Mangled (Centurion)
     { 3082423, 1, 82423, 2, 2, 1102, 0, 1368, 0, 1982, 1, -1 },   // Moon Bash (Centurion)
-    { 2089148, 10, 89148, 1, 4, 1103, 0, 1368, 4, 1983, 5, -1 },   // Every Man for Himself (Centurion)
-    { 2089160, 13, 89160, 1, 0, 1104, 0, 1372, 0, 1988, 1, -1 },   // Surprise! (Centurion)
+    { 2089148, 10, 89148, 1, 6, 1103, 0, 1368, 4, 1983, 5, -1 },   // Every Man for Himself (Centurion)
+    { 2089160, 13, 89160, 1, 2, 1104, 0, 1372, 0, 1988, 1, -1 },   // Surprise! (Centurion)
 };
