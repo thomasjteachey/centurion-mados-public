@@ -48,7 +48,7 @@ bool Forced(const WOWGUID& guid) {
     return false;
 }
 
-// "bend=0.03,fold=70,drag=1.2,friction=0.55,leash=0.5,radius=0.09,push=2,lift=0.4": only what is named changes.
+// "bend=11,fold=70,drag=1.2,friction=0.55,leash=0.5,radius=0.09,push=2,lift=0.4": only what is named changes.
 float Tune(const char* name, float value) {
     const char* text = s_ragdollTune ? s_ragdollTune->m_stringValue.m_str : nullptr;
 

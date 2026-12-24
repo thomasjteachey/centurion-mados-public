@@ -13,12 +13,14 @@ uint32_t CM2Ragdoll::s_active = 0;
 namespace {
 
 constexpr uint32_t kMaxBodies = 40;
-constexpr uint32_t kIterations = 6;
+constexpr uint32_t kIterations = 8;
 constexpr float kMinShare = 0.004f;        // a bone carrying less of the mesh than this rides on its parent
 constexpr float kRootShare = 0.02f;
 constexpr float kCarrySpeed = 0.6f;        // yd/s: the anchor moving faster than this carries the body with it
 constexpr float kCalmSpeedSq = 0.02f;      // (yd/s)^2
 constexpr uint32_t kGroundBudget = 12;     // ground rays a frame once the body is made
+constexpr float kHoldTime = 1.0f;          // s the joints keep their full pull back to the start pose
+constexpr float kSlackTime = 1.5f;         // s over which that pull then fades to nothing
 
 float Dot(const C3Vector& a, const C3Vector& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -264,6 +266,15 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
         return nullptr;
     }
 
+    // Bones read from a pose computed long ago (a model that was not drawn lately) can lie anywhere: a body
+    // that does not start at its unit is not made.
+    const C3Vector unit(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
+
+    if (Len(center - unit) > 3.0f * size + 2.0f) {
+        delete rag;
+        return nullptr;
+    }
+
     rag->m_size = size;
     rag->m_leash = params.leash * size;
 
@@ -358,7 +369,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
         particle.pos = rag->m_bodies[i].pivot0;
         particle.prev = particle.pos;
         particle.invMass = 1.0f / mass;
-        particle.radius = mass > 1.5f ? radius * 1.5f : radius;
+        particle.radius = radius;
         rag->m_particles.push_back(particle);
     }
 
@@ -369,13 +380,13 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
     }
 
     auto distance = [&](uint32_t a, uint32_t b) { return Len(rag->m_particles[a].pos - rag->m_particles[b].pos); };
-    auto link = [&](uint32_t a, uint32_t b, float minRest, float stiffness) {
+    auto link = [&](uint32_t a, uint32_t b, float minRest, bool soft) {
         Link l{};
         l.a = static_cast<uint16_t>(a);
         l.b = static_cast<uint16_t>(b);
         l.rest = distance(a, b);
         l.minRest = minRest;
-        l.stiffness = stiffness;
+        l.soft = soft;
         rag->m_links.push_back(l);
     };
 
@@ -384,12 +395,12 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
 
         // The stick to the body above, and the angle it makes with that body's own stick.
         if (body.parent >= 0) {
-            link(body.parent, i, 0.0f, 1.0f);
+            link(body.parent, i, 0.0f, false);
             const Body& above = rag->m_bodies[body.parent];
 
             if (above.parent >= 0) {
                 float folded = FoldedDistance(distance(above.parent, body.parent), distance(body.parent, i), params.bendMinCos);
-                link(above.parent, i, std::min(folded, distance(above.parent, i) * 0.95f), params.bendStiffness);
+                link(above.parent, i, std::min(folded, distance(above.parent, i) * 0.95f), true);
             }
         }
 
@@ -399,13 +410,13 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
         if (kids.size() <= 6) {
             for (size_t a = 0; a < kids.size(); a++) {
                 for (size_t b = a + 1; b < kids.size(); b++) {
-                    link(kids[a], kids[b], 0.0f, 1.0f);
+                    link(kids[a], kids[b], 0.0f, false);
                 }
             }
         } else {
             for (size_t a = 0; a < kids.size(); a++) {
-                link(kids[a], kids[(a + 1) % kids.size()], 0.0f, 1.0f);
-                link(kids[a], kids[(a + 2) % kids.size()], 0.0f, 1.0f);
+                link(kids[a], kids[(a + 1) % kids.size()], 0.0f, false);
+                link(kids[a], kids[(a + 2) % kids.size()], 0.0f, false);
             }
         }
 
@@ -422,8 +433,8 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
             tip.radius = radius * 0.8f;
             uint32_t index = static_cast<uint32_t>(rag->m_particles.size());
             rag->m_particles.push_back(tip);
-            link(i, index, 0.0f, 1.0f);
-            link(body.parent, index, std::min(FoldedDistance(length, length * 0.6f, params.bendMinCos), length * 1.6f * 0.95f), params.bendStiffness);
+            link(i, index, 0.0f, false);
+            link(body.parent, index, std::min(FoldedDistance(length, length * 0.6f, params.bendMinCos), length * 1.6f * 0.95f), true);
             ends.push_back(static_cast<uint16_t>(index));
         }
 
@@ -478,7 +489,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
     }
 
     const float step = 1.0f / 60.0f;
-    uint32_t seed = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(model) >> 4) * 2654435761u + model->m_scene->m_time;
+    uint32_t seed = params.seed ? params.seed : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(model) >> 4) * 2654435761u + model->m_scene->m_time;
     auto noise = [&]() {
         seed = seed * 1664525u + 1013904223u;
         return (static_cast<float>(seed >> 8) / 8388608.0f - 1.0f) * 0.25f;
@@ -488,6 +499,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
         float t = high > low ? (particle.pos.z - low) / (high - low) : 0.0f;
         C3Vector velocity = params.push * t + C3Vector(noise(), noise(), 0.0f);
         particle.prev = particle.pos - velocity * step;
+        particle.mark = particle.pos;
     }
 
     rag->m_time = step;
@@ -504,7 +516,7 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
 
 // Looks up the ground again under the particles that moved away from where it was last looked up.
 void CM2Ragdoll::RefreshGround(const C3Vector& anchor) {
-    const float reach = std::clamp(0.25f * this->m_size, 0.15f, 1.0f);
+    const float reach = std::clamp(0.15f * this->m_size, 0.1f, 0.6f);
     const float up = std::clamp(0.75f * this->m_size, 0.45f, 1.5f);
     const uint32_t count = static_cast<uint32_t>(this->m_particles.size());
     uint32_t budget = kGroundBudget;
@@ -519,18 +531,38 @@ void CM2Ragdoll::RefreshGround(const C3Vector& anchor) {
         }
 
         float height = anchor.z;
+        bool found = false;
 
         if (this->m_params.ground) {
-            float found;
+            float hit;
 
-            if (this->m_params.ground(particle.pos, up, 12.0f, &found) && std::isfinite(found)) {
-                height = found;
+            if (this->m_params.ground(particle.pos, up, 12.0f, &hit) && std::isfinite(hit)) {
+                height = hit;
+                found = true;
+            }
+        }
+
+        // The slope, from the sample before this one: without it a body on a hillside lies on steps, and
+        // hops each time a particle crosses onto the next one. A rise too steep to be a slope is a ledge.
+        float slopeX = 0.0f;
+        float slopeY = 0.0f;
+        const float run = dx * dx + dy * dy;
+
+        if (found && particle.groundValid && particle.groundFound && run > 1.0e-4f && run < reach * reach * 16.0f) {
+            const float rise = height - particle.groundZ;
+
+            if (rise * rise <= 2.25f * run) {
+                slopeX = dx * rise / run;
+                slopeY = dy * rise / run;
             }
         }
 
         particle.groundX = particle.pos.x;
         particle.groundY = particle.pos.y;
         particle.groundZ = height;
+        particle.groundSlopeX = slopeX;
+        particle.groundSlopeY = slopeY;
+        particle.groundFound = found;
         particle.groundValid = true;
         budget--;
 
@@ -545,7 +577,8 @@ void CM2Ragdoll::Collide(Particle& particle) {
         return;
     }
 
-    float floor = particle.groundZ + particle.radius;
+    float floor = particle.groundZ + particle.groundSlopeX * (particle.pos.x - particle.groundX)
+        + particle.groundSlopeY * (particle.pos.y - particle.groundY) + particle.radius;
 
     if (particle.pos.z >= floor) {
         return;
@@ -559,8 +592,14 @@ void CM2Ragdoll::Collide(Particle& particle) {
     particle.prev.y = particle.pos.y - (particle.pos.y - particle.prev.y) * keep;
 }
 
-void CM2Ragdoll::Solve() {
+// soft < 0: a pass over the rigid sticks and the fold limits. Otherwise the joints are pulled that part of
+// the way back to the angles they started with (once a step, so it does not depend on the pass count).
+void CM2Ragdoll::Solve(float soft) {
     for (const Link& l : this->m_links) {
+        if ((soft >= 0.0f) != l.soft && !(soft < 0.0f && l.minRest > 0.0f)) {
+            continue;
+        }
+
         Particle& a = this->m_particles[l.a];
         Particle& b = this->m_particles[l.b];
         C3Vector delta = b.pos - a.pos;
@@ -572,12 +611,14 @@ void CM2Ragdoll::Solve() {
 
         float error;
 
-        if (l.stiffness >= 1.0f) {
+        if (soft >= 0.0f) {
+            error = (length - l.rest) * soft;
+        } else if (!l.soft) {
             error = length - l.rest;
         } else if (length < l.minRest) {
             error = length - l.minRest;
         } else {
-            error = (length - l.rest) * l.stiffness;
+            continue;
         }
 
         C3Vector move = delta * (error / (length * (a.invMass + b.invMass)));
@@ -629,6 +670,14 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
 
         const C3Vector target = from + move * (static_cast<float>(s + 1) / steps) + this->m_rootOffset;
 
+        // The joints hold their angles through the fall, then go slack: a body on the ground has nothing
+        // left that moves a hand back to where it was.
+        const float hold = this->m_params.bendStiffness * std::clamp(1.0f - (this->m_age - kHoldTime) / kSlackTime, 0.0f, 1.0f);
+
+        if (hold > 0.0f) {
+            this->Solve(1.0f - expf(-hold * h));
+        }
+
         for (uint32_t i = 0; i < kIterations; i++) {
             if (carried) {
                 // The server is moving the unit: the hips go with it and the rest trails behind.
@@ -646,7 +695,7 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
                 }
             }
 
-            this->Solve();
+            this->Solve(-1.0f);
 
             for (Particle& particle : this->m_particles) {
                 this->Collide(particle);
@@ -668,14 +717,32 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
             fastest = std::max(fastest, Dot(step, step) / (h * h));
         }
 
-        this->m_age += h;
+        this->m_age += dt / steps;      // real time: a slow frame rate must not keep a body awake longer
         this->m_calm = !carried && fastest < kCalmSpeedSq ? this->m_calm + 1 : 0;
     }
 
     this->RefreshGround(anchor);
     this->WritePose();
 
-    if ((this->m_age > 1.0f && this->m_calm > 45) || this->m_age > 12.0f) {
+    // The other sign of rest: nothing has gone anywhere for half a second, whatever its speed from step to
+    // step (a particle held up by its sticks is never quite still).
+    this->m_window += dt;
+
+    if (this->m_window >= 0.25f) {
+        const float still = 0.01f + 0.006f * this->m_size;
+        float moved = 0.0f;
+
+        for (Particle& particle : this->m_particles) {
+            const C3Vector way = particle.pos - particle.mark;
+            moved = std::max(moved, Dot(way, way));
+            particle.mark = particle.pos;
+        }
+
+        this->m_window = 0.0f;
+        this->m_still = !carried && moved < still * still ? this->m_still + 1 : 0;
+    }
+
+    if ((this->m_age > 1.0f && (this->m_calm > 45 || this->m_still >= 2)) || this->m_age > 12.0f) {
         this->m_asleep = true;
         s_active -= s_active ? 1 : 0;
     }

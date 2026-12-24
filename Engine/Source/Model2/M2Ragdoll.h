@@ -24,12 +24,13 @@ struct M2RagdollParams {
     // Speed (yd/s) given to the top of the body at the start; it fades to nothing at the lowest point.
     C3Vector push;
     float gravity = 19.29f;
-    float bendStiffness = 0.03f;    // how hard a joint is pulled back to the angle it had at the start (0..1)
+    float bendStiffness = 11.0f;    // how fast a joint goes back to the angle it had at the start, 1/s (0: it does not)
     float bendMinCos = 0.342f;      // cosine of the smallest angle a joint folds to (70 degrees)
     float drag = 1.2f;              // air drag, 1/s
     float friction = 0.55f;         // part of its sideways speed a particle on the ground loses each step
     float leash = 0.5f;             // how far the hips may rest from the anchor, in body sizes
     float radius = 0.09f;           // particle radius, in body sizes
+    uint32_t seed = 0;              // for the little disorder a body starts with; 0: a different one each time
 };
 
 class CM2Ragdoll {
@@ -52,11 +53,15 @@ class CM2Ragdoll {
     struct Particle {
         C3Vector pos;
         C3Vector prev;
+        C3Vector mark;          // where it was when the last rest window began
         float invMass;
         float radius;
         float groundX;
         float groundY;
         float groundZ;
+        float groundSlopeX;     // the ground's rise per yard around the sample
+        float groundSlopeY;
+        bool groundFound;       // false: nothing under it, the sample is the anchor's height
         bool groundValid;
     };
 
@@ -65,7 +70,7 @@ class CM2Ragdoll {
         uint16_t b;
         float rest;
         float minRest;      // never closer than this (0: no limit)
-        float stiffness;    // 1: rigid
+        bool soft;          // false: a rigid stick; true: a joint's pull back to its angle
     };
 
     struct Rot {
@@ -89,7 +94,7 @@ class CM2Ragdoll {
     CM2Ragdoll() = default;
     void Collide(Particle& particle);
     void RefreshGround(const C3Vector& anchor);
-    void Solve();
+    void Solve(float soft);
     void WritePose();
 
     M2RagdollParams m_params;
@@ -105,7 +110,9 @@ class CM2Ragdoll {
     float m_leash = 0.5f;
     float m_time = 0.0f;
     float m_age = 0.0f;
+    float m_window = 0.0f;
     uint32_t m_calm = 0;
+    uint32_t m_still = 0;
     uint32_t m_groundCursor = 0;
     bool m_asleep = false;
 
