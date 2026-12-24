@@ -194,8 +194,25 @@ void ReadBindings() {
 bool ReadXInput(uint32_t now, XINPUT_STATE& state) {
     using GetState = DWORD (WINAPI*)(DWORD, XINPUT_STATE*);
     static const auto getState = []() -> GetState {
-        HMODULE module = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        return module ? reinterpret_cast<GetState>(GetProcAddress(module, "XInputGetState")) : nullptr;
+        // xinput1_4 comes with Windows 8 and newer. Windows 7 has xinput9_1_0, and xinput1_3 once the
+        // DirectX runtime is installed. Loaded by full System32 path, which works on every version
+        // (LOAD_LIBRARY_SEARCH_SYSTEM32 needs an update that Windows 7 can lack).
+        static const wchar_t* const names[] = {L"\\xinput1_4.dll", L"\\xinput1_3.dll", L"\\xinput9_1_0.dll"};
+        wchar_t path[MAX_PATH];
+        const UINT length = GetSystemDirectoryW(path, MAX_PATH);
+        if (!length || length + 20 > MAX_PATH) {
+            return nullptr;
+        }
+        for (const wchar_t* name : names) {
+            wcscpy_s(path + length, MAX_PATH - length, name);
+            if (HMODULE module = LoadLibraryW(path)) {
+                if (auto found = reinterpret_cast<GetState>(GetProcAddress(module, "XInputGetState"))) {
+                    return found;
+                }
+                FreeLibrary(module);
+            }
+        }
+        return nullptr;
     }();
     if (!getState) {
         return false;
