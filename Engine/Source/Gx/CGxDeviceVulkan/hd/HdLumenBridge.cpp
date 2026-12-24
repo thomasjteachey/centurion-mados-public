@@ -15,6 +15,7 @@
 #include "WoW/Source/WorldClient/MapWeather.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/WorldClient/HD/HdLights.h"
+#include "Engine/Source/Model2/HdExtraLamps.h" // held lights follow the lamp hours
 #include "WoW/Source/WorldClient/MapArea.h"
 #include "WoW/Source/WorldClient/MapChunk.h"
 #include "Engine/Source/Model2/M2Scene.h"
@@ -375,7 +376,7 @@ void FillGameSpells(const float* camPos,double now) {
 // and models (HdLights and CM2Scene::SelectLights do), so Lumen adds them to WMO walls and interiors only.
 namespace { // the same unnamed namespace as RefreshPolicy, which calls FillNativeLights
 constexpr uint32_t kNativeLightId=0x04000000u,kNativeLightKind=0x0C000000u;
-struct NativeGather {const HD::Lumen::Source::LampMap* map=nullptr;float cam[3]={};std::vector<std::pair<float,HD::Lumen::Source::EffectLamp>> found;int dark=0,distant=0,lamps=0;};
+struct NativeGather {const HD::Lumen::Source::LampMap* map=nullptr;float cam[3]={};std::vector<std::pair<float,HD::Lumen::Source::EffectLamp>> found;int dark=0,distant=0,lamps=0;float night=1;};
 std::vector<HD::Lumen::Source::EffectLamp> lastNative;
 int lastNativeAge=1000;
 bool VisitNative(void* user,const HD::CachedLight& light) {
@@ -403,7 +404,7 @@ bool VisitNative(void* user,const HD::CachedLight& light) {
     // bright: a lit disc with an edge on the floor.
     const float spells=spellGain?std::clamp(spellGain->m_floatValue,0.f,4.f):1.f;
     if(!(spells>0.01f)) return true;
-    l.intensity=gain*std::min(top,4.f)/spells;
+    l.intensity=gain*std::min(top,4.f)*g.night/spells;
     l.nearYards=0.5f;
     l.surfaceReach=std::clamp(light.radius,3.f,reach); // HdLights: where colour / (0.7 d + 0.03 d^2) falls to 0.02
     g.found.push_back({d2,l});
@@ -417,8 +418,13 @@ void FillNativeLights(int map) {
     const auto* cat=HD::Lumen::Client::Catalogue();
     g.map=cat?cat->Map(map):nullptr;
     const auto& cam=DayNight::g_dnInfo.m_cameraPos;g.cam[0]=cam.x;g.cam[1]=cam.y;g.cam[2]=cam.z;
+    // Night only, on the map lamps' hours (21:30 to 6:00, HD::ExtraLamps::NightAtDay). Lumen adds lamp light up to full
+    // brightness over what the sun already gives a pixel: by day a sunlit floor takes nothing and a body's sun shadow
+    // takes it all, so the shadows next to a torch came out brighter than the floor round them.
+    g.night=HD::ExtraLamps::NightAtDay(DayNight::g_dnInfo.m_dayProgression);
     HD::CachedLightsInfo info{};
-    if(HD::ReadCachedLights(World::s_m2Scene,World::s_m2Scene->m_frameStamp,VisitNative,&g,info)) {
+    if(!(g.night>0.001f)) {lastNative.clear();lastNativeAge=0;}
+    else if(HD::ReadCachedLights(World::s_m2Scene,World::s_m2Scene->m_frameStamp,VisitNative,&g,info)) {
         std::sort(g.found.begin(),g.found.end(),[](const auto& a,const auto& b){return a.first<b.first;});
         if(g.found.size()>size_t(wanted)) g.found.resize(size_t(wanted));
         lastNative.clear();for(const auto& f:g.found) lastNative.push_back(f.second);
@@ -428,8 +434,8 @@ void FillNativeLights(int map) {
     static double lastInfo=-1;const double now=Seconds();
     if(nativeInfo&&(lastInfo<0||now-lastInfo>=0.5)) {
         lastInfo=now;char text[300];
-        int at=std::snprintf(text,sizeof text,"%s (age %d), scene frame %u, natives %u: dark %d, past 80 yd %d, catalogue lamps %d, kept %u; spell list %u, spells %d source %d",
-            lastNativeAge==0?"read":"missed",lastNativeAge,World::s_m2Scene->m_frameStamp,info.total,g.dark,g.distant,g.lamps,unsigned(lastNative.size()),unsigned(gameSpellLights.size()),spellsOn()?1:0,spellSource?spellSource->m_intValue:-1);
+        int at=std::snprintf(text,sizeof text,"night %.2f, %s (age %d), scene frame %u, natives %u: dark %d, past 80 yd %d, catalogue lamps %d, kept %u; spell list %u, spells %d source %d",
+            g.night,!(g.night>0.001f)?"day: off":lastNativeAge==0?"read":"missed",lastNativeAge,World::s_m2Scene->m_frameStamp,info.total,g.dark,g.distant,g.lamps,unsigned(lastNative.size()),unsigned(gameSpellLights.size()),spellsOn()?1:0,spellSource?spellSource->m_intValue:-1);
         if(!lastNative.empty()&&at>0&&at<int(sizeof text)) {
             const auto& l=lastNative.front();float d=0;for(int k=0;k<3;++k){float a=l.position[k]-g.cam[k];d+=a*a;}
             std::snprintf(text+at,sizeof text-at,"; nearest %.1f yd intensity %.2f reach %.1f",std::sqrt(d),l.intensity,l.surfaceReach);
