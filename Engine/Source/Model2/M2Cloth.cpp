@@ -605,9 +605,9 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
 
                     if (square < clear) {
                         // Out the cloth's own side, whichever side of the leg's middle it got to.
-                        const float near = Dot(out, normal);
-                        const float side = std::max(0.0f, square - near * near);
-                        p = Add(p, Mul(normal, std::max(0.0f, sqrtf(std::max(0.0f, clear - side)) - near)));
+                        const float ahead = Dot(out, normal);
+                        const float side = std::max(0.0f, square - ahead * ahead);
+                        p = Add(p, Mul(normal, std::max(0.0f, sqrtf(std::max(0.0f, clear - side)) - ahead)));
                     }
                 }
             }

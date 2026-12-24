@@ -243,11 +243,11 @@ Sheet MakeSheet(const M2Data& data, const M2SkinProfile& skin, const std::vector
     }
 
     if (parts > 1) {
-        const float near = kBridge * size;
+        const float bridge = kBridge * size;
         Cells around(sheet.spot.size());
 
         for (const C3Vector& p : sheet.spot) {
-            around.Add(Grid(p.x, near), Grid(p.y, near), Grid(p.z, near));
+            around.Add(Grid(p.x, bridge), Grid(p.y, bridge), Grid(p.z, bridge));
         }
 
         struct Bridge {
@@ -266,7 +266,7 @@ Sheet MakeSheet(const M2Data& data, const M2SkinProfile& skin, const std::vector
             for (int32_t dx = -1; dx <= 1; dx++) {
                 for (int32_t dy = -1; dy <= 1; dy++) {
                     for (int32_t dz = -1; dz <= 1; dz++) {
-                        for (uint32_t other = around.First(Grid(p.x, near) + dx, Grid(p.y, near) + dy, Grid(p.z, near) + dz); other != 0xFFFFFFFF; other = around.next[other]) {
+                        for (uint32_t other = around.First(Grid(p.x, bridge) + dx, Grid(p.y, bridge) + dy, Grid(p.z, bridge) + dz); other != 0xFFFFFFFF; other = around.next[other]) {
                             if (part[other] >= part[s]) {
                                 continue;
                             }
@@ -274,7 +274,7 @@ Sheet MakeSheet(const M2Data& data, const M2SkinProfile& skin, const std::vector
                             const C3Vector d = sheet.spot[other] - p;
                             const float square = Dot(d, d);
 
-                            if (square >= near * near) {
+                            if (square >= bridge * bridge) {
                                 continue;
                             }
 
@@ -552,11 +552,11 @@ std::vector<uint32_t> Spread(const Sheet& sheet, const std::vector<float>& reach
     auto choose = [&](const std::vector<uint32_t>& from, uint32_t limit, float least) {
         while (chosen.size() < limit) {
             uint32_t best = 0xFFFFFFFF;
-            float far = least;
+            float farthest = least;
 
             for (uint32_t s : from) {
-                if (away[s] > far) {
-                    far = away[s];
+                if (away[s] > farthest) {
+                    farthest = away[s];
                     best = s;
                 }
             }

@@ -194,15 +194,15 @@ void UnitCloth::PreAnimate(CGUnit_C* unit) {
         s_crowd.push_back(distance);
     }
 
-    const bool near = distance <= (model->m_cloth ? s_cutoff * kKeep : s_cutoff);
+    const bool close = distance <= (model->m_cloth ? s_cutoff * kKeep : s_cutoff);
 
     if (!model->m_cloth) {
-        if (!near) {
+        if (!close) {
             return;
         }
 
         model->SetCloth(new CM2Cloth(model));
-    } else if (!near && model->m_cloth->Faded() <= 0.0f) {
+    } else if (!close && model->m_cloth->Faded() <= 0.0f) {
         model->SetCloth(nullptr);
         return;
     }
@@ -219,6 +219,6 @@ void UnitCloth::PreAnimate(CGUnit_C* unit) {
         params.wind = WindAt(at);
     }
 
-    model->m_cloth->Fade(near ? 1.0f : 0.0f);
+    model->m_cloth->Fade(close ? 1.0f : 0.0f);
     s_active += model->m_cloth->Prepare(params) ? 1 : 0;
 }
