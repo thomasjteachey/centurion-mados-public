@@ -22,6 +22,9 @@ Realm/Modules/CenturionGamePadHUD.lua
 Realm/Modules/CenturionGamePadRadialArt.lua
 Realm/Modules/CenturionGamePadRadial.lua
 Realm/Modules/CenturionGamePadInteract.lua
+Realm/Modules/CenturionCombatInput.lua
+Realm/Modules/CenturionSoftTarget.lua
+Realm/Modules/CenturionCombatInputOptions.lua
 Realm/Modules/CenturionNameLimits.lua
 Realm/Modules/CenturionLFDGuard.lua
 Realm/Modules/CenturionArenaStealth.lua

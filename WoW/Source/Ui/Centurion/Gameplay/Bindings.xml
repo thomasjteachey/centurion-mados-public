@@ -11,4 +11,11 @@
 	<Binding name="CENTURIONPET_STAY">
 		PetWait();
 	</Binding>
+	<ModifiedClick action="MOUSEOVERCAST" default="NONE"/>
+	<Binding name="INTERACTTARGET" replace="true">
+		C_PlayerInteractionManager.InteractUnit("anyinteract");
+	</Binding>
+	<Binding name="INTERACTMOUSEOVER" replace="true">
+		local used = C_PlayerInteractionManager.InteractUnit("mouseover") or C_PlayerInteractionManager.InteractUnit("anyinteract");
+	</Binding>
 </Bindings>
