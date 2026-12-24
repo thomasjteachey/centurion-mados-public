@@ -1,4 +1,5 @@
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/Object/Unit.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/Ui/CGWorldStateInfo.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
@@ -27,14 +29,30 @@ namespace {
 constexpr uint32_t kMaxActive = 10;         // bodies still moving at once; further deaths play the animation
 constexpr float kMaxDistance = 70.0f;       // yd from the camera
 constexpr uint32_t kPendingMs = 2000;
+constexpr uint32_t kBlowMs = 1000;
+
+// Both as the server has them (DeathThrow.h and .cpp): the world state that tells its
+// Centurion.DeathThrow.Scale, and the overkill, as a part of full health, that throws hardest.
+constexpr int32_t kScaleWorldState = 45100;
+constexpr float kFullOverkill = 0.5f;
+
+struct Blow {
+    WOWGUID victim;
+    WOWGUID attacker;
+    int32_t overkill;
+    uint32_t time;
+};
 
 struct Pending {
     WOWGUID guid;
     uint32_t time;
+    WOWGUID attacker;       // none: nobody's blow, or one that only just killed
+    float overkill;         // as a part of the unit's full health
 };
 
 CVar* s_ragdollDeaths;
 CVar* s_ragdollTune;
+std::vector<Blow> s_blows;
 std::vector<Pending> s_pending;
 std::vector<WOWGUID> s_forced;      // self-test harness: units made limp while alive
 
@@ -48,7 +66,20 @@ bool Forced(const WOWGUID& guid) {
     return false;
 }
 
-// "bend=11,fold=70,drag=1.2,friction=0.55,leash=0.5,radius=0.09,push=2,lift=0.4": only what is named changes.
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+struct Thrown {
+    WOWGUID guid;
+    float overkill;
+    float strength;
+    float scale;
+    C3Vector push;
+};
+
+Thrown s_lastThrown;                // self-test harness: the last body's start
+#endif
+
+// "bend=11,fold=70,drag=1.2,friction=0.55,leash=0.5,radius=0.09,topple=1.2,push=2.2,lift=0.6": only what is
+// named changes.
 float Tune(const char* name, float value) {
     const char* text = s_ragdollTune ? s_ragdollTune->m_stringValue.m_str : nullptr;
 
@@ -85,12 +116,58 @@ bool Ground(const C3Vector& pos, float up, float down, float* height) {
     return true;
 }
 
-bool TakePending(const WOWGUID& guid) {
+// The server's Centurion.DeathThrow.Scale; 1 where the server says nothing of it.
+float ServerScale() {
+    const int32_t value = GetWorldState(kScaleWorldState);
+    return value > 0 ? std::min(static_cast<float>(value - 1) * 0.001f, 5.0f) : 1.0f;
+}
+
+// The server's own reckoning of how hard this blow throws this body (DeathThrow::OnUnitKilled): 0 to 1.5.
+float Strength(const CGUnit_C* unit, float overkill) {
+    const float reach = unit->m_unit->m_unitFieldCombatreach;
+    const float size = reach > 1.5f ? 1.5f / reach : 1.0f;
+    return 1.5f * sqrtf(std::min(overkill / kFullOverkill, 1.0f)) * size;
+}
+
+// Level, unit length: away from the killer; without one, or right on top of it, backwards.
+bool ThrowDirection(const CM2Model* model, const WOWGUID& attacker, float* x, float* y) {
+    const C44Matrix& world = model->m_worldTransform;
+
+    if (attacker.m_guid) {
+        CGUnit_C* killer = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(attacker, TYPEMASK_UNIT, __FILE__, __LINE__));
+
+        if (killer) {
+            const C3Vector from = killer->GetPosition();
+            const float dx = world.d0 - from.x;
+            const float dy = world.d1 - from.y;
+            const float distance = sqrtf(dx * dx + dy * dy);
+
+            if (distance > 0.05f) {
+                *x = dx / distance;
+                *y = dy / distance;
+                return true;
+            }
+        }
+    }
+
+    const float length = sqrtf(world.a0 * world.a0 + world.a1 * world.a1);
+
+    if (length <= 1.0e-5f) {
+        return false;
+    }
+
+    *x = -world.a0 / length;
+    *y = -world.a1 / length;
+    return true;
+}
+
+bool TakePending(const WOWGUID& guid, Pending* taken) {
     const uint32_t now = FrameTime::s_curTimeMs;
     bool found = false;
 
     for (size_t i = s_pending.size(); i-- > 0;) {
         if (s_pending[i].guid == guid) {
+            *taken = s_pending[i];
             found = true;
         } else if (now - s_pending[i].time < kPendingMs) {
             continue;
@@ -158,7 +235,7 @@ int32_t Script_QaRagdoll(lua_State* L) {
         s_forced.clear();
     } else if (Script_GetGUIDFromToken(token, guid, false) && !Forced(guid)) {
         s_forced.push_back(guid);
-        s_pending.push_back(Pending{guid, FrameTime::s_curTimeMs});
+        s_pending.push_back(Pending{guid, FrameTime::s_curTimeMs, WOWGUID{}, 0.0f});
     }
 
     return 0;
@@ -204,6 +281,21 @@ int32_t Script_QaRagdollInfo(lua_State* L) {
     lua_pushnumber(L, model->m_worldTransform.d2);
     return 9;
 }
+
+// MadosQARagdollThrow(): the last body made: its GUID, the overkill that killed it as a part of its full health,
+// the strength and the server's scale, and the push it got (x, y, z).
+int32_t Script_QaRagdollThrow(lua_State* L) {
+    char guid[24];
+    snprintf(guid, sizeof(guid), "0x%016llX", static_cast<unsigned long long>(s_lastThrown.guid.m_guid));
+    lua_pushstring(L, guid);
+    lua_pushnumber(L, s_lastThrown.overkill);
+    lua_pushnumber(L, s_lastThrown.strength);
+    lua_pushnumber(L, ServerScale());
+    lua_pushnumber(L, s_lastThrown.push.x);
+    lua_pushnumber(L, s_lastThrown.push.y);
+    lua_pushnumber(L, s_lastThrown.push.z);
+    return 7;
+}
 #endif
 
 }
@@ -211,7 +303,7 @@ int32_t Script_QaRagdollInfo(lua_State* L) {
 void UnitRagdoll::RegisterCVars() {
     if (!s_ragdollDeaths) {
         s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: 1 = units die as limp bodies, 0 = the death animation", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
-        s_ragdollTune = CVar::Register("ragdollTune", "Claude RAGDOLL: tuning for the next bodies, name=value pairs separated by commas (bend, fold, drag, friction, leash, radius, push, lift); empty = the defaults", 0, "", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+        s_ragdollTune = CVar::Register("ragdollTune", "Claude RAGDOLL: tuning for the next bodies, name=value pairs separated by commas (bend, fold, drag, friction, leash, radius, topple, push, lift); empty = the defaults", 0, "", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
 }
 
@@ -220,7 +312,23 @@ void UnitRagdoll::RegisterScripts() {
     FrameScript_RegisterFunction("MadosQARagdollSecure", &Script_QaSecure);
     FrameScript_RegisterFunction("MadosQARagdoll", &Script_QaRagdoll);
     FrameScript_RegisterFunction("MadosQARagdollInfo", &Script_QaRagdollInfo);
+    FrameScript_RegisterFunction("MadosQARagdollThrow", &Script_QaRagdollThrow);
 #endif
+}
+
+void UnitRagdoll::OnBlow(const WOWGUID& victim, const WOWGUID& attacker, int32_t overkill) {
+    if (overkill <= 0 || !Enabled()) {
+        return;
+    }
+
+    const uint32_t now = FrameTime::s_curTimeMs;
+    s_blows.erase(std::remove_if(s_blows.begin(), s_blows.end(), [&](const Blow& blow) {
+        return blow.victim == victim || now - blow.time >= kBlowMs;
+    }), s_blows.end());
+
+    if (s_blows.size() < 64) {
+        s_blows.push_back(Blow{victim, attacker, overkill, now});
+    }
 }
 
 void UnitRagdoll::OnDeath(CGUnit_C* unit) {
@@ -228,7 +336,23 @@ void UnitRagdoll::OnDeath(CGUnit_C* unit) {
         return;
     }
 
-    s_pending.push_back(Pending{unit->m_obj->m_guid, FrameTime::s_curTimeMs});
+    Pending pending{unit->m_obj->m_guid, FrameTime::s_curTimeMs, WOWGUID{}, 0.0f};
+
+    for (size_t i = 0; i < s_blows.size(); i++) {
+        if (s_blows[i].victim == pending.guid) {
+            const uint32_t health = unit->m_unit->m_unitFieldMaxhealth;
+
+            if (pending.time - s_blows[i].time < kBlowMs && health) {
+                pending.attacker = s_blows[i].attacker;
+                pending.overkill = static_cast<float>(s_blows[i].overkill) / static_cast<float>(health);
+            }
+
+            s_blows.erase(s_blows.begin() + i);
+            break;
+        }
+    }
+
+    s_pending.push_back(pending);
 }
 
 void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
@@ -238,7 +362,8 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         return;
     }
 
-    const bool pending = !s_pending.empty() && TakePending(unit->m_obj->m_guid);
+    Pending death{};
+    const bool pending = !s_pending.empty() && TakePending(unit->m_obj->m_guid, &death);
 
     if (!model->m_ragdoll && !pending) {
         return;
@@ -255,18 +380,23 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
             return;
         }
 
-        // The body starts from the pose the unit died in and topples backwards; a unit the server throws
-        // is carried off by its own movement.
+        // The body starts from the pose the unit died in and topples away from its killer, the harder the more
+        // the blow overkilled it. The server throws the unit itself by the same reckoning, and the unit's
+        // movement carries the body along; its scale stretches a throw's length, so speeds take the root.
         M2RagdollParams params;
         params.ground = &Ground;
-        const C44Matrix& world = model->m_worldTransform;
-        const float length = sqrtf(world.a0 * world.a0 + world.a1 * world.a1);
+        const float strength = Strength(unit, death.overkill);
+        const float thrown = strength * sqrtf(ServerScale());
+        float x, y;
 
-        const float push = Tune("push", 2.0f);
-
-        if (length > 1.0e-5f) {
-            params.push = C3Vector(-world.a0 / length * push, -world.a1 / length * push, Tune("lift", 0.4f));
+        if (ThrowDirection(model, death.attacker, &x, &y)) {
+            const float push = Tune("topple", 1.2f) + Tune("push", 2.2f) * thrown;
+            params.push = C3Vector(x * push, y * push, 0.2f + Tune("lift", 0.6f) * thrown);
         }
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+        s_lastThrown = Thrown{death.guid, death.overkill, strength, ServerScale(), params.push};
+#endif
 
         params.bendStiffness = Tune("bend", params.bendStiffness);
         params.bendMinCos = cosf(Tune("fold", 70.0f) * 0.017453292f);

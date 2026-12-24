@@ -20,6 +20,9 @@ constexpr float kCarrySpeed = 0.6f;        // yd/s: the anchor moving faster tha
 constexpr float kCalmSpeedSq = 0.02f;      // (yd/s)^2
 constexpr uint32_t kGroundBudget = 12;     // ground rays a frame once the body is made
 constexpr float kMaxSize = 12.0f;          // yd: anything bigger falls by its own animation
+constexpr float kLaunchShare = 0.8f;       // a blow sends the whole body off, not only the hips: this much of the unit's speed
+constexpr float kSlideSpeed = 6.0f;         // yd/s: a body lands no faster than this, or its limbs outrun the hips
+constexpr float kJump = 4.0f;              // yd in one frame: the unit was put somewhere else, not thrown there
 constexpr float kLimbShare = 0.03f;        // a part carrying this much of the mesh is a limb or a head, not a finger
 constexpr float kTrunkFold = -0.77f;       // cosine of the smallest angle inside the trunk (140 degrees)
 constexpr float kHipFold = -0.17f;         // and between the trunk and a leg (100 degrees)
@@ -692,7 +695,51 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
         return;
     }
 
+    if (Len(move) > kJump) {
+        for (Particle& particle : this->m_particles) {
+            particle.pos += move;
+            particle.prev += move;
+            particle.mark += move;
+        }
+
+        this->RefreshGround(anchor);
+        this->WritePose();
+        return;
+    }
+
     const bool carried = Len(move) > kCarrySpeed * dt;
+    const float speed = carried ? sqrtf(move.x * move.x + move.y * move.y) / dt : 0.0f;
+
+    const float up = carried ? move.z / dt : 0.0f;
+
+    if (speed > this->m_launch || up > this->m_launchUp) {
+        C3Vector launch(0.0f, 0.0f, std::max(up - this->m_launchUp, 0.0f) * kLaunchShare * this->m_time);
+
+        if (speed > this->m_launch) {
+            const float gain = kLaunchShare * (speed - this->m_launch) / (speed * dt) * this->m_time;
+            launch.x = move.x * gain;
+            launch.y = move.y * gain;
+        }
+
+        for (Particle& particle : this->m_particles) {
+            particle.prev -= launch;
+        }
+
+        this->m_launch = std::max(this->m_launch, speed);
+        this->m_launchUp = std::max(this->m_launchUp, up);
+    } else if (!carried) {
+        if (this->m_launch > kSlideSpeed) {
+            const float lost = 1.0f - kSlideSpeed / this->m_launch;
+
+            for (Particle& particle : this->m_particles) {
+                particle.prev += (particle.pos - particle.prev) * lost;
+            }
+        }
+
+        this->m_launch = 0.0f;
+        this->m_launchUp = 0.0f;
+    }
+
     const uint32_t steps = std::clamp(static_cast<uint32_t>(ceilf(dt * 60.0f)), 1u, 4u);
     const float h = std::min(dt / steps, 1.0f / 60.0f);
     Particle& root = this->m_particles[0];

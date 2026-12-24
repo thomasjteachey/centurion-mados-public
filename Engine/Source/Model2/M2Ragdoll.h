@@ -105,6 +105,8 @@ class CM2Ragdoll {
     std::vector<C44Matrix> m_bind;          // bind pose -> world at the start
     std::vector<C44Matrix> m_world;         // bind pose -> world now
     C3Vector m_anchor;
+    float m_launch = 0.0f;                  // yd/s: the speed along the ground the whole body got as its unit took off
+    float m_launchUp = 0.0f;                // and the speed upwards
     C3Vector m_rootOffset;
     float m_size = 1.0f;
     float m_leash = 0.5f;

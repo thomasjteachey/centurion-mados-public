@@ -11,6 +11,7 @@
 #include "Engine/Source/Tempest/CMath.h"
 #include "Engine/Source/Tempest/CRandom.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
+#include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Client.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
@@ -3624,6 +3625,7 @@ int32_t Packet_SMSG_SPELLDAMAGESHIELD(void* param, NETMESSAGE msgId, uint32_t ti
     msg->Get(overkill);
     uint32_t schoolMask = 0;
     msg->Get(schoolMask);
+    UnitRagdoll::OnBlow(casterGuid, victimGuid, static_cast<int32_t>(overkill)); // Claude RAGDOLL: the thorns' victim is the caster
     UnitCombatLogDamageShield(victimGuid, casterGuid, spellId, damage, overkill, schoolMask);
     CGUnit_C* caster = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(casterGuid, TYPEMASK_UNIT, __FILE__, __LINE__));
 

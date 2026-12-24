@@ -2,6 +2,7 @@
 #include <cstring>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
@@ -2543,6 +2544,7 @@ int32_t CombatLog::HandleSpellNonMeleeDamageLog(CDataStore* msg, int32_t timeOff
     msg->Get(hitInfo);
     uint8_t debug = 0;
     msg->Get(debug);
+    UnitRagdoll::OnBlow(target, caster, static_cast<int32_t>(overkill)); // Claude RAGDOLL
 
     bool crit = (hitInfo & 0x2) != 0;
     uint32_t flags = crit ? 0x200 : 0;
