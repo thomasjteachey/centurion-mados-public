@@ -253,10 +253,15 @@ float4 LowRes(float2 local,float viewZ,out float3 halo){
  if(cls<1||cls>4)result=float3(1,0,1);else if(!covered)result=float3(0,.35,1);else if(!any(irr>0))result=before*.3;
  else{float3 g=PointGain(Light.Load(int3(id.xy,0)).rgb,irr)*LvConstants[10].x;float m=max(g.r,max(g.g,g.b));
  result=m<.002?float3(1,0,0):float3(0,.25+.75*saturate(m*4),0);}}
- else if(covered&&cls>=1&&cls<=4){float3 albedo=material.rgb;float3 lit=Light.Load(int3(id.xy,0)).rgb;
+ else if(covered&&cls>=1&&cls<=4){float3 albedo=material.rgb;
  float3 irradiance=max(Lamps.Load(int3((int2)local,0)).rgb,0);
  // Preserve the already rendered scene; add only the selected lamp delta to its real material.
- if(any(irradiance>0))result=Gamma(Linear(before)+Linear(albedo)*PointGain(lit,irradiance)*LvConstants[10].x);
+ // Claude SHADE1: the light already on the pixel is read from the finished picture (before / albedo), not from the
+ // G-buffer light term. The G-buffer term misses sun/moon shadows and baked colour, so under a strong lamp a shadow took
+ // more light than the lit floor beside it and came out brighter. From the picture, a darker pixel never ends brighter.
+ if(any(irradiance>0)){float3 seen=Linear(before),material3=Linear(albedo);
+ float3 already=sqrt(saturate(seen/max(material3,1e-4)));
+ result=Gamma(seen+material3*PointGain(already,irradiance)*LvConstants[10].x);}
  }}
  if(LvConstants[9].y>0||LvConstants[9].z>0){float3 halo;float4 fog=LowRes(local,z,halo);
  float opacity=LvConstants[9].y>0?saturate(fog.a):0;float3 radiance=LvConstants[9].y>0?max(fog.rgb,0):0;
