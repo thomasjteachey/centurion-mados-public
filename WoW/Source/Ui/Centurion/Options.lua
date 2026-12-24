@@ -309,7 +309,8 @@ function Section:Slider(name, label, lo, hi, step, fmt, get, set, column)
     else
         -- its caption sits above the bar, the range below it
         self.sliderRow = self.used + 20
-        self:Place(slider, 17, 8, 20)
+        -- (clear of the left column's longest line on a page with two)
+        self:Place(slider, 17, self.panel.columns and 14 or 8, 20)
         self.used = self.used + 12
         self:SetHeight(self.used)
         Restack(self.panel)
