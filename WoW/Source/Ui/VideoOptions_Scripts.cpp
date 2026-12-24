@@ -544,6 +544,16 @@ static int32_t Script_GetMadosVideoRecommendation(lua_State* L) {
         lua_pushstring(L, option.values[level]);
         lua_setfield(L, -2, option.name);
     }
+    // Claude AUTOCAP: the caps that change this level's preset, committed after the stock controls (see the Lua).
+    for (const auto& cap : MadosGraphics::autoCaps) {
+        const char* preset = nullptr;
+        for (const auto& option : MadosGraphics::settings)
+            if (!SStrCmpI(option.name, cap.name, STORM_MAX_STR)) preset = option.values[level];
+        const char* value = MadosGraphics::AutoValue(cap.name, preset);
+        if (preset && !SStrCmpI(value, preset, STORM_MAX_STR)) continue;
+        lua_pushstring(L, value);
+        lua_setfield(L, -2, cap.name);
+    }
     return 2;
 }
 #endif

@@ -24,6 +24,7 @@ local function Read(name)
 end
 
 local pending, edits, sliders = {}, {}, {}
+local capping = false -- Claude AUTOCAP
 local function Refresh()
     for _, slider in ipairs(sliders) do slider:Refresh() end
 end
@@ -54,6 +55,24 @@ button:SetScript("OnClick", function()
     pending = hd
     -- Auto Detect owns only the keys it recommends. Keep other manual edits.
     for name in pairs(hd) do edits[name] = nil end
+    -- Claude AUTOCAP: hd also carries the caps on stock settings (farclip, extShadowQuality). Show them on the stock
+    -- sliders; moving one of those sliders afterwards drops the cap, so a player's own choice wins.
+    capping = true
+    for _, control in ipairs(effects.controls or {}) do
+        local value = control.cvar and hd[control.cvar]
+        if value and control.GetMinMaxValues and control.SetValue then
+            local low, high = control:GetMinMaxValues()
+            value = tonumber(value)
+            if value and low and high and value >= low and value <= high then control:SetValue(value) end
+        end
+        if control.cvar and not control.autoCapHooked and control.HookScript and control.GetMinMaxValues then
+            control.autoCapHooked = true
+            control:HookScript("OnValueChanged", function(self)
+                if not capping then pending[self.cvar] = nil end
+            end)
+        end
+    end
+    capping = false
     Refresh()
     result:SetText(_G["VIDEO_QUALITY_LABEL"..quality] or tostring(quality))
     VideoOptionsFrameApply:Enable()

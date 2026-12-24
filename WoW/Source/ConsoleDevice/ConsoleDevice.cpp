@@ -82,13 +82,16 @@ void ConfigureFirstLaunch(CVar* request, bool saved, const CGxFormat& format) {
         const auto level = MadosGraphics::Recommend(hw);
         // Seed unregistered variables exactly as SET lines from Config.wtf.
         // Registration then applies normal validation, callbacks and defaults.
-        for (const auto& option : MadosGraphics::settings) {
-            const char* value = option.values[level];
-            if (CVar* var = CVar::Lookup(option.name))
+        auto seed = [](const char* name, const char* value) {
+            if (CVar* var = CVar::Lookup(name))
                 var->Set(value, true, false, false, true);
             else
-                CVar::Register(option.name, "", 0, value, nullptr, CATEGORY_DEFAULT, true, nullptr, false);
-        }
+                CVar::Register(name, "", 0, value, nullptr, CATEGORY_DEFAULT, true, nullptr, false);
+        };
+        for (const auto& option : MadosGraphics::settings)
+            seed(option.name, MadosGraphics::AutoValue(option.name, option.values[level])); // Claude AUTOCAP
+        for (const auto& cap : MadosGraphics::autoCaps)
+            if (!MadosGraphics::InSettings(cap.name)) seed(cap.name, MadosGraphics::AutoValue(cap.name, nullptr));
         const char* names[] = {"Low", "Fair", "Good", "High", "Ultra"};
         GxLog("Mados auto-detect %s, %ux%u, %u threads, %u MiB RAM, %u MiB local, discrete=%d",
               names[level], hw.width, hw.height, hw.threads, hw.ramMiB, hw.localMiB, int(hw.discrete));

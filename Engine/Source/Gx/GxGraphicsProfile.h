@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 
 namespace MadosGraphics {
 struct Hardware {
@@ -61,6 +63,29 @@ inline constexpr Setting settings[] = {
     {"hdBloom",               {"0","0","0","1","1"}},
     {"hdSunShadows",          {"0","0","1","1","1"}} // Claude SUNON (23 dec 2026): HD sun shadows from Good up (owner)
 };
+
+// Claude AUTOCAP (23 dec 2026, owner): what auto-detect (first launch and the Auto Detect button) never goes above,
+// for a steady frame rate on a client held back by its main thread. A preset or slider the player picks keeps its value.
+// max < 0: auto-detect always sets value.
+struct AutoCap { const char* name; float max; const char* value; };
+inline constexpr AutoCap autoCaps[] = {
+    {"farclip",          727.0f, "727"},
+    {"extShadowQuality", 4.0f,   "4"},
+    {"hdShadowFarEvery", -1.0f,  "8"},
+};
+// The value auto-detect sets for name when its preset says preset (nullptr = not in the preset table).
+inline const char* AutoValue(const char* name, const char* preset) {
+    for (const auto& cap : autoCaps) {
+        if (std::strcmp(cap.name, name)) continue;
+        if (cap.max < 0.0f || !preset || std::atof(preset) > cap.max) return cap.value;
+        return preset;
+    }
+    return preset;
+}
+inline bool InSettings(const char* name) {
+    for (const auto& option : settings) if (!std::strcmp(option.name, name)) return true;
+    return false;
+}
 
 enum Action { Skip, Preserve, Detect };
 inline Action Plan(int request, bool saved) {
