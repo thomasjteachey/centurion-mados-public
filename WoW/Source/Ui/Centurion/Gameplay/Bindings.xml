@@ -11,4 +11,7 @@
 	<Binding name="CENTURIONPET_STAY">
 		PetWait();
 	</Binding>
+	<Binding name="TOGGLECOOLDOWNVIEWERSETTINGS" header="COOLDOWNVIEWER">
+		ToggleCooldownViewerSettings();
+	</Binding>
 </Bindings>

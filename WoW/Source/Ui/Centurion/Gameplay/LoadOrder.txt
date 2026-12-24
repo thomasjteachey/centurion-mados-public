@@ -75,6 +75,10 @@ Realm/Modules/CENTURION_ZoneBands.lua
 Realm/Modules/CENTURION_Options.lua
 Realm/Modules/CenturionSwingTimerArt.lua
 Realm/Modules/CenturionSwingTimer.lua
+Realm/Modules/CenturionCooldownViewerArt.lua
+Realm/Modules/CenturionCooldownViewerData.lua
+Realm/Modules/CenturionCooldownViewer.lua
+Realm/Modules/CenturionCooldownViewerSettings.lua
 Realm/Modules/CenturionEditMode.lua
 Nameplates/Nameplates.lua
 Nameplates/PlayerCastBar.lua
