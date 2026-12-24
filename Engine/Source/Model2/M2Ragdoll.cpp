@@ -1,0 +1,756 @@
+#include "Engine/Source/Model2/M2Ragdoll.h"
+#include <algorithm>
+#include <cmath>
+#include "Engine/Source/Model2/M2Data.h"
+#include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Shared.h"
+
+// Claude RAGDOLL: see M2Ragdoll.h.
+
+uint32_t CM2Ragdoll::s_active = 0;
+
+namespace {
+
+constexpr uint32_t kMaxBodies = 40;
+constexpr uint32_t kIterations = 6;
+constexpr float kMinShare = 0.004f;        // a bone carrying less of the mesh than this rides on its parent
+constexpr float kRootShare = 0.02f;
+constexpr float kBendStiffness = 0.03f;    // how hard a joint is pulled back to the angle it had at the start
+constexpr float kBendMinCos = 0.342f;      // a joint folds no further than 70 degrees
+constexpr float kCarrySpeed = 0.6f;        // yd/s: the anchor moving faster than this carries the body with it
+constexpr float kCalmSpeedSq = 0.02f;      // (yd/s)^2
+constexpr uint32_t kGroundBudget = 12;     // ground rays a frame once the body is made
+
+float Dot(const C3Vector& a, const C3Vector& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+C3Vector Cross(const C3Vector& a, const C3Vector& b) {
+    return C3Vector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+float Len(const C3Vector& a) {
+    return sqrtf(Dot(a, a));
+}
+
+bool Unit(const C3Vector& a, C3Vector& out) {
+    float len = Len(a);
+    if (!(len > 1.0e-5f)) return false;
+    out = a * (1.0f / len);
+    return true;
+}
+
+bool Finite(const C3Vector& a) {
+    return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z);
+}
+
+// The shortest distance two ends of a joint may come to: sides a and b, folded to the smallest angle allowed.
+float FoldedDistance(float a, float b) {
+    return sqrtf(std::max(0.0f, a * a + b * b - 2.0f * a * b * kBendMinCos));
+}
+
+// An orthonormal frame from two directions that are not parallel.
+bool MakeFrame(const C3Vector& a, const C3Vector& b, C3Vector* frame) {
+    if (!Unit(a, frame[0])) return false;
+    if (!Unit(Cross(a, b), frame[2])) return false;
+    frame[1] = Cross(frame[2], frame[0]);
+    return true;
+}
+
+}
+
+C3Vector CM2Ragdoll::Rot::Apply(const C3Vector& v) const {
+    return this->r[0] * v.x + this->r[1] * v.y + this->r[2] * v.z;
+}
+
+uint32_t CM2Ragdoll::ActiveCount() {
+    return s_active;
+}
+
+CM2Ragdoll::~CM2Ragdoll() {
+    if (!this->m_asleep && s_active) {
+        s_active--;
+    }
+}
+
+bool CM2Ragdoll::Asleep() const {
+    return this->m_asleep;
+}
+
+uint32_t CM2Ragdoll::BoneCount() const {
+    return static_cast<uint32_t>(this->m_world.size());
+}
+
+const C44Matrix* CM2Ragdoll::World() const {
+    return this->m_world.data();
+}
+
+CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
+    if (!model || !(model->m_fFlags & 1) || (model->m_fFlags & 0x1000) || !model->m_shared || !model->m_scene || !model->m_boneMatrices) {
+        return nullptr;
+    }
+
+    const M2Data* data = model->m_shared->m_data;
+    const uint32_t boneCount = data ? data->m_bones.m_count : 0;
+
+    if (boneCount < 4 || boneCount >= 0x7FFF) {
+        return nullptr;
+    }
+
+    // The skeleton: parents first.
+    std::vector<int32_t> parent(boneCount);
+    std::vector<uint32_t> depth(boneCount, 0);
+
+    for (uint32_t b = 0; b < boneCount; b++) {
+        uint32_t p = data->m_bones[b].m_parentIndex;
+        parent[b] = p < boneCount && p != b ? static_cast<int32_t>(p) : -1;
+    }
+
+    for (uint32_t b = 0; b < boneCount; b++) {
+        uint32_t steps = 0;
+
+        for (int32_t p = parent[b]; p >= 0; p = parent[p]) {
+            if (++steps > boneCount) {
+                return nullptr;     // a loop in the parents
+            }
+        }
+
+        depth[b] = steps;
+    }
+
+    std::vector<uint32_t> order(boneCount);
+
+    for (uint32_t b = 0; b < boneCount; b++) {
+        order[b] = b;
+    }
+
+    std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return depth[a] < depth[b]; });
+
+    // How much of the mesh each bone carries, alone and with everything below it.
+    std::vector<float> own(boneCount, 0.0f);
+    float total = 0.0f;
+
+    for (uint32_t v = 0; v < data->m_vertices.m_count; v++) {
+        const M2Vertex& vertex = data->m_vertices[v];
+
+        for (uint32_t k = 0; k < 4; k++) {
+            uint32_t weight = vertex.m_weights[k];
+            uint32_t bone = vertex.m_indices[k];
+
+            if (weight && bone < boneCount) {
+                own[bone] += static_cast<float>(weight);
+                total += static_cast<float>(weight);
+            }
+        }
+    }
+
+    if (!(total > 0.0f)) {
+        return nullptr;
+    }
+
+    std::vector<float> subtree(own);
+
+    for (uint32_t i = boneCount; i-- > 0;) {
+        uint32_t b = order[i];
+
+        if (parent[b] >= 0) {
+            subtree[parent[b]] += subtree[b];
+        }
+    }
+
+    CM2Ragdoll* rag = new CM2Ragdoll();
+    rag->m_params = params;
+    rag->m_bind.resize(boneCount);
+    rag->m_world.resize(boneCount);
+
+    std::vector<C3Vector> pivot(boneCount);
+    const C44Matrix& viewInv = model->m_scene->m_viewInv;
+
+    for (uint32_t b = 0; b < boneCount; b++) {
+        rag->m_bind[b] = model->m_boneMatrices[b] * viewInv;
+        rag->m_world[b] = rag->m_bind[b];
+        pivot[b] = data->m_bones[b].m_pivot * rag->m_bind[b];
+
+        if (!Finite(pivot[b])) {
+            delete rag;
+            return nullptr;
+        }
+    }
+
+    // The bone the body hangs from: the first one, going down from the top, that carries mesh itself or
+    // splits into several parts that do (the hips of a biped).
+    int32_t root = -1;
+
+    for (uint32_t b = 0; b < boneCount; b++) {
+        if (parent[b] < 0 && subtree[b] > 0.0f && (root < 0 || subtree[b] > subtree[root])) {
+            root = static_cast<int32_t>(b);
+        }
+    }
+
+    if (root < 0) {
+        delete rag;
+        return nullptr;
+    }
+
+    for (;;) {
+        if (own[root] >= total * kRootShare) {
+            break;
+        }
+
+        int32_t only = -1;
+        uint32_t count = 0;
+
+        for (uint32_t c = 0; c < boneCount; c++) {
+            if (parent[c] == root && subtree[c] >= total * kRootShare) {
+                count++;
+                only = static_cast<int32_t>(c);
+            }
+        }
+
+        if (count != 1) {
+            break;
+        }
+
+        root = only;
+    }
+
+    // A root that carries no mesh itself only joins its parts: its particle sits between them, not at a
+    // pivot that may lie on the floor under the model.
+    C3Vector center = pivot[root];
+
+    if (own[root] < total * kRootShare) {
+        C3Vector sum(0.0f, 0.0f, 0.0f);
+        uint32_t count = 0;
+
+        for (uint32_t c = 0; c < boneCount; c++) {
+            if (parent[c] == root && subtree[c] >= total * kRootShare) {
+                sum += pivot[c];
+                count++;
+            }
+        }
+
+        if (count) {
+            center = sum * (1.0f / count);
+        }
+    }
+
+    std::vector<uint8_t> inRoot(boneCount, 0);
+    inRoot[root] = 1;
+    float size = 0.0f;
+
+    for (uint32_t i = 0; i < boneCount; i++) {
+        uint32_t b = order[i];
+
+        if (parent[b] >= 0 && inRoot[parent[b]]) {
+            inRoot[b] = 1;
+        }
+
+        if (inRoot[b] && own[b] > 0.0f) {
+            size = std::max(size, Len(pivot[b] - center));
+        }
+    }
+
+    if (!(size > 0.01f)) {
+        delete rag;
+        return nullptr;
+    }
+
+    rag->m_size = size;
+    rag->m_leash = 0.5f * size;
+
+    // Which bones become bodies: those far enough from the body above them. Too many: ask for longer ones.
+    std::vector<int32_t> driverBone(boneCount, root);
+    std::vector<uint8_t> simulated(boneCount, 0);
+    float minLength = 0.12f * size;
+    uint32_t bodyCount = 0;
+
+    for (uint32_t attempt = 0; attempt < 10; attempt++) {
+        std::fill(simulated.begin(), simulated.end(), uint8_t(0));
+        simulated[root] = 1;
+        bodyCount = 1;
+
+        for (uint32_t i = 0; i < boneCount; i++) {
+            uint32_t b = order[i];
+
+            if (static_cast<int32_t>(b) == root) {
+                driverBone[b] = root;
+                continue;
+            }
+
+            if (!inRoot[b]) {
+                driverBone[b] = root;
+                continue;
+            }
+
+            int32_t above = driverBone[parent[b]];
+            const C3Vector& abovePos = above == root ? center : pivot[above];
+
+            if (subtree[b] >= total * kMinShare && Len(pivot[b] - abovePos) >= minLength) {
+                simulated[b] = 1;
+                driverBone[b] = static_cast<int32_t>(b);
+                bodyCount++;
+            } else {
+                driverBone[b] = above;
+            }
+        }
+
+        if (bodyCount <= kMaxBodies) {
+            break;
+        }
+
+        minLength *= 1.3f;
+    }
+
+    if (bodyCount < 3 || bodyCount > kMaxBodies) {
+        delete rag;
+        return nullptr;
+    }
+
+    // Bodies, parents first; one particle each.
+    std::vector<int32_t> bodyOf(boneCount, -1);
+    rag->m_bodies.reserve(bodyCount);
+
+    for (uint32_t i = 0; i < boneCount; i++) {
+        uint32_t b = order[i];
+
+        if (!simulated[b]) {
+            continue;
+        }
+
+        Body body{};
+        body.bone = static_cast<uint16_t>(b);
+        body.parent = static_cast<int32_t>(b) == root ? int16_t(-1) : static_cast<int16_t>(bodyOf[driverBone[parent[b]]]);
+        body.particle = static_cast<uint16_t>(rag->m_bodies.size());
+        body.dirA = -1;
+        body.dirB = -1;
+        body.pivot0 = static_cast<int32_t>(b) == root ? center : pivot[b];
+        body.rot.r[0] = C3Vector(1.0f, 0.0f, 0.0f);
+        body.rot.r[1] = C3Vector(0.0f, 1.0f, 0.0f);
+        body.rot.r[2] = C3Vector(0.0f, 0.0f, 1.0f);
+        bodyOf[b] = static_cast<int32_t>(rag->m_bodies.size());
+        rag->m_bodies.push_back(body);
+    }
+
+    rag->m_driver.resize(boneCount);
+    std::vector<float> bodyWeight(bodyCount, 0.0f);
+
+    for (uint32_t b = 0; b < boneCount; b++) {
+        rag->m_driver[b] = static_cast<uint16_t>(bodyOf[driverBone[b]]);
+        bodyWeight[rag->m_driver[b]] += own[b];
+    }
+
+    const float average = total / bodyCount;
+    const float radius = std::clamp(0.09f * size, 0.03f, 0.9f);
+    rag->m_particles.reserve(bodyCount * 2);
+
+    for (uint32_t i = 0; i < bodyCount; i++) {
+        float mass = std::clamp(bodyWeight[i] / average, 0.35f, 3.0f);
+        Particle particle{};
+        particle.pos = rag->m_bodies[i].pivot0;
+        particle.prev = particle.pos;
+        particle.invMass = 1.0f / mass;
+        particle.radius = mass > 1.5f ? radius * 1.5f : radius;
+        rag->m_particles.push_back(particle);
+    }
+
+    std::vector<std::vector<uint16_t>> children(bodyCount);
+
+    for (uint32_t i = 1; i < bodyCount; i++) {
+        children[rag->m_bodies[i].parent].push_back(static_cast<uint16_t>(i));
+    }
+
+    auto distance = [&](uint32_t a, uint32_t b) { return Len(rag->m_particles[a].pos - rag->m_particles[b].pos); };
+    auto link = [&](uint32_t a, uint32_t b, float minRest, float stiffness) {
+        Link l{};
+        l.a = static_cast<uint16_t>(a);
+        l.b = static_cast<uint16_t>(b);
+        l.rest = distance(a, b);
+        l.minRest = minRest;
+        l.stiffness = stiffness;
+        rag->m_links.push_back(l);
+    };
+
+    for (uint32_t i = 0; i < bodyCount; i++) {
+        Body& body = rag->m_bodies[i];
+
+        // The stick to the body above, and the angle it makes with that body's own stick.
+        if (body.parent >= 0) {
+            link(body.parent, i, 0.0f, 1.0f);
+            const Body& above = rag->m_bodies[body.parent];
+
+            if (above.parent >= 0) {
+                float folded = FoldedDistance(distance(above.parent, body.parent), distance(body.parent, i));
+                link(above.parent, i, std::min(folded, distance(above.parent, i) * 0.95f), kBendStiffness);
+            }
+        }
+
+        // The bodies hanging from this one keep their distances to each other (hips, chest).
+        const std::vector<uint16_t>& kids = children[i];
+
+        if (kids.size() <= 6) {
+            for (size_t a = 0; a < kids.size(); a++) {
+                for (size_t b = a + 1; b < kids.size(); b++) {
+                    link(kids[a], kids[b], 0.0f, 1.0f);
+                }
+            }
+        } else {
+            for (size_t a = 0; a < kids.size(); a++) {
+                link(kids[a], kids[(a + 1) % kids.size()], 0.0f, 1.0f);
+                link(kids[a], kids[(a + 2) % kids.size()], 0.0f, 1.0f);
+            }
+        }
+
+        // A body with nothing below it gets a tip, so a hand, a foot or a head can turn on its joint.
+        std::vector<uint16_t> ends(kids);
+
+        if (kids.empty() && body.parent >= 0) {
+            C3Vector along = rag->m_particles[i].pos - rag->m_particles[body.parent].pos;
+            float length = Len(along);
+            Particle tip{};
+            tip.pos = rag->m_particles[i].pos + along * 0.6f;
+            tip.prev = tip.pos;
+            tip.invMass = 1.0f / 0.35f;
+            tip.radius = radius * 0.8f;
+            uint32_t index = static_cast<uint32_t>(rag->m_particles.size());
+            rag->m_particles.push_back(tip);
+            link(i, index, 0.0f, 1.0f);
+            link(body.parent, index, std::min(FoldedDistance(length, length * 0.6f), length * 1.6f * 0.95f), kBendStiffness);
+            ends.push_back(static_cast<uint16_t>(index));
+        }
+
+        // What gives the body its orientation: the two ends that open the widest angle, or its only end.
+        const C3Vector& here = rag->m_particles[i].pos;
+        float best = 0.2f;
+
+        for (size_t a = 0; a < ends.size(); a++) {
+            for (size_t b = a + 1; b < ends.size(); b++) {
+                C3Vector da, db;
+
+                if (!Unit(rag->m_particles[ends[a]].pos - here, da) || !Unit(rag->m_particles[ends[b]].pos - here, db)) {
+                    continue;
+                }
+
+                float open = Len(Cross(da, db));
+
+                if (open > best) {
+                    best = open;
+                    body.dirA = static_cast<int16_t>(ends[a]);
+                    body.dirB = static_cast<int16_t>(ends[b]);
+                }
+            }
+        }
+
+        if (body.dirB >= 0) {
+            MakeFrame(rag->m_particles[body.dirA].pos - here, rag->m_particles[body.dirB].pos - here, body.frame0);
+        } else {
+            float longest = 0.0f;
+
+            for (uint16_t end : ends) {
+                float length = Len(rag->m_particles[end].pos - here);
+
+                if (length > longest && Unit(rag->m_particles[end].pos - here, body.dir0)) {
+                    longest = length;
+                    body.dirA = static_cast<int16_t>(end);
+                }
+            }
+        }
+    }
+
+    // The start: the push at the top of the body, a little disorder everywhere, and the ground under each particle.
+    rag->m_anchor = C3Vector(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
+    rag->m_rootOffset = center - rag->m_anchor;
+
+    float low = rag->m_particles[0].pos.z;
+    float high = low;
+
+    for (const Particle& particle : rag->m_particles) {
+        low = std::min(low, particle.pos.z);
+        high = std::max(high, particle.pos.z);
+    }
+
+    const float step = 1.0f / 60.0f;
+    uint32_t seed = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(model) >> 4) * 2654435761u + model->m_scene->m_time;
+    auto noise = [&]() {
+        seed = seed * 1664525u + 1013904223u;
+        return (static_cast<float>(seed >> 8) / 8388608.0f - 1.0f) * 0.25f;
+    };
+
+    for (Particle& particle : rag->m_particles) {
+        float t = high > low ? (particle.pos.z - low) / (high - low) : 0.0f;
+        C3Vector velocity = params.push * t + C3Vector(noise(), noise(), 0.0f);
+        particle.prev = particle.pos - velocity * step;
+    }
+
+    rag->m_time = step;
+    rag->m_groundCursor = 0;
+    rag->RefreshGround(rag->m_anchor);
+
+    for (uint32_t i = 0; i < rag->m_particles.size() / kGroundBudget; i++) {
+        rag->RefreshGround(rag->m_anchor);
+    }
+
+    s_active++;
+    return rag;
+}
+
+// Looks up the ground again under the particles that moved away from where it was last looked up.
+void CM2Ragdoll::RefreshGround(const C3Vector& anchor) {
+    const float reach = std::clamp(0.25f * this->m_size, 0.15f, 1.0f);
+    const float up = std::clamp(0.75f * this->m_size, 0.45f, 1.5f);
+    const uint32_t count = static_cast<uint32_t>(this->m_particles.size());
+    uint32_t budget = kGroundBudget;
+
+    for (uint32_t i = 0; i < count && budget; i++) {
+        Particle& particle = this->m_particles[(this->m_groundCursor + i) % count];
+        float dx = particle.pos.x - particle.groundX;
+        float dy = particle.pos.y - particle.groundY;
+
+        if (particle.groundValid && dx * dx + dy * dy < reach * reach) {
+            continue;
+        }
+
+        float height = anchor.z;
+
+        if (this->m_params.ground) {
+            float found;
+
+            if (this->m_params.ground(particle.pos, up, 12.0f, &found) && std::isfinite(found)) {
+                height = found;
+            }
+        }
+
+        particle.groundX = particle.pos.x;
+        particle.groundY = particle.pos.y;
+        particle.groundZ = height;
+        particle.groundValid = true;
+        budget--;
+
+        if (!budget) {
+            this->m_groundCursor = (this->m_groundCursor + i + 1) % count;
+        }
+    }
+}
+
+void CM2Ragdoll::Collide(Particle& particle) {
+    if (!particle.groundValid) {
+        return;
+    }
+
+    float floor = particle.groundZ + particle.radius;
+
+    if (particle.pos.z >= floor) {
+        return;
+    }
+
+    // On the ground: no bounce, and it drags.
+    particle.pos.z = floor;
+    particle.prev.z = floor;
+    particle.prev.x = particle.pos.x - (particle.pos.x - particle.prev.x) * 0.45f;
+    particle.prev.y = particle.pos.y - (particle.pos.y - particle.prev.y) * 0.45f;
+}
+
+void CM2Ragdoll::Solve() {
+    for (const Link& l : this->m_links) {
+        Particle& a = this->m_particles[l.a];
+        Particle& b = this->m_particles[l.b];
+        C3Vector delta = b.pos - a.pos;
+        float length = Len(delta);
+
+        if (!(length > 1.0e-6f)) {
+            continue;
+        }
+
+        float error;
+
+        if (l.stiffness >= 1.0f) {
+            error = length - l.rest;
+        } else if (length < l.minRest) {
+            error = length - l.minRest;
+        } else {
+            error = (length - l.rest) * l.stiffness;
+        }
+
+        C3Vector move = delta * (error / (length * (a.invMass + b.invMass)));
+        a.pos += move * a.invMass;
+        b.pos -= move * b.invMass;
+    }
+}
+
+void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
+    if (!(dt > 0.0f) || !Finite(anchor)) {
+        return;
+    }
+
+    dt = std::min(dt, 0.1f);
+    const C3Vector from = this->m_anchor;
+    const C3Vector move = anchor - from;
+    this->m_anchor = anchor;
+
+    if (this->m_asleep) {
+        // At rest the body is a statue: it only goes where the anchor goes.
+        if (Dot(move, move) > 0.0f) {
+            for (Particle& particle : this->m_particles) {
+                particle.pos += move;
+                particle.prev += move;
+            }
+
+            this->WritePose();
+        }
+
+        return;
+    }
+
+    const bool carried = Len(move) > kCarrySpeed * dt;
+    const uint32_t steps = std::clamp(static_cast<uint32_t>(ceilf(dt * 60.0f)), 1u, 4u);
+    const float h = std::min(dt / steps, 1.0f / 60.0f);
+    Particle& root = this->m_particles[0];
+
+    for (uint32_t s = 0; s < steps; s++) {
+        const float ratio = h / this->m_time;
+        const float keep = expf(-1.2f * h);
+        this->m_time = h;
+
+        for (Particle& particle : this->m_particles) {
+            C3Vector velocity = (particle.pos - particle.prev) * (ratio * keep);
+            particle.prev = particle.pos;
+            particle.pos += velocity;
+            particle.pos.z -= this->m_params.gravity * h * h;
+        }
+
+        const C3Vector target = from + move * (static_cast<float>(s + 1) / steps) + this->m_rootOffset;
+
+        for (uint32_t i = 0; i < kIterations; i++) {
+            if (carried) {
+                // The server is moving the unit: the hips go with it and the rest trails behind.
+                root.pos += (target - root.pos) * 0.5f;
+            } else {
+                // At rest the hips may fall and slide, but only so far from where the unit is.
+                float dx = root.pos.x - target.x;
+                float dy = root.pos.y - target.y;
+                float away = sqrtf(dx * dx + dy * dy);
+
+                if (away > this->m_leash) {
+                    float pull = (away - this->m_leash) / away * 0.5f;
+                    root.pos.x -= dx * pull;
+                    root.pos.y -= dy * pull;
+                }
+            }
+
+            this->Solve();
+
+            for (Particle& particle : this->m_particles) {
+                this->Collide(particle);
+            }
+        }
+
+        float fastest = 0.0f;
+
+        for (const Particle& particle : this->m_particles) {
+            C3Vector step = particle.pos - particle.prev;
+
+            if (!Finite(particle.pos)) {
+                // Blown up: stop here, with the last good pose.
+                this->m_asleep = true;
+                s_active -= s_active ? 1 : 0;
+                return;
+            }
+
+            fastest = std::max(fastest, Dot(step, step) / (h * h));
+        }
+
+        this->m_age += h;
+        this->m_calm = !carried && fastest < kCalmSpeedSq ? this->m_calm + 1 : 0;
+    }
+
+    this->RefreshGround(anchor);
+    this->WritePose();
+
+    if ((this->m_age > 1.0f && this->m_calm > 45) || this->m_age > 12.0f) {
+        this->m_asleep = true;
+        s_active -= s_active ? 1 : 0;
+    }
+}
+
+void CM2Ragdoll::WritePose() {
+    for (Body& body : this->m_bodies) {
+        const C3Vector& here = this->m_particles[body.particle].pos;
+
+        if (body.dirA < 0) {
+            if (body.parent >= 0) {
+                body.rot = this->m_bodies[body.parent].rot;
+            }
+        } else if (body.dirB < 0) {
+            // One end: carried round by the body above, then swung the shortest way onto the end.
+            Rot above;
+
+            if (body.parent >= 0) {
+                above = this->m_bodies[body.parent].rot;
+            } else {
+                above.r[0] = C3Vector(1.0f, 0.0f, 0.0f);
+                above.r[1] = C3Vector(0.0f, 1.0f, 0.0f);
+                above.r[2] = C3Vector(0.0f, 0.0f, 1.0f);
+            }
+
+            C3Vector start, now;
+
+            if (!Unit(above.Apply(body.dir0), start) || !Unit(this->m_particles[body.dirA].pos - here, now)) {
+                continue;
+            }
+
+            C3Vector axis = Cross(start, now);
+            float sine = Len(axis);
+            float cosine = Dot(start, now);
+
+            if (sine < 1.0e-5f) {
+                if (cosine > 0.0f) {
+                    body.rot = above;
+                    continue;
+                }
+
+                // Turned right round: any axis across it will do.
+                axis = Cross(start, fabsf(start.x) < 0.9f ? C3Vector(1.0f, 0.0f, 0.0f) : C3Vector(0.0f, 1.0f, 0.0f));
+                sine = 0.0f;
+                cosine = -1.0f;
+            }
+
+            C3Vector k;
+
+            if (!Unit(axis, k)) {
+                continue;
+            }
+
+            for (uint32_t i = 0; i < 3; i++) {
+                const C3Vector& v = above.r[i];
+                body.rot.r[i] = v * cosine + Cross(k, v) * sine + k * (Dot(k, v) * (1.0f - cosine));
+            }
+        } else {
+            // Two ends: the frame they make now against the frame they made at the start.
+            C3Vector frame[3];
+
+            if (!MakeFrame(this->m_particles[body.dirA].pos - here, this->m_particles[body.dirB].pos - here, frame)) {
+                continue;
+            }
+
+            const C3Vector* f0 = body.frame0;
+            body.rot.r[0] = frame[0] * f0[0].x + frame[1] * f0[1].x + frame[2] * f0[2].x;
+            body.rot.r[1] = frame[0] * f0[0].y + frame[1] * f0[1].y + frame[2] * f0[2].y;
+            body.rot.r[2] = frame[0] * f0[0].z + frame[1] * f0[1].z + frame[2] * f0[2].z;
+        }
+    }
+
+    // v' = (v - pivot0) * rot + pos, after the bone's own start matrix.
+    const uint32_t boneCount = static_cast<uint32_t>(this->m_world.size());
+
+    for (uint32_t b = 0; b < boneCount; b++) {
+        const Body& body = this->m_bodies[this->m_driver[b]];
+        const Rot& rot = body.rot;
+        const C3Vector t = this->m_particles[body.particle].pos - rot.Apply(body.pivot0);
+        const C44Matrix delta(
+            rot.r[0].x, rot.r[0].y, rot.r[0].z, 0.0f,
+            rot.r[1].x, rot.r[1].y, rot.r[1].z, 0.0f,
+            rot.r[2].x, rot.r[2].y, rot.r[2].z, 0.0f,
+            t.x, t.y, t.z, 1.0f);
+        this->m_world[b] = this->m_bind[b] * delta;
+    }
+}

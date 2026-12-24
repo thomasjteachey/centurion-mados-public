@@ -38,6 +38,7 @@
 #include "Engine/Source/Model2/M2Cache.h"
 #include "Engine/Source/Model2/M2FacePose.h"
 #include "Engine/Source/Model2/M2ModelLight.h"
+#include "Engine/Source/Model2/M2Ragdoll.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Camera.h"
@@ -1954,6 +1955,16 @@ void CM2Model::SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matr
     }
 
     *bone->m_proceduralTransform = matrix;
+}
+
+// Claude RAGDOLL: see M2Ragdoll.h. nullptr gives the bones back to the animation.
+void CM2Model::SetRagdoll(CM2Ragdoll* ragdoll) {
+    if (this->m_ragdoll == ragdoll) {
+        return;
+    }
+
+    delete this->m_ragdoll;
+    this->m_ragdoll = ragdoll;
 }
 
 // VERIFY: 9445f766 auto
@@ -5860,6 +5871,15 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         pose->Apply(this->m_boneMatrices);
     }
 
+    // Claude RAGDOLL: a limp body takes every bone over (its matrices are bind pose -> world).
+    if (const CM2Ragdoll* ragdoll = this->m_ragdoll; ragdoll && ragdoll->BoneCount() == data->m_bones.m_count) {
+        const C44Matrix* world = ragdoll->World();
+
+        for (uint32_t i = 0; i < data->m_bones.m_count; i++) {
+            this->m_boneMatrices[i] = world[i] * *view;
+        }
+    }
+
     for (uint32_t i = 0; i < data->m_colors.m_count; i++) {
         M2Color* colorData = &data->m_colors[i];
         M2ModelColor* color = &this->m_colors[i];
@@ -6523,7 +6543,7 @@ void CM2Model::AnimateSM() {
         return;
     }
 
-    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load()) {
+    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load() || this->m_ragdoll) {
         this->Animate();
         return;
     }
@@ -7024,6 +7044,7 @@ CM2Model::~CM2Model() {
     }
 
     this->UnoptimizeVisibleGeometry();
+    this->SetRagdoll(nullptr);
     SIMD::FreeA16(this->m_boneMatrices);
     SIMD::FreeA16(this->m_textureMatrices);
     this->m_attachParent = nullptr;
@@ -8366,7 +8387,7 @@ bool CM2Model::HdGpuFixedCpuOk() const {
 
 // Claude B4: AnimateMT's time of bone 0 and of the loops, read only.
 bool CM2Model::HdGpuAnimFrame(uint32_t* words) const {
-    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000)) return false;
+    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll) return false;
     const M2Data* data = this->m_shared->m_data;
     const M2ModelBoneSeq& seq = this->m_bones[0].m_sequence;
     if (seq.m_sequenceIndex >= data->m_sequences.m_count || this->m_bones[0].m_secondarySequence.m_sequenceIndex != 0xFFFF) return false;
@@ -8524,7 +8545,7 @@ bool CM2Model::HdGpuFixedBatches(uint16_t* batches, uint8_t* textured, CTexture*
     const CM2Shared* shared = this->m_shared;
     if (!shared || !shared->m_data || !shared->m_skinData || !shared->m_skinSections || !shared->m_cache || HdIsInvisibleMarker(shared)) { g_hdGpuFixedReason = 1; return false; }
     // (2 flags, 23 optimised geometry, 24 attached, 25 billboards: the registry's log)
-    if (!(this->m_fFlags & 1)) { g_hdGpuFixedReason = 2; return false; }
+    if (!(this->m_fFlags & 1) || this->m_ragdoll) { g_hdGpuFixedReason = 2; return false; }
     if (this->m_optGeo) { g_hdGpuFixedReason = 23; return false; }
     if (this->m_attachParent || this->m_attachList) { g_hdGpuFixedReason = 24; return false; }
     if (bones ? !shared->m_billboardBoneCount || (this->m_fFlags & 0x1000) != 0 : shared->m_billboardBoneCount != 0) { g_hdGpuFixedReason = 25; return false; }

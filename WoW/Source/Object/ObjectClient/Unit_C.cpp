@@ -1,4 +1,5 @@
 #include "Unit_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -700,6 +701,7 @@ int32_t UnitHealthUpdateHandler(WOWGUID guid, uint32_t fieldOffset, uint32_t fie
             }
 
             unit->OnDeath();
+            UnitRagdoll::OnDeath(unit); // Claude RAGDOLL: a real death only (Feign Death comes through the dynamic flag)
         }
     } else if (oldHealth <= 0) {
         if (guid == CGUnit_C::s_activeMover) {
@@ -1392,6 +1394,7 @@ void CGUnit_C::ModelLoaded(CM2Model* model) {
 // OFFSET: 0x0073DAB0
 void CGUnit_C::PreAnimate(CGWorldFrame* frame) {
     uint32_t time = FrameTime::s_curTimeMs;
+    UnitRagdoll::PreAnimate(this); // Claude RAGDOLL
 
     if (this->m_vehiclePassenger) {
         this->m_vehiclePassenger->CheckForVehicleTransitionAnimTimeout();

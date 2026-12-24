@@ -1,4 +1,5 @@
 #include "WoW/Source/CenturionGraphicsPacks.h"
+#include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
@@ -1698,6 +1699,7 @@ void CGGameUI::InitializeFrameXML() {
     g_taintLogCVar = CVar::Register("taintLog", "Whether taint logging is enabled", 0, "0", SetTaintLogCallback, 5, false, nullptr, false);
     g_scriptProfileCVar = CVar::Register("scriptProfile", "Whether or not script profiling is enabled", 0, "0", nullptr, 5, false, nullptr, false);
     CataFlightRegisterCVars(); // Claude 2026-11-12 lot CF1
+    UnitRagdoll::RegisterCVars(); // Claude RAGDOLL
 
     CRect windowRect = { 0.0f, 0.0f, 0.0f, 0.0f };
 
