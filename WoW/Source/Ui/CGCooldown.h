@@ -11,6 +11,7 @@
 
 class CRect;
 class CRenderBatch;
+class CSimpleFontString;
 class CStatus;
 class CTexture;
 class XMLNode;
@@ -56,6 +57,20 @@ class CGCooldown : public CSimpleFrame {
     /* 040C */ C2Vector m_edgeTexCoords [4];
     /* 042C */ CImVector m_edgeColor;
 
+    // Centurion: WoW Forever's Cooldown frame API (countdown numbers, swipe colour, Clear and so on).
+    static const char* s_countdownFontName;
+    CSimpleFontString* m_countdownText;
+    char m_countdownFont[64];
+    char m_countdownShown[16];
+    uint32_t m_minCountdownMs;
+    float m_countdownAbbrevThreshold;
+    float m_countdownMillisecondsThreshold;
+    CImVector m_swipeColor;
+    bool m_hideCountdownNumbers;
+    bool m_drawSwipe;
+    bool m_drawBling;
+    bool m_customEdge;
+
     ~CGCooldown() override;
     int32_t GetScriptMetaTable() override;
     bool IsA(int32_t type) override;
@@ -76,6 +91,15 @@ class CGCooldown : public CSimpleFrame {
     void ResetVerts();
     void SetCooldown(uint32_t start, uint32_t duration);
     void UpdateColors();
+
+    void Clear();
+    void SetEdgeTexture(const char* fileName);
+    void SetCountdownFont(const char* fontName);
+    CSimpleFontString* GetCountdownFontString();
+    void UpdateCountdown();
+    static bool CountdownNumbersEnabled();
+    // The countdown text for `remaining` seconds, as WoW Forever's COOLDOWN_DURATION_* strings give it.
+    static void FormatCountdown(char* buffer, uint32_t size, float remaining, float abbrevThreshold, float millisecondsThreshold);
 };
 
 #endif

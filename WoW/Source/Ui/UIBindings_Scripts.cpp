@@ -1,4 +1,5 @@
 #include "UIBindings.h"
+#include "WoW/Source/Ui/ClickBindings.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Ui/Types.h"
@@ -673,6 +674,8 @@ void UIBindingsRegisterScriptFunctions() {
     for (uint32_t i = 0; i < sizeof(s_ScriptFunctions) / sizeof(s_ScriptFunctions[0]); i++) {
         FrameScript_RegisterFunction(s_ScriptFunctions[i].m_name, s_ScriptFunctions[i].m_method);
     }
+
+    ClickBindings::RegisterScriptFunctions();
 }
 
 // VERIFY: 3982d8aa auto
@@ -681,4 +684,6 @@ void UIBindingsUnegisterScriptFunctions() {
     for (uint32_t i = 0; i < sizeof(s_ScriptFunctions) / sizeof(s_ScriptFunctions[0]); i++) {
         FrameScript_UnregisterFunction(s_ScriptFunctions[i].m_name);
     }
+
+    ClickBindings::UnregisterScriptFunctions();
 }

@@ -216,6 +216,17 @@ static int32_t Script_TaxiNodeSetCurrent(lua_State* L) {
     return 0;
 }
 
+static int32_t Script_SetTaxiCostPercent(lua_State* L) {
+    int32_t percent = lua_isnumber(L, 1) ? static_cast<int32_t>(lua_tonumber(L, 1)) : 0;
+    if (percent < 1 || percent > 100) {
+        luaL_error(L, "Usage: SetTaxiCostPercent(1 to 100)");
+        return 0;
+    }
+
+    SetTaxiCostPercent(percent);
+    return 0;
+}
+
 // STATIC: 0x00ACF258
 static FrameScript_Method s_ScriptFunctions[] = {
     { "SetTaxiMap", &Script_SetTaxiMap },
@@ -232,6 +243,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "TaxiGetDestX", &Script_TaxiGetDestX },
     { "TaxiGetDestY", &Script_TaxiGetDestY },
     { "GetNumRoutes", &Script_GetNumRoutes },
+    { "SetTaxiCostPercent", &Script_SetTaxiCostPercent },
 };
 
 // VERIFY: 8e9fe376 auto

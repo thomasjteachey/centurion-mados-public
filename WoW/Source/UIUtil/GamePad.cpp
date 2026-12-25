@@ -18,6 +18,7 @@
 #include "WoW/Source/Ui/SpellBookFrame.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/UIUtil/InputControl.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/WorldFrame.h"
@@ -315,117 +316,6 @@ char softFile[260];
 uint32_t nextSoftScan;
 bool padActive;
 
-struct SoftSearch {
-    CGPlayer_C* player;
-    C3Vector origin;
-    float facingX, facingY;
-    float bestScore;
-    WOWGUID best;
-    int32_t mode;
-    bool unable;
-    char file[260];
-};
-
-int32_t UnitSoftMode(CGPlayer_C* player, CGUnit_C* unit, float distanceSq, bool& unable, char* file, uint32_t size) {
-    const float reach = unit->m_unit->m_unitFieldCombatreach + 4.0f;
-    unable = reach * reach < distanceSq;
-    if (player->CanInteractNow(unit) && unit->m_unit->m_unitNpcFlags) {
-        // the usable form of the cursor; the prompt shows "too far" itself
-        if (const int32_t mode = unit->GetCursorOverride(0)) {
-            if (mode == 53) {
-                unit->GetCursorFile(0, file, size);
-            }
-            return mode;
-        }
-        const uint32_t flags = unit->m_unit->m_unitNpcFlags;
-        if (flags & 0x1000) return 18;                      // repair
-        if (flags & 0x10000) return 22;                     // innkeeper
-        if (flags & 0x2000) return 9;                       // flight master
-        if (flags & 0x10) return 10;                        // trainer
-        if (flags & 0xC000) return 6;                       // spirit healer / guide
-        if (flags & 0x820000) return 3;                     // banker, auctioneer
-        if (flags & 0x1C0000) return 6;                     // tabard, battlemaster, petition
-        if (flags & 0x200000) return 3;                     // stable
-        if (flags & 0x400000) return 6;
-        if (flags & 0x80) return 8;                         // vendor
-        if (flags & 0x1) return 6;                          // gossip
-        if (flags & 0x1000000) return 5;                    // spell click
-        if (unit->CanBeSpellClickedByLocalPlayer(player)) return 26;
-        return 0;
-    }
-    if (unit->CanBeLooted(FrameTime::s_curTimeMs)) {
-        unable = false;
-        if (player->CanLoot(unit) || player->m_lootTarget == unit->m_obj->m_guid) {
-            return CGGameUI::IsAutoLooting() ? 16 : 8;
-        }
-        return 0;
-    }
-    if ((unit->m_unit->m_unitFieldFlags & 0x4000000) && !(unit->m_obj->m_type & TYPEMASK_PLAYER)
-        && CGSpellBook::GetSkinningSpell(unit)) {
-        unable = 25.0f < distanceSq;
-        switch (unit->GetSkinningType()) {
-            case 0: return 12;
-            case 1: return 13;
-            case 2:
-            case 3: return 11;
-            default: return 0;
-        }
-    }
-    return 0;
-}
-
-int32_t CollectSoftTarget(WOWGUID guid, void* param) {
-    auto& search = *static_cast<SoftSearch*>(param);
-    if (guid == search.player->m_obj->m_guid) {
-        return 1;
-    }
-    CGObject_C* object = ClntObjMgrObjectPtr(guid, TYPEMASK_OBJECT, __FILE__, __LINE__);
-    if (!object || !(object->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT)) || !object->CanHighlight()) {
-        return 1;
-    }
-    const C3Vector position = object->GetPosition();
-    const float dx = position.x - search.origin.x;
-    const float dy = position.y - search.origin.y;
-    const float dz = position.z - search.origin.z;
-    const float distanceSq = dx * dx + dy * dy + dz * dz;
-    if (distanceSq > softRange * softRange) {
-        return 1;
-    }
-    const float flat = std::sqrt(dx * dx + dy * dy);
-    const float facing = flat > 0.5f ? (dx * search.facingX + dy * search.facingY) / flat : 1.0f;
-    if (facing < softArcCos) {
-        return 1;
-    }
-
-    bool unable = false;
-    char file[260] = {};
-    int32_t mode = 0;
-    if (object->m_obj->m_type & TYPEMASK_UNIT) {
-        mode = UnitSoftMode(search.player, static_cast<CGUnit_C*>(object), distanceSq, unable, file, sizeof(file));
-    } else {
-        auto* gameObject = static_cast<CGGameObject_C*>(object);
-        mode = gameObject->CanChangeCursor();
-        if (mode == 53) {
-            gameObject->GetCursorFile(file, sizeof(file));
-        }
-        // 3.3.5 objects use from about 5 yards (the cursor's own "unable" art is for units)
-        unable = distanceSq > 25.0f;
-    }
-    if (!mode || (mode >= 27 && mode < 53)) {
-        return 1;
-    }
-    // nearest wins, with what is straight ahead counted closer
-    const float score = std::sqrt(distanceSq) * (2.0f - facing);
-    if (score < search.bestScore) {
-        search.bestScore = score;
-        search.best = guid;
-        search.mode = mode;
-        search.unable = unable;
-        std::memcpy(search.file, file, sizeof(file));
-    }
-    return 1;
-}
-
 void ClearSoftTarget() {
     softGuid = WOWGUID();
     softMode = 0;
@@ -445,13 +335,13 @@ void UpdateSoftTarget(uint32_t now, bool allowed) {
         ClearSoftTarget();
         return;
     }
-    const float facing = player->GetFacing();
-    SoftSearch search{player, player->GetPosition(), std::cos(facing), std::sin(facing), 1.0e9f, WOWGUID(), 0, false, {}};
-    ClntObjMgrEnumVisibleObjects(CollectSoftTarget, &search);
-    softGuid = search.best;
-    softMode = search.mode;
-    softUnable = search.unable;
-    std::memcpy(softFile, search.file, sizeof(softFile));
+    // the same pick the keyboard's soft interact makes (Ui/CombatInput.cpp), with the pad's reach
+    CombatInput::Interact found;
+    CombatInput::FindInteract(player, {softRange, 1, softArcCos, true, false}, found);
+    softGuid = found.guid;
+    softMode = found.mode;
+    softUnable = found.unable;
+    std::memcpy(softFile, found.file, sizeof(softFile));
 }
 
 // Interact with the soft target the way a right click on it would. False when there is none.
@@ -829,6 +719,20 @@ void GamePad::RegisterCVars() {
     menuVar = setting("gamepadMenu", "0", false);
     radialVar = setting("gamepadRadial", "0", false);
 #endif
+}
+
+bool GamePad::Active() {
+    return padActive;
+}
+
+void GamePad::SoftInteract(CombatInput::Interact& interact) {
+    interact = CombatInput::Interact();
+    if (softMode) {
+        interact.guid = softGuid;
+        interact.mode = softMode;
+        interact.unable = softUnable;
+        std::memcpy(interact.file, softFile, sizeof(softFile));
+    }
 }
 
 void GamePad::Reset(CGInputControl& input, bool dispatchReleases) {

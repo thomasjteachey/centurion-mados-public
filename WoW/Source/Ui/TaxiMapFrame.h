@@ -68,6 +68,7 @@ class CGTaxiMap {
 
 bool TaxiRouteExists(uint32_t from, uint32_t to);
 int32_t TaxiNodeCost(uint32_t index);
+void SetTaxiCostPercent(int32_t percent);
 
 
 #endif

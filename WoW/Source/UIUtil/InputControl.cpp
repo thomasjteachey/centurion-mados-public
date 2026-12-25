@@ -36,6 +36,7 @@
 #include "WoW/Source/UIUtil/Camera.h"
 #include "WoW/Source/UIUtil/InputControl.h"
 #include "WoW/Source/UIUtil/GamePad.h"
+#include "WoW/Source/Ui/CombatInput.h"
 
 // STATIC: 0x00AD192C
 uint32_t s_joystick = 0xFFFFFFFF;
@@ -623,6 +624,8 @@ void CGInputControl::OnPitchToAngleStop() {
 void CGInputControl::OnUpdate(float elapsed) {
     CGUnit_C* mover = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPEMASK_UNIT, __FILE__, __LINE__));
     GamePad::Update(*this, mover, elapsed);
+    mover = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPEMASK_UNIT, __FILE__, __LINE__));
+    CombatInput::Update(mover);
     mover = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPEMASK_UNIT, __FILE__, __LINE__));
 
     if (!mover) {

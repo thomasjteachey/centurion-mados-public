@@ -620,8 +620,8 @@ end
 
 local function NamedButtons(names)
 	local list = {};
-	for i, name in ipairs(names) do
-		list[i] = _G[name];
+	for _, name in ipairs(names) do
+		tinsert(list, _G[name]);
 	end
 	return list;
 end
@@ -673,8 +673,8 @@ local function SetMainArtHidden(hide)
 end
 
 local MICRO_BUTTONS = {
-	"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton",
-	"QuestLogMicroButton", "SocialsMicroButton", "PVPMicroButton", "LFDMicroButton",
+	"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "CenturionLegacyMicroButton",
+	"AchievementMicroButton", "QuestLogMicroButton", "SocialsMicroButton", "PVPMicroButton", "LFDMicroButton",
 	"MainMenuMicroButton", "HelpMicroButton",
 };
 local BAG_BUTTONS = {
@@ -688,6 +688,7 @@ local BAG_BUTTONS = {
 -- { type = "choice", key, label, default, choices = { {value, text}, ... } }
 -- { type = "check",  label, Get(sys), Set(sys, on) }      (not saved in the layout)
 -- { type = "check",  key, label, default }                (saved in the layout)
+-- { type = "button", label, OnClick(sys) }                (opens something of the system's own)
 -- default may be a function(sys). store = "<system key>" keeps the value
 -- on another system (the main bar style is shown on two boxes).
 
@@ -788,11 +789,18 @@ local function RegisterBuiltins()
 		end
 		local holder = sys.frame;
 		local vertical = (data.orientation or "H") == "V";
-		local count = #sys.buttons;
+		local buttons = {};
+		for _, button in ipairs(sys.buttons) do
+			-- the Legacy button takes no room on a realm without the Legacy system
+			if ( button ~= CenturionLegacyMicroButton or CenturionLegacy.IsActive() ) then
+				tinsert(buttons, button);
+			end
+		end
+		local count = #buttons;
 		local lines = max(1, min(data.rows or 1, count));
 		local perLine = ceil(count / lines);
 		lines = ceil(count / perLine);
-		for i, button in ipairs(sys.buttons) do
+		for i, button in ipairs(buttons) do
 			local along, across = (i - 1) % perLine, floor((i - 1) / perLine);
 			local x, y;
 			if ( vertical ) then
@@ -820,6 +828,15 @@ local function RegisterBuiltins()
 		end
 		ApplyVisibility(micro);
 	end);
+	local legacyShown = false;
+	if ( CenturionLegacy ) then
+		CenturionLegacy.Listen(function()
+			if ( CenturionLegacy.IsActive() ~= legacyShown ) then
+				legacyShown = not legacyShown;
+				RelayoutBar(systems.MicroMenu);
+			end
+		end);
+	end
 
 	-- bags, left to right as on the stock bar: bag 3 .. bag 0, then the backpack
 	local bagButtons = {};
@@ -1562,8 +1579,32 @@ local function MakeCheck(page, def, y)
 	return check;
 end
 
+-- { type = "button", label, OnClick(sys) }: a button that opens something of the system's own
+local function MakeButton(page, def, y)
+	local button = CreateFrame("Button", ControlName(), page, "UIPanelButtonTemplate");
+	button:SetWidth(230);
+	button:SetHeight(22);
+	button:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y - 4);
+	button:SetText(def.label);
+	button.Load = function(self, sys)
+		self.sys = sys;
+	end;
+	button:SetScript("OnClick", function(self)
+		PlaySound("igMainMenuOptionCheckBoxOn");
+		def.OnClick(self.sys);
+	end);
+	button.SetUsable = function(self, usable)
+		if ( usable ) then
+			self:Enable();
+		else
+			self:Disable();
+		end
+	end;
+	return button;
+end
+
 -- rows from the top of the page: a slider takes 57 (its label above, the
--- low/high numbers below), a drop-down 36, a checkbox 30
+-- low/high numbers below), a drop-down 36, a checkbox or a button 30
 local function BuildPage(sys)
 	local page = CreateFrame("Frame", nil, Settings);
 	page:SetPoint("TOPLEFT", Settings, "TOPLEFT", 24, -30);
@@ -1578,6 +1619,9 @@ local function BuildPage(sys)
 		elseif ( def.type == "choice" ) then
 			control = MakeChoice(page, def, y);
 			y = y - 36;
+		elseif ( def.type == "button" ) then
+			control = MakeButton(page, def, y);
+			y = y - 30;
 		else
 			control = MakeCheck(page, def, y);
 			y = y - 30;
@@ -2136,4 +2180,15 @@ function CenturionEditMode_Refresh(key)
 		end
 		EditMode_RefreshOverlays();
 	end
+end
+
+-- A system changes one of its own settings while Edit Mode is open (a handle on the frame that
+-- does what a slider on its settings page does). Saved or reverted with the rest of the layout.
+function CenturionEditMode_SetSetting(key, setting, value)
+	local sys = systems[key];
+	if ( not sys or not db or not editing ) then
+		return false;
+	end
+	ChangeSetting(sys, setting, value);
+	return true;
 end

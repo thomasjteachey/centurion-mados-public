@@ -146,7 +146,13 @@
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/UILCD/LCD.h"
 #include "WoW/Source/Ui/UIMacros.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/SwingTimer.h"
+#include "WoW/Source/Ui/SpellActivationOverlay.h"
+#include "WoW/Source/Ui/LossOfControl.h"
+#include "WoW/Source/Ui/CooldownViewer.h"
+#include "WoW/Source/Ui/DamageMeter.h"
+#include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
@@ -1497,7 +1503,7 @@ static int32_t Script_GetCVarInfo(lua_State* L) {
         return 4;
     }
 
-    lua_pushstring(L, var->m_stringValue.m_str);
+    lua_pushstring(L, var->UserValue());
     lua_pushstring(L, var->m_defaultValue.m_str);
 
     if (var->m_flags & 0x10) {
@@ -1632,7 +1638,7 @@ static int32_t Script_GetCVar(lua_State* L) {
         return 1;
     }
 
-    lua_pushstring(L, var->m_stringValue.m_str);
+    lua_pushstring(L, var->UserValue());
     return 1;
 }
 
@@ -1646,7 +1652,7 @@ static int32_t Script_GetCVarBool(lua_State* L) {
 
     CVar* var = CVar::LookupRegistered(lua_tolstring(L, 1, nullptr));
 
-    if (var && !(var->m_flags & 0x40) && StringToBOOL(var->m_stringValue.m_str)) {
+    if (var && !(var->m_flags & 0x40) && StringToBOOL(var->UserValue())) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
@@ -6112,8 +6118,11 @@ static int32_t Script_InteractUnit(lua_State* L) {
 
     const char* token = lua_tolstring(L, 1, nullptr);
     WOWGUID guid;
+    // Centurion: Forever's "softinteract" and "anyinteract" (Ui/CombatInput.cpp).
+    bool soft = false;
 
-    if (SStrCmpI(token, "mouseover", STORM_MAX_STR)) {
+    if (CombatInput::InteractToken(token, guid, soft)) {
+    } else if (SStrCmpI(token, "mouseover", STORM_MAX_STR)) {
         guid = CGGameUI::ClosestObjectMatch(token, TYPEMASK_OBJECT, 0, StringToBOOL(L, 2, 0), FLT_MAX, 0);
     } else {
         guid = CGGameUI::m_currentObjectTrack;
@@ -6122,6 +6131,21 @@ static int32_t Script_InteractUnit(lua_State* L) {
     if (lua_tainted) {
         CGGameUI::ShowBlockedActionFeedback(nullptr, 0);
         return 0;
+    }
+
+    if (soft) {
+        // the soft interact target is used where it stands: the target is not changed for it
+        CGObject_C* object = ClntObjMgrObjectPtr(guid, TYPEMASK_OBJECT, __FILE__, __LINE__);
+
+        if (object) {
+            CombatInput::OnInteract(guid);
+            object->OnRightClick();
+            lua_pushnumber(L, 1.0);
+        } else {
+            lua_pushnil(L);
+        }
+
+        return 1;
     }
 
     if (CGGameUI::OnSpriteRightClick(guid)) {
@@ -6537,6 +6561,12 @@ void LoadScriptFunctions() {
     CameraRegisterScriptFunctions();
     GamePad::RegisterScriptFunctions();
     SwingTimer::RegisterScriptFunctions();
+    CombatInput::RegisterScriptFunctions();
+    SpellActivationOverlay::RegisterScriptFunctions();
+    LossOfControl::RegisterScriptFunctions();
+    CooldownViewer::RegisterScriptFunctions();
+    DamageMeter::RegisterScriptFunctions();
+    CenturionGraphicsProfile::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
@@ -6621,6 +6651,12 @@ void UnloadScriptFunctions() {
     CameraUnregisterScriptFunctions();
     GamePad::UnregisterScriptFunctions();
     SwingTimer::UnregisterScriptFunctions();
+    CombatInput::UnregisterScriptFunctions();
+    SpellActivationOverlay::UnregisterScriptFunctions();
+    LossOfControl::UnregisterScriptFunctions();
+    CooldownViewer::UnregisterScriptFunctions();
+    DamageMeter::UnregisterScriptFunctions();
+    CenturionGraphicsProfile::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();

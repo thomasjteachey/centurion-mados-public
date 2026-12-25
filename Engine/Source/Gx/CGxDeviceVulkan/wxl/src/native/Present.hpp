@@ -552,6 +552,10 @@ namespace wxlvk::native::present
      */
     void WorldTargetBlit(const WorldImages& in, bool fromOutput, VkImageLayout outputLayout);
 
+    /// Centurion (self-test harness, Target FPS): after WorldTargetEnd and before WorldTargetBlit, `passes` extra
+    /// copies of the world colour, each the size of the world. Leaves the colour TRANSFER_SRC_OPTIMAL.
+    void WorldTargetTestLoad(const WorldImages& in, uint32_t passes);
+
     /// Retires the world set's images by serial (FSR turned off); the next Begin makes them again.
     void WorldTargetDrop();
 

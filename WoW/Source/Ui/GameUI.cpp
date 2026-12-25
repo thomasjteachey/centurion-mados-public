@@ -2,6 +2,8 @@
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/CenturionVideoOptions.h"
+#include "WoW/Source/Ui/CenturionGraphicsOptions.h"
+#include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
 #include "CenturionGameplay.h"
@@ -16,6 +18,12 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstring>
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <string>
+#endif
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/Base/Coordinate.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -102,6 +110,7 @@
 #include "WoW/Source/Ui/DressUpModelFrame.h"
 #include "WoW/Source/Ui/DuelInfo.h"
 #include "WoW/Source/Ui/EquipmentManager.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/GlyphInfo.h"
 #include "WoW/Source/Ui/GMSurveyInfo.h"
@@ -1835,9 +1844,23 @@ void CGGameUI::InitializeFrameXML() {
     FrameScript_Execute(CenturionClient::QuickKeybindScript, "CenturionQuickKeybind", nullptr);
     FrameScript_Execute(CenturionClient::WhisperScript, "CenturionWhisper", nullptr);
     FrameScript_Execute(CenturionClient::TutorialsScript, "CenturionTutorials", nullptr);
+    CenturionGraphicsProfile::EnsureCVars();
     FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
+    FrameScript_Execute(CenturionClient::GraphicsOptionsScript, "CenturionGraphicsOptions", nullptr);
 
     for (const auto& script : CenturionClient::GameplayScripts) {
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+        // Self-test harness only: an edited script runs without a new build. The variable names the
+        // source tree's Centurion/Gameplay folder; a file missing there runs as built in.
+        if (const char* folder = std::getenv("MADOS_DEV_UI_DIR")) {
+            std::ifstream file(std::string(folder) + (script.name + std::strlen("Centurion")), std::ios::binary);
+            if (file) {
+                std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+                FrameScript_Execute(source.c_str(), script.name, nullptr);
+                continue;
+            }
+        }
+#endif
         FrameScript_Execute(reinterpret_cast<const char*>(script.source), script.name, nullptr);
     }
 
@@ -1846,7 +1869,11 @@ void CGGameUI::InitializeFrameXML() {
         sizeof(CenturionClient::GameplayBindings) - 1);
     if (bindings) {
         for (auto* binding = XMLTree_GetRoot(bindings)->m_child; binding; binding = binding->m_next) {
-            CGUIBindings::s_bindings->LoadBinding(bindingsName, binding, &status);
+            if (!SStrCmpI(binding->m_name.m_str, "ModifiedClick", STORM_MAX_STR)) {
+                CGUIBindings::s_bindings->LoadModifiedClick(bindingsName, binding, &status);
+            } else if (!CGUIBindings::s_bindings->ReplaceBinding(binding, &status)) {
+                CGUIBindings::s_bindings->LoadBinding(bindingsName, binding, &status);
+            }
         }
         XMLTree_Free(bindings);
     } else {
@@ -2042,6 +2069,7 @@ void CGGameUI::InitializeGame() {
 // VERIFY: fa2430a7 manual
 // OFFSET: 0x0052AF40
 int32_t CGGameUI::Idle(const void* data, void* param) {
+    CenturionGraphicsProfile::OnIdle(); // Centurion: raid and battleground graphics
     HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::IdleUi); // HD: hdCataRenderPerf
     if (g_theGxDevicePtr->StereoEnabled()) {
         float convergence = g_theGxDevicePtr->StereoGetConvergence();
@@ -2755,6 +2783,7 @@ void CGGameUI::ClearTarget(WOWGUID guid, int32_t a2) {
     }
 
     CGGameUI::m_lockedTarget = WOWGUID();
+    CombatInput::OnTargetCleared();
 
     if (noMgr) {
         return;
@@ -2860,6 +2889,9 @@ void CGGameUI::Target(WOWGUID guid) {
             return;
         }
 
+        // Centurion: choosing the loose target yourself (a click, an attack) locks it.
+        CombatInput::LockTarget(guid);
+
         if (!object->CanBeTargetted() || guid == CGGameUI::m_lockedTarget) {
             return;
         }
@@ -2913,6 +2945,7 @@ void CGGameUI::Target(WOWGUID guid) {
     CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;
     CGGameUI::ClearTarget(CGGameUI::m_lockedTarget, 0);
     CGGameUI::m_lockedTarget = guid;
+    CombatInput::OnTargetSet();
     CGGameUI::SendTarget(guid);
     CGSpellBook::UpdateUsable();
     FrameScript_SignalEvent(SCRIPT_EVENT_PLAYER_TARGET_CHANGED, nullptr);
@@ -3066,6 +3099,11 @@ npc:
         if (item && container) {
             CGGameUI::DeleteCursorItem();
         }
+    }
+
+    // Centurion: Forever's interactOnLeftClick.
+    if (CombatInput::LeftClickInteracts(player, object)) {
+        return CGGameUI::OnSpriteRightClick(guid);
     }
 
     CGGameUI::Target(guid);
@@ -3739,6 +3777,7 @@ void CGGameUI::EnterWorld() {
     }
 
     CGGameUI::s_inWorld = 1;
+    CenturionGraphicsProfile::OnEnterWorld();
     CGChat::Pause();
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
     CM2Model* model = player ? player->GetObjectModel() : nullptr;
@@ -8267,6 +8306,7 @@ void CGGameUI::LeaveWorld() {
     }
 
     CGGameUI::s_inWorld = 0;
+    CenturionGraphicsProfile::OnLeaveWorld();
 
     if (CGGameUI::m_inCinematic) {
         FrameScript_SignalEvent(SCRIPT_EVENT_CINEMATIC_STOP, nullptr);

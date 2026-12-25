@@ -1389,7 +1389,27 @@ enum UIErrors {
     EVENT(CHAT_MSG_BN_INLINE_TOAST_CONVERSATION, 721) \
     /* Centurion: the swing timer (Ui/SwingTimer.cpp). */ \
     EVENT(PLAYER_SWING, 722) \
-    EVENT(PLAYER_SWING_RANGE_UPDATE, 723)
+    EVENT(PLAYER_SWING_RANGE_UPDATE, 723) \
+    /* Centurion: Forever's soft targeting (Ui/CombatInput.cpp). */ \
+    EVENT(PLAYER_SOFT_INTERACT_CHANGED, 770) \
+    EVENT(PLAYER_SOFT_ENEMY_CHANGED, 771) \
+    EVENT(PLAYER_SOFT_FRIEND_CHANGED, 772) \
+    EVENT(PLAYER_SOFT_TARGET_INTERACTION, 773) \
+    /* Centurion: spell alerts (Ui/SpellActivationOverlay.cpp) and loss of control (Ui/LossOfControl.cpp). Numbers may have gaps: the event table skips the unused ones. */ \
+    EVENT(SPELL_ACTIVATION_OVERLAY_SHOW, 740) \
+    EVENT(SPELL_ACTIVATION_OVERLAY_HIDE, 741) \
+    EVENT(SPELL_ACTIVATION_OVERLAY_GLOW_SHOW, 742) \
+    EVENT(SPELL_ACTIVATION_OVERLAY_GLOW_HIDE, 743) \
+    EVENT(LOSS_OF_CONTROL_ADDED, 744) \
+    EVENT(LOSS_OF_CONTROL_UPDATE, 745) \
+    /* Centurion: the Cooldown Viewer (Ui/CooldownViewer.cpp). */ \
+    EVENT(COOLDOWN_VIEWER_DATA_LOADED, 724) \
+    EVENT(COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED, 725) \
+    EVENT(COOLDOWN_VIEWER_TABLE_HOTFIXED, 726) \
+    /* Centurion: the damage meter (Ui/DamageMeter.cpp). 724-759 are left for other modules. */ \
+    EVENT(DAMAGE_METER_COMBAT_SESSION_UPDATED, 760) \
+    EVENT(DAMAGE_METER_CURRENT_SESSION_UPDATED, 761) \
+    EVENT(DAMAGE_METER_RESET, 762)
 
 enum SCRIPT_EVENT {
 #define SCRIPT_EVENT_ENUM(name, index) SCRIPT_EVENT_##name = index,
@@ -1397,7 +1417,7 @@ enum SCRIPT_EVENT {
     SCRIPT_EVENTS(SCRIPT_EVENT_ENUM, SCRIPT_EVENT_ALIAS_ENUM)
 #undef SCRIPT_EVENT_ALIAS_ENUM
 #undef SCRIPT_EVENT_ENUM
-    NUM_SCRIPT_EVENTS = 724
+    NUM_SCRIPT_EVENTS = 774
 };
 
 enum BATTLENET_PRESENCE_FIELD {

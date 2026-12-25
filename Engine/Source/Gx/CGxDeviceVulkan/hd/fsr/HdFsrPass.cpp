@@ -37,6 +37,8 @@
 #include <iterator>
 #include <utility>
 
+#include "Engine/Source/Gx/GxDynamicScale.h" // Centurion: Target FPS
+
 namespace HD::Fsr::Pass {
 namespace {
 namespace present = wxlvk::native::present;
@@ -454,9 +456,60 @@ void TurnOff() {
                         static_cast<unsigned long long>(g.upscaled), static_cast<unsigned long long>(g.stretched),
                         static_cast<unsigned long long>(g.fellBack));
 }
+
+// Centurion Target FPS (Engine/Source/Gx/GxDynamicScale.h). With no FSR or DLSS upscaling and no frame
+// generation this frame, the world can still be drawn smaller and stretched to the window before the
+// interface: the same world set and the same plain stretch as hdFSRTest 1, at a size the frame rate chooses
+// and with no need of AMD's runtime. True: the frame is taken care of (TurnOff must not run).
+constexpr uint32_t kDynamicQuality = 0x200u;
+bool BeginDynamic() {
+    VkFormat format{};
+    VkExtent2D native{};
+    if (present::WorldTargetActive() || !present::FrameOpen() || !present::BackBufferInfo(format, native)) {
+        jitter::SetFsrSample(false, 0, 0);
+        return true;
+    }
+    present::GpuTimes gt;
+    present::GetGpuTimes(gt);
+    const bool timed = gt.timed && gt.frameLast >= 0.0 && gt.frameSessionCount != 0;
+    VkExtent2D r{};
+    if (!GxDynamicScale::FrameSize(native.width, native.height, timed ? gt.frameLast : -1.0,
+                                   timed ? gt.frameSessionCount : 0, r.width, r.height)) {
+        return false;
+    }
+    if (!Same(r, g.render) || !Same(native, g.native) || g.quality != kDynamicQuality) {
+        g.havePrev = false;
+        wxl::ScriptMgr::Log(WXL_LOG_INFO, "fsr: render size %ux%u for %ux%u (Target FPS, %.0f%% of the height)", r.width, r.height,
+                            native.width, native.height, native.height ? 100.0 * r.height / native.height : 0.0);
+    }
+    g.render = r;
+    g.native = native;
+    g.quality = kDynamicQuality;
+    g.on = true;
+    Core* sdk = Runtime::Sdk();
+    if (sdk && sdk->HasUpscale()) DropContext();
+    if (!present::WorldTargetBegin(r, false)) {
+        GxDynamicScale::NoteFailure();
+        wxl::ScriptMgr::Log(WXL_LOG_WARN, "fsr: Target FPS: the smaller world image could not be made, full resolution for 30 s");
+        return false;
+    }
+    g.mode = Runtime::Upscale::Stretch;
+    jitter::SetFsrSample(false, 0, 0);
+    return true;
+}
 }
 
+static void BeforeWorldBody();
+
 void BeforeWorld() {
+    BeforeWorldBody();
+    // Centurion: what this frame's world is really drawn at, whoever chose it (sun glare, the status).
+    float x = 1.0f, y = 1.0f;
+    if (!present::WorldTargetScale(x, y)) x = y = 1.0f;
+    GxDynamicScale::NoteApplied(x, y);
+}
+
+static void BeforeWorldBody() {
     const auto v1Options=Settings::Read();
     const uint32_t v1Flags=(v1Options.upscale?Validation::RequestUpscale:0u)|(v1Options.generate?Validation::RequestGeneration:0u)|(Settings::ObjectMotion()?Validation::Object:0u)|(Settings::RigidMotion()?Validation::Rigid:0u)|(Settings::SkeletalMotion()?Validation::Skin:0u)|(Settings::WindMotion()?Validation::Wind:0u)|(Settings::ReactiveMasks()?Validation::Reactive:0u);
     Validation::BeginWorld(present::Serial(),Settings::ValidationCapture(),v1Flags,Settings::TestMode(),v1Options.quality,Settings::DebugView());
@@ -471,7 +524,11 @@ void BeforeWorld() {
     const Runtime::Upscale want = Runtime::Mode();
     const bool gen = Runtime::Generate();
     Core* sdk = Runtime::Sdk();
-    if ((want == Runtime::Upscale::Off && !gen) || !sdk) { TurnOff(); return; }
+    if ((want == Runtime::Upscale::Off && !gen) || !sdk) {
+        if (want == Runtime::Upscale::Off && !gen && BeginDynamic()) return;   // Centurion: Target FPS
+        TurnOff();
+        return;
+    }
     const bool fsr = want != Runtime::Upscale::Off && want != Runtime::Upscale::Stretch;
     // A failure is reported on the request it belongs to: the upscaling's, or the generation's alone.
     auto fail = [&](const char* upscaleWhy, const char* generationWhy) {
@@ -667,6 +724,9 @@ bool AfterWorld() {
         else ++g.stretched;
     };
     if (!sdk || !g.pipe || (!fsr && !gen) || (fsr && !dlss && !sdk->HasUpscale())) {
+        // Centurion (self-test harness): extra GPU work in proportion to the world's size.
+        if (mode == Runtime::Upscale::Stretch && GxDynamicScale::TestLoad() > 0)
+            present::WorldTargetTestLoad(im, static_cast<uint32_t>(GxDynamicScale::TestLoad()));
         stretch(mode != Runtime::Upscale::Stretch);
         return false;
     }

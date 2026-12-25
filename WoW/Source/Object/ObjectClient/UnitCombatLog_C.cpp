@@ -26,6 +26,7 @@
 #include "WoW/Source/Ui/PartyFrame.h"
 #include "WoW/Source/Ui/RaidInfo.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
+#include "WoW/Source/Ui/DamageMeter.h"
 #include "WoW/Source/Object/ObjectClient/AuraData.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/SpellItemEnchantmentRec.h"
@@ -37,6 +38,7 @@
 #include "WoW/Source/Game/ValidateName.h"
 #include "Engine/Source/Base/ConvertUTF.h"
 #include "WoW/Source/Object/CreatureStats.h"
+#include "WoW/Source/Ui/LossOfControl.h"
 #include "WoW/Source/DB/Rec/SummonPropertiesRec.h"
 
 // STATIC: 0x00ADB758
@@ -870,6 +872,8 @@ void SendCombatLogEvents() {
     CombatLogEntry* entry = s_pendingEntries;
 
     while (true) {
+        // Centurion: the damage meter counts exactly what Lua is about to be told.
+        DamageMeter::OnCombatLogEntry(*entry);
         int32_t count = entry->PushEvent(L);
 
         if (s_pendingEntries->MatchesFilter()) {
@@ -1765,6 +1769,7 @@ int32_t CombatLog::HandleSpellLogExecute(CDataStore* msg, int32_t timeOffset) {
                     uint32_t interrupted = 0;
                     msg->Get(interrupted);
                     UnitCombatLogInterrupt(caster, target, spellId, interrupted);
+                    LossOfControl::OnInterrupt(target, spellId, interrupted);
                     break;
                 }
 

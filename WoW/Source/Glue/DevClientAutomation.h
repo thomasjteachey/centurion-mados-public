@@ -13,7 +13,15 @@
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 
 namespace DevClientAutomation {
-    inline constexpr char kRealm[] = "CenturionDev";
+    // CenturionDev unless MADOS_DEV_BENCHMARK_REALM names another test realm on this list.
+    inline constexpr const char* kRealms[] = {"CenturionDev", "Eternity"};
+    inline const char* Realm() {
+        const char* wanted = std::getenv("MADOS_DEV_BENCHMARK_REALM");
+        for (const char* realm : kRealms) {
+            if (wanted && !std::strcmp(wanted, realm)) return realm;
+        }
+        return kRealms[0];
+    }
     // Madosprobe (orc warrior) unless MADOS_DEV_BENCHMARK_CHARACTER names another one on this list.
     struct TestCharacter {
         const char* name;
@@ -51,8 +59,8 @@ namespace DevClientAutomation {
         if (!account || std::strncmp(account, "MADOSQA", 7) || std::strlen(account) > 16) return;
 
         const CVar* realm = CVar::Lookup("realmName");
-        if (!realm || std::strcmp(realm->m_stringValue.m_str, kRealm)) {
-            Report("Configure the CenturionDev realm before starting the benchmark.");
+        if (!realm || std::strcmp(realm->m_stringValue.m_str, Realm())) {
+            Report("Configure the test realm before starting the benchmark.");
             return;
         }
 
@@ -78,7 +86,7 @@ namespace DevClientAutomation {
     inline void OnCharacterList() {
         if (!s_loginStarted || s_worldRequested) return;
         const REALM_INFO* realm = ClientServices::GetSelectedRealm();
-        if (!realm || std::strcmp(realm->m_realmName, kRealm)) {
+        if (!realm || std::strcmp(realm->m_realmName, Realm())) {
             s_worldRequested = true;
             Report("Stopped because the account connected to a different realm.");
             return;

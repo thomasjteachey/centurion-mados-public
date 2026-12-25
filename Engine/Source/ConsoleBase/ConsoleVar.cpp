@@ -93,10 +93,14 @@ static int32_t CvarCommandHandler(const char* command, const char* arguments) {
     }
 
     if (!*value) {
-        const char* current = var->m_stringValue.m_str;
+        const char* current = var->UserValue();
 
         if (current) {
             ConsolePrintf("CVar \"%s\" is \"%s\"", command, current);
+
+            if (var->m_overridden && var->m_stringValue.m_str) {
+                ConsolePrintf("  raid and battleground value in use \"%s\"", var->m_stringValue.m_str);
+            }
 
             if (var->m_defaultValue.m_str && SStrCmp(current, var->m_defaultValue.m_str, STORM_MAX_STR)) {
                 ConsolePrintf("  default value \"%s\"", var->m_defaultValue.m_str);
@@ -413,6 +417,23 @@ bool CVarArrayWrapper::RawGetValue(uint32_t index) const {
 // VERIFY: 8db3b933 auto
 // OFFSET: 0x007668C0
 bool CVar::Set(const char* value, bool setValue, bool setReset, bool setDefault, bool setNeedsSave) {
+    // Centurion (raid and battleground graphics): while the raid value is in use, a write changes the
+    // player's base value only. The engine keeps the override until ClearOverride puts the base value back.
+    if (setValue && this->m_overridden) {
+        if (value && !(this->m_flags & 0x4)) {
+            if (!this->m_baseValue.m_str || SStrCmpI(value, this->m_baseValue.m_str, STORM_MAX_STR) != 0) {
+                this->m_baseValue.Copy(value);
+                this->m_modified++;
+
+                if (setNeedsSave) {
+                    CVar::m_needsSave = true;
+                }
+            }
+        }
+
+        return true;
+    }
+
     if (setValue) {
         if (this->m_callback) {
             OsValidateFunctionPointer(reinterpret_cast<const void*>(this->m_callback));
@@ -459,6 +480,11 @@ void CVar::Reset() {
         return;
     }
 
+    if (this->m_overridden) {
+        this->Set(value, true, false, false, true);
+        return;
+    }
+
     if (this->m_callback) {
         OsValidateFunctionPointer(reinterpret_cast<const void*>(this->m_callback));
 
@@ -480,6 +506,11 @@ void CVar::Default() {
     }
 
     if (!value) {
+        return;
+    }
+
+    if (this->m_overridden) {
+        this->Set(value, true, false, false, true);
         return;
     }
 
@@ -505,6 +536,69 @@ bool CVar::Update() {
     this->m_latchedValue.Copy(nullptr);
 
     return true;
+}
+
+// Centurion (raid and battleground graphics): puts `value` in force for the engine without touching what the
+// player set. The cvar's own callback runs, so the engine applies it exactly as it applies a normal change.
+// False when the cvar cannot be changed while the game runs (read only or applied at the next start) or when
+// its callback refuses the value.
+bool CVar::SetOverride(const char* value) {
+    if (!value || (this->m_flags & 0x6)) {
+        return false;
+    }
+
+    if (this->m_overridden && this->m_stringValue.m_str && !SStrCmpI(value, this->m_stringValue.m_str, STORM_MAX_STR)) {
+        return true;
+    }
+
+    if (this->m_callback) {
+        OsValidateFunctionPointer(reinterpret_cast<const void*>(this->m_callback));
+
+        if (!this->m_callback(this, this->m_stringValue.m_str, value, this->m_arg)) {
+            return false;
+        }
+    }
+
+    if (!this->m_overridden) {
+        this->m_baseValue.Copy(this->m_stringValue.m_str);
+        this->m_overridden = true;
+    }
+
+    this->m_modified++;
+    this->InternalSet(value, true, false, false, false);
+
+    return true;
+}
+
+// Centurion (raid and battleground graphics): the player's own value is in force again.
+void CVar::ClearOverride() {
+    if (!this->m_overridden) {
+        return;
+    }
+
+    char base[1024];
+    SStrCopy(base, this->m_baseValue.m_str ? this->m_baseValue.m_str : "", sizeof(base));
+
+    this->m_overridden = false;
+    this->m_baseValue.Copy(nullptr);
+
+    const char* value = base;
+
+    if (this->m_callback) {
+        OsValidateFunctionPointer(reinterpret_cast<const void*>(this->m_callback));
+
+        if (!this->m_callback(this, this->m_stringValue.m_str, value, this->m_arg)) {
+            // The base value was changed to something the engine refuses while the override was live.
+            value = this->m_defaultValue.m_str;
+
+            if (!value || !this->m_callback(this, this->m_stringValue.m_str, value, this->m_arg)) {
+                return;
+            }
+        }
+    }
+
+    this->m_modified++;
+    this->InternalSet(value, true, false, false, false);
 }
 
 // VERIFY: 1e80d7be manual
@@ -680,7 +774,7 @@ int32_t CVar::IterateForArchive(uint32_t category, uint32_t excludeFlags, int32_
         const char* value = var->m_latchedValue.m_str;
 
         if (!value) {
-            value = var->m_stringValue.m_str;
+            value = var->UserValue();
         }
 
         if (!value) {

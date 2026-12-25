@@ -69,6 +69,7 @@
 #include "WoW/Source/Ui/ActionBarFrame.h"
 #include "WoW/Source/Ui/BattlefieldInfo.h"
 #include "WoW/Source/Ui/ChatBubbleFrame.h"
+#include "WoW/Source/Ui/CombatInput.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/MinimapFrame.h"
 #include "WoW/Source/Ui/NamePlateFrame.h"
@@ -136,6 +137,8 @@
 #include "WoW/Source/Ui/RuneInfo.h"
 #include "WoW/Source/Ui/SpellBookFrame.h"
 #include "WoW/Source/Ui/StableInfo.h"
+#include "WoW/Source/Ui/LossOfControl.h"
+#include "WoW/Source/Ui/SpellActivationOverlay.h"
 #include "WoW/Source/Ui/TaxiMapFrame.h"
 #include "WoW/Source/Ui/TotemInfo.h"
 #include "WoW/Source/Ui/Tutorial.h"
@@ -13760,6 +13763,12 @@ void CGUnit_C::OnAuraUpdate(CDataStore* msg, bool updateAll) {
         }
     }
 
+    // Centurion: Forever's spell alerts and loss-of-control list are worked out from these auras.
+    if (guid == ClntObjMgrGetActivePlayer()) {
+        SpellActivationOverlay::OnPlayerAurasChanged(this);
+        LossOfControl::OnPlayerAurasChanged(this);
+    }
+
     Script_SendUniqueSignal(this->m_obj->m_guid, SCRIPT_EVENT_UNIT_AURA);
 }
 
@@ -20461,7 +20470,8 @@ int32_t CGUnit_C::ShouldShowNamePlate(CGWorldFrame* worldFrame, C3Vector* positi
         return 0;
     }
 
-    if (!g_nameplateShowEnemiesCVar->m_intValue && !friendly) {
+    // Centurion: SoftTargetNameplateEnemy, the soft enemy target always shows its nameplate.
+    if (!g_nameplateShowEnemiesCVar->m_intValue && !friendly && !CombatInput::ForcesNamePlate(this->m_obj->m_guid)) {
         return 0;
     }
 
