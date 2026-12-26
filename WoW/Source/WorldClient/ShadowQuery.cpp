@@ -99,6 +99,7 @@ namespace {
     //   objects. Default 15 = all, as before. Any change of hdSunCasters/hdSunBigRock/hdSunBuriedRock redraws every band
     //   at once (no need to walk). hdSunBigRockList now lists every band and the WMO pieces and objects too.
     CVar* s_hdSunCasters = nullptr;
+    CVar* s_hdSunIndoorUnits = nullptr; // Centurion
     CVar* s_hdSunBuriedSlope = nullptr; // Claude 2026-11-12 lot OB1
     FILE* s_hdBigRockFile = nullptr;
     // Claude 2026-11-13 lot LV5-SH1: hdSunTreeNames 1 (default) = a model counts as a tree/vegetation, and is never
@@ -245,6 +246,7 @@ namespace {
         s_hdSunBuriedRock = CVar::Register("hdSunBuriedRock", "HD (Claude RM2): rocks and cliffs (models without leaves) buried in the ground by at least this fraction of their height cast no sun shadow (the zigzags along the hills); 0 = off, default .5", 1, "0.5", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
         s_hdSunBuriedSlope = CVar::Register("hdSunBuriedSlope", "HD (Claude OB1): hdSunBigRock/hdSunBuriedRock only remove a model set into a slope steeper than this (height / width under it); on flatter ground it keeps its shadow (bones, cacti, fences in the sand); 0 = remove everywhere (before OB1), default .35", 1, "0.35", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
         s_hdSunBigRockList = CVar::Register("hdSunBigRockList", "HD (Claude RM1): 1 = write once the big shadow casters around you in Logs\\soleil-gros-modeles.txt", 0, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+        s_hdSunIndoorUnits = CVar::Register("hdSunIndoorUnits", "HD: 1 = a character casts its shadow on an indoor floor even where the client counts it as outdoors, 0 = original", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
         // Claude 2026-11-13 lot LV5-SH1
         s_hdSunTreeNames = CVar::Register("hdSunTreeNames", "HD (Claude LV5-SH1): 1 = trees/vegetation (billboard bones, vegetation name, or leaf-card material) never lose their sun shadow to hdSunBigRock/hdSunBuriedRock; 0 = billboard bones only (before)", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
@@ -2268,6 +2270,42 @@ int32_t CShadowQuery::RenderCallback(CShadowCacheQueryData& data, int32_t band, 
     return 1;
 }
 
+// Centurion: hdSunIndoorUnits. The map that indoor floors read (s_intDynShadow) left out every unit the client counts as
+// outdoors, and a building's group can be both: the Violet Hold's is flagged as lit from outside, so units on it count as
+// outdoors, but it has baked light colours, so CMapObj::RenderGroup draws it with InteriorRender, which reads the indoor
+// map. That map then had no body in it and only the short contact ray was left: a thin hatched streak at the feet.
+// With the Vulkan shadows a unit goes into the indoor map whenever the group it stands on reads that map (the same choice
+// as RenderGroup's). Others stay out: the indoor map holds no walls, so their shadows would fall onto floors inside.
+static bool HdIndoorMapTakesExterior(CMapEntity* entity) {
+#ifdef WOWDECOMP_VULKAN
+    if (!(entity->m_flags & MAPOBJ_FLAG_IN_MAPOBJ) || !s_hdSunIndoorUnits || !s_hdSunIndoorUnits->m_intValue || !HD::VulkanShadows::FullCasters()) {
+        return false;
+    }
+
+    for (CMapBaseObjLink* link = entity->m_parentLinkList.Head(); link; link = entity->m_parentLinkList.Next(link)) {
+        if (!link->m_ref || !(link->m_ref->m_type & 0x10)) { // a CMapObjDefGroup
+            continue;
+        }
+
+        CMapObjDefGroup* defGroup = static_cast<CMapObjDefGroup*>(link->m_ref);
+        CMapBaseObjLink* parent = defGroup->m_parentLinkList.Head();
+        CMapObj* owner = parent && parent->m_ref ? static_cast<CMapObjDef*>(parent->m_ref)->m_owner : nullptr;
+        CMapObjGroup* group = owner ? owner->GetGroup(defGroup->m_groupNum, 0) : nullptr;
+
+        if (!group || !group->m_colorVertexList) {
+            continue;
+        }
+
+        if (!(owner->m_header->m_flags & 0x2) || !(group->m_flags & 0x48)) { // 0x2: UnifiedRender, by the group's flags
+            return true;
+        }
+    }
+#else
+    (void)entity;
+#endif
+    return false;
+}
+
 // VERIFY: f464b8c3 manual
 // OFFSET: 0x007BB9D0
 void CShadowQuery::GatherShadowCasters(CShadowCacheQueryData& data, int32_t firstBand, int32_t lastBand) {
@@ -2315,7 +2353,7 @@ void CShadowQuery::GatherShadowCasters(CShadowCacheQueryData& data, int32_t firs
 
                 flags = entity->m_flags;
 
-                if (flags & 0x4) {
+                if ((flags & MAPOBJ_FLAG_EXTERIOR) && !HdIndoorMapTakesExterior(entity)) {
                     continue;
                 }
 
