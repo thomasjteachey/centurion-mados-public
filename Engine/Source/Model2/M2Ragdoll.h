@@ -45,6 +45,12 @@ class CM2Ragdoll {
     bool Asleep() const;
     uint32_t BoneCount() const;
     const C44Matrix* World() const;
+    // Where the unit's name goes. Not on a bone: the name's own sits a yard or two off the hips, and would swing
+    // and shake with every turn of theirs. It flies with the anchor instead, and is drawn softly to its place over
+    // the body. SetLabel says where the name is as the body is made, MoveLabel comes after each frame's Step.
+    void SetLabel(const C3Vector& pos);
+    void MoveLabel(float dt);
+    C3Vector Label() const;
     // For the self-test harness: bodies, particles, size (yd), age (s), and how far the hips are from the
     // place the anchor would hold them (yd, on the ground plane).
     void Describe(uint32_t& bodies, uint32_t& particles, float& size, float& age, float& away) const;
@@ -96,6 +102,7 @@ class CM2Ragdoll {
     void RefreshGround(const C3Vector& anchor);
     void Solve(float soft);
     void WritePose();
+    C3Vector LabelPlace() const;
 
     M2RagdollParams m_params;
     std::vector<Particle> m_particles;
@@ -108,6 +115,9 @@ class CM2Ragdoll {
     float m_launch = 0.0f;                  // yd/s: the speed along the ground the whole body got as its unit took off
     float m_launchUp = 0.0f;                // and the speed upwards
     C3Vector m_rootOffset;
+    C3Vector m_label;                       // the name, from the anchor
+    C3Vector m_labelSpeed;                  // yd/s, on top of the anchor's own
+    float m_labelGap = 0.0f;                // how far it stays above the top of the body
     float m_size = 1.0f;
     float m_leash = 0.5f;
     float m_time = 0.0f;

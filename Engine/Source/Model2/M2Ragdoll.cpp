@@ -27,6 +27,7 @@ constexpr float kLimbShare = 0.03f;        // a part carrying this much of the m
 constexpr float kTrunkFold = -0.77f;       // cosine of the smallest angle inside the trunk (140 degrees)
 constexpr float kHipFold = -0.17f;         // and between the trunk and a leg (100 degrees)
 constexpr float kHoldTime = 1.0f;          // s the joints keep their full pull back to the start pose
+constexpr float kLabelPull = 8.0f;          // 1/s: how fast the name goes to its place over the body
 constexpr float kSlackTime = 1.5f;         // s over which that pull then fades to nothing
 
 float Dot(const C3Vector& a, const C3Vector& b) {
@@ -101,6 +102,43 @@ void CM2Ragdoll::Describe(uint32_t& bodies, uint32_t& particles, float& size, fl
     const float dx = this->m_particles[0].pos.x - (this->m_anchor.x + this->m_rootOffset.x);
     const float dy = this->m_particles[0].pos.y - (this->m_anchor.y + this->m_rootOffset.y);
     away = sqrtf(dx * dx + dy * dy);
+}
+
+// Over the hips, above whatever part of the body is highest; from the anchor.
+C3Vector CM2Ragdoll::LabelPlace() const {
+    float top = this->m_particles[0].pos.z;
+
+    for (const Particle& particle : this->m_particles) {
+        top = std::max(top, particle.pos.z);
+    }
+
+    const C3Vector& hips = this->m_particles[0].pos;
+    return C3Vector(hips.x, hips.y, top) - this->m_anchor;
+}
+
+void CM2Ragdoll::SetLabel(const C3Vector& pos) {
+    this->m_label = pos - this->m_anchor;
+    this->m_labelSpeed = C3Vector(0.0f, 0.0f, 0.0f);
+    this->m_labelGap = std::max(this->m_label.z - this->LabelPlace().z, 0.0f);
+}
+
+void CM2Ragdoll::MoveLabel(float dt) {
+    if (!(dt > 0.0f)) {
+        return;
+    }
+
+    // A critically damped spring, solved exactly: the same path at every frame rate, with no overshoot and no kink.
+    C3Vector place = this->LabelPlace();
+    place.z += this->m_labelGap;
+    const C3Vector off = this->m_label - place;
+    const C3Vector gain = (this->m_labelSpeed + off * kLabelPull) * dt;
+    const float fade = expf(-kLabelPull * dt);
+    this->m_label = place + (off + gain) * fade;
+    this->m_labelSpeed = (this->m_labelSpeed - gain * kLabelPull) * fade;
+}
+
+C3Vector CM2Ragdoll::Label() const {
+    return this->m_anchor + this->m_label;
 }
 
 CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {

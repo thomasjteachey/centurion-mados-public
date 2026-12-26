@@ -249,7 +249,7 @@ int32_t Script_QaRagdoll(lua_State* L) {
 }
 
 // MadosQARagdollInfo(unit or "0x..." GUID): nil without a body, else asleep, bodies, particles, size, age, hips' distance
-// from their place, and the unit's own position x, y, z.
+// from their place, the unit's own position x, y, z, and its name's x, y, z.
 int32_t Script_QaRagdollInfo(lua_State* L) {
     WOWGUID guid;
     CGUnit_C* unit = nullptr;
@@ -286,7 +286,11 @@ int32_t Script_QaRagdollInfo(lua_State* L) {
     lua_pushnumber(L, model->m_worldTransform.d0);
     lua_pushnumber(L, model->m_worldTransform.d1);
     lua_pushnumber(L, model->m_worldTransform.d2);
-    return 9;
+    const C3Vector name = unit->GetNamePosition();
+    lua_pushnumber(L, name.x);
+    lua_pushnumber(L, name.y);
+    lua_pushnumber(L, name.z);
+    return 12;
 }
 
 // MadosQARagdollThrow(): the last body made: its GUID, the overkill that killed it as a part of its full health, how
@@ -415,10 +419,18 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         params.radius = Tune("radius", params.radius);
 
         model->Animate();
-        model->SetRagdoll(CM2Ragdoll::Create(model, params));
+        const C3Vector name = unit->GetNamePosition();
+        CM2Ragdoll* ragdoll = CM2Ragdoll::Create(model, params);
+
+        if (ragdoll) {
+            ragdoll->SetLabel(name);
+        }
+
+        model->SetRagdoll(ragdoll);
         return;
     }
 
     const float elapsed = CGWorldFrame::s_currentWorldFrame ? CGWorldFrame::s_currentWorldFrame->m_elapsedSec : 0.0f;
     model->m_ragdoll->Step(elapsed, C3Vector(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2));
+    model->m_ragdoll->MoveLabel(elapsed);
 }

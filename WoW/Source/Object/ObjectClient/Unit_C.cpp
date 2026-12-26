@@ -11,6 +11,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Ragdoll.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Os/TimeManager.h"
@@ -8253,6 +8254,11 @@ const CGUnitVirtualItem* CGUnit_C::GetVirtualItem(uint32_t slot, bool ignoreDisa
 // VERIFY: 07176a35 auto
 // OFFSET: 0x0071FEF0
 C3Vector CGUnit_C::GetNamePosition() const {
+    // Claude RAGDOLL: a limp body's bones tumble, and the name would tumble with them.
+    if (this->m_worldModel->m_ragdoll) {
+        return this->m_worldModel->m_ragdoll->Label();
+    }
+
     if (this->m_worldModel->IsLoaded(0, 0)) {
         if (this->m_mountDisplayId > 0 && !(this->m_clientFlags & 0x10000000) && this->m_worldModel->HasAttachment(29)) {
             return this->m_worldModel->GetAttachmentPosition(29);
