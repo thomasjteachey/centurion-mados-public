@@ -248,7 +248,7 @@ void CCharacterSelection::UpdateCharacterName(WOWGUID guid, const char* name) {
 
 // VERIFY: 945f4dbd auto
 // OFFSET: 0x004E29E0
-void CCharacterSelection::UpdateCharacterInfo(WOWGUID guid, const char* name, uint8_t sexID, uint8_t skinColorID, uint8_t faceID, uint8_t hairStyleID, uint8_t hairColorID, uint8_t facialHairStyleID, uint8_t raceID) {
+void CCharacterSelection::UpdateCharacterInfo(WOWGUID guid, const char* name, uint8_t sexID, uint8_t skinColorID, uint8_t faceID, uint8_t hairStyleID, uint8_t hairColorID, uint8_t facialHairStyleID, uint8_t raceID, uint8_t bodyShape) {
     uint32_t index;
 
     for (index = 0; index < CCharacterSelection::s_characterList.Count(); index++) {
@@ -288,6 +288,7 @@ void CCharacterSelection::UpdateCharacterInfo(WOWGUID guid, const char* name, ui
     }
 
     info.m_customizeFlags &= 0xFFEEFFFE;
+    info.SetBodyShape(bodyShape);
     FrameScript_SignalEvent(GLUE_EVENT_CHARACTER_LIST_UPDATE, nullptr);
 }
 
@@ -452,6 +453,7 @@ void CCharacterSelection::ShowCharacter() {
         data.m_preferences.m_hairStyleId = info.m_hairStyleID;
         data.m_preferences.m_hairColorId = info.m_hairColorID;
         data.m_preferences.m_facialHairId = info.m_facialHairStyleID;
+        data.m_preferences.m_bodyShape = info.BodyShape();
         data.m_model = CCharacterSelection::m_modelFrame->GetScene()->CreateModel(playerRec->m_modelName, 0);
         data.m_flags |= 0x2;
 

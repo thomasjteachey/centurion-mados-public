@@ -10,9 +10,7 @@
 
 // Claude SOFT: see M2Soft.h.
 
-std::atomic<float> M2SoftSettings::s_chest{0.0f};
-std::atomic<float> M2SoftSettings::s_chestJiggle{0.0f};
-std::atomic<float> M2SoftSettings::s_bulge{0.0f};
+std::atomic<float> M2SoftSettings::s_jiggle{0.0f};
 
 namespace {
 
@@ -415,12 +413,9 @@ float CM2Soft::Away(uint32_t part) const {
 void CM2Soft::Apply(const CM2Model* model, const M2SoftRig& rig, C44Matrix* bones, const C44Matrix& root, const C44Matrix& view, const C44Matrix& viewInv) {
     const Feel& feel = kFeel[rig.m_kind];
     C44Matrix* out = bones + model->m_shared->m_data->m_bones.m_count;
-    float grown = (rig.m_kind == M2SoftRig::Chest ? M2SoftSettings::s_chest : M2SoftSettings::s_bulge).load(std::memory_order_relaxed);
-    float loose;
+    float grown = model->m_bodyShape.load(std::memory_order_relaxed);
 
-    if (rig.m_kind == M2SoftRig::Chest) {
-        loose = M2SoftSettings::s_chestJiggle.load(std::memory_order_relaxed) * (0.5f + 0.5f * grown);
-    } else {
+    if (rig.m_kind == M2SoftRig::Bulge) {
         for (uint16_t cover : rig.m_covers) {
             const uint16_t copy = model->m_shared->m_clothRig->Partner(cover);
 
@@ -429,15 +424,15 @@ void CM2Soft::Apply(const CM2Model* model, const M2SoftRig& rig, C44Matrix* bone
                 break;
             }
         }
-
-        loose = grown;
     }
 
-    if (!(grown > 0.0f) && !(loose > 0.0f)) {
+    if (!(grown > 0.0f)) {
         memset(static_cast<void*>(out), 0, sizeof(C44Matrix) * rig.m_count);
         this->m_started = false;
         return;
     }
+
+    const float loose = M2SoftSettings::s_jiggle.load(std::memory_order_relaxed) * (0.5f + 0.5f * grown);
 
     // Where the root is in the world, from numbers that do not change while the camera turns (as CM2Cloth::Apply).
     const CM2Model* top = model;

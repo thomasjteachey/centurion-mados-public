@@ -19,31 +19,21 @@
 
 namespace {
 
-struct Setting {
-    const char* name;
-    const char* help;
-    std::atomic<float>* value;
-    CVar* cvar;
-};
-
-Setting s_settings[] = {
-    {"chestSize", "Claude SOFT: chest size of the female characters: 0 = as the model is, 1 = the largest", &M2SoftSettings::s_chest, nullptr},
-    {"chestJiggle", "Claude SOFT: how much the female characters' chest moves by itself: 0 = off, 1 = the most", &M2SoftSettings::s_chestJiggle, nullptr},
-    {"bulgeSize", "Claude SOFT: trouser bulge of the male characters, which moves slightly: 0 = as the model is, 1 = the largest", &M2SoftSettings::s_bulge, nullptr},
-};
+CVar* s_jiggle = nullptr;
 
 float Clamped(float value) {
     return value > 0.0f ? std::min(value, 1.0f) : 0.0f;        // not a number: off
 }
 
-bool Changed(CVar*, const char*, const char* value, void* arg) {
-    static_cast<Setting*>(arg)->value->store(Clamped(value ? static_cast<float>(atof(value)) : 0.0f));
+bool Changed(CVar*, const char*, const char* value, void*) {
+    M2SoftSettings::s_jiggle.store(Clamped(value ? static_cast<float>(atof(value)) : 0.0f));
     return true;
 }
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
-// Self-test harness only. MadosQABodyShape(unit): parts, how far each is from where the body holds it (yd), and how many of
-// the mesh's sections name one. nil: no such unit, or a model without any.
+// Self-test harness only. MadosQABodyShape(unit[, size]): parts, how far each is from where the body holds it (yd), how many
+// of the mesh's sections name one, and the size, 0 to 1. nil: no such unit, or a model without any. With a size, shows the
+// unit at it, on this client only.
 int32_t Script_QaBodyShape(lua_State* L) {
     const char* token = lua_tolstring(L, 1, nullptr);
     WOWGUID guid;
@@ -53,11 +43,15 @@ int32_t Script_QaBodyShape(lua_State* L) {
         unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPEMASK_UNIT, __FILE__, __LINE__));
     }
 
-    const CM2Model* model = unit ? unit->m_worldModel : nullptr;
+    CM2Model* model = unit ? unit->m_worldModel : nullptr;
 
     if (!model || !(model->m_fFlags & 1) || !model->m_shared || !model->m_shared->m_clothRig || !model->m_soft) {
         lua_pushnil(L);
         return 1;
+    }
+
+    if (lua_isnumber(L, 2)) {
+        model->m_bodyShape.store(Clamped(static_cast<float>(lua_tonumber(L, 2))));
     }
 
     const M2SoftRig& rig = model->m_shared->m_clothRig->m_soft;
@@ -74,22 +68,21 @@ int32_t Script_QaBodyShape(lua_State* L) {
     lua_pushnumber(L, model->m_soft->Away(0));
     lua_pushnumber(L, model->m_soft->Away(1));
     lua_pushnumber(L, sections);
-    return 4;
+    lua_pushnumber(L, model->m_bodyShape.load());
+    return 5;
 }
 #endif
 
 }
 
 void BodyShape::RegisterCVars() {
-    for (Setting& setting : s_settings) {
-        if (!setting.cvar) {
-            setting.cvar = CVar::Register(setting.name, setting.help, 1, "0", &Changed, CATEGORY_GRAPHICS, false, &setting, false);
-        }
+    if (!s_jiggle) {
+        s_jiggle = CVar::Register("bodyJiggle", "Claude SOFT: how much the body shapes characters were made with move by themselves: 0 = off, 1 = the most", 1, "0.5", &Changed, CATEGORY_GRAPHICS, false, nullptr, false);
+    }
 
-        // What the settings file had, which need not have come through the callback.
-        if (setting.cvar) {
-            setting.value->store(Clamped(setting.cvar->m_floatValue));
-        }
+    // What the settings file had, which need not have come through the callback.
+    if (s_jiggle) {
+        M2SoftSettings::s_jiggle.store(Clamped(s_jiggle->m_floatValue));
     }
 }
 

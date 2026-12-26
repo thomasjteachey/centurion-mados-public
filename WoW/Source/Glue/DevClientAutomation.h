@@ -3,10 +3,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/Frame/CSimpleTop.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
+#include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/WowServices/Types.h"
@@ -32,6 +34,8 @@ namespace DevClientAutomation {
     inline constexpr TestCharacter kCharacters[] = {
         {"Madosprobe", "Madosprobe Benchmark", "CenturionGlueRequest('SURNAME\\tMadosprobe\\tBenchmark')", 1},
         {"Madoshunt", "Madoshunt Benchmark", "CenturionGlueRequest('SURNAME\\tMadoshunt\\tBenchmark')", 3},
+        // Made on the creation screen itself, by the body shape test's MADOS_DEV_GLUE_SCRIPT.
+        {"Madosshape", "Madosshape Benchmark", "CenturionGlueRequest('SURNAME\\tMadosshape\\tBenchmark')", 1},
     };
     inline const TestCharacter& Character() {
         const char* wanted = std::getenv("MADOS_DEV_BENCHMARK_CHARACTER");
@@ -83,12 +87,40 @@ namespace DevClientAutomation {
         for (volatile char& byte : password) byte = '\0';
     }
 
+    // MADOS_DEV_GLUE_SCRIPT names a Lua file to run on the character list instead of entering the world.
+    inline bool RunGlueScript() {
+        const char* path = std::getenv("MADOS_DEV_GLUE_SCRIPT");
+        FILE* file = path && *path ? std::fopen(path, "rb") : nullptr;
+        if (!file) return false;
+        std::string script;
+        char part[4096];
+        while (const size_t read = std::fread(part, 1, sizeof(part), file)) script.append(part, read);
+        std::fclose(file);
+        CSimpleTop::s_eventTime = OsGetAsyncTimeMs();
+        Report("Running the glue script.");
+        FrameScript_Execute(script.c_str(), "DevGlueScript", nullptr);
+        return true;
+    }
+
+    // Glue scripts have no saved variables to log to: DevGlueReport(text) writes to the automation log.
+    inline int32_t Script_DevGlueReport(lua_State* L) {
+        if (const char* text = lua_tolstring(L, 1, nullptr)) Report(text);
+        return 0;
+    }
+
     inline void OnCharacterList() {
         if (!s_loginStarted || s_worldRequested) return;
         const REALM_INFO* realm = ClientServices::GetSelectedRealm();
         if (!realm || std::strcmp(realm->m_realmName, Realm())) {
             s_worldRequested = true;
             Report("Stopped because the account connected to a different realm.");
+            return;
+        }
+
+        if (std::getenv("MADOS_DEV_GLUE_SCRIPT")) {
+            s_worldRequested = true;
+            FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
+            if (!RunGlueScript()) Report("The glue script could not be read.");
             return;
         }
 

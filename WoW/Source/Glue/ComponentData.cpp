@@ -12,6 +12,7 @@ ComponentData::ComponentData() {
     this->m_preferences.m_faceId = 0;
     this->m_preferences.m_facialHairId = 0;
     this->m_preferences.m_hairStyleId = 0;
+    this->m_preferences.m_bodyShape = 0;
     this->m_npcSkinTexture[0] = 0;
     this->m_model = nullptr;
     this->m_geosets[0] = 1;
@@ -50,4 +51,5 @@ void ComponentData::SetPreferences(const CharacterPreferences* preferences) {
     this->m_preferences.m_faceId = preferences->m_faceId;
     this->m_preferences.m_facialHairId = preferences->m_facialHairId;
     this->m_preferences.m_hairStyleId = preferences->m_hairStyleId;
+    this->m_preferences.m_bodyShape = preferences->m_bodyShape;
 }

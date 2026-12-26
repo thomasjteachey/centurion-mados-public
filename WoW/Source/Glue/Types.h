@@ -12,6 +12,7 @@ enum CHAR_CUSTOMIZATION_TYPE {
     CHAR_CUSTOMIZATION_HAIR_STYLE = 2,
     CHAR_CUSTOMIZATION_HAIR_COLOR = 3,
     CHAR_CUSTOMIZATION_FACIAL_FEATURE = 4,
+    CHAR_CUSTOMIZATION_BODY_SHAPE = 5, // Claude SOFT
 };
 
 enum CharEnumFlags : uint32_t {
@@ -59,6 +60,7 @@ struct CharacterPreferences {
     /* 0014 */ uint32_t m_faceId;
     /* 0018 */ uint32_t m_facialHairId;
     /* 001C */ uint32_t m_hairStyleId;
+    uint32_t m_bodyShape; // Claude SOFT: 0 to M2SoftRig::kSteps
 };
 
 #define GLUE_SCRIPT_EVENTS(EVENT) \

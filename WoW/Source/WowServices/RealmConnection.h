@@ -30,6 +30,9 @@ class CHARACTER_INFO {
     /* 016C */ uint32_t m_petCreatureFamilyID;
     /* 0170 */ uint32_t m_flags;
     /* 0174 */ uint32_t m_customizeFlags;
+    // Claude SOFT: the character list has no field for the body shape; its flags have four bits to spare.
+    uint32_t BodyShape() const { return this->m_customizeFlags >> 24 & 0xF; }
+    void SetBodyShape(uint32_t step) { this->m_customizeFlags = (this->m_customizeFlags & ~0xF000000u) | (step & 0xF) << 24; }
     /* 0178 */ uint8_t m_raceID;
     /* 0179 */ uint8_t m_classID;
     /* 017A */ uint8_t m_sexID;

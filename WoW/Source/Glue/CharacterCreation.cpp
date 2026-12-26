@@ -5,6 +5,7 @@
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
+#include "Engine/Source/Model2/M2Soft.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/CRandom.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
@@ -274,6 +275,18 @@ void CCharacterCreation::CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, in
             break;
         }
 
+        case CHAR_CUSTOMIZATION_BODY_SHAPE: {
+            // Claude SOFT: the ends stop, and there is nothing to load.
+            uint32_t& step = CCharacterCreation::m_character->m_data.m_preferences.m_bodyShape;
+
+            if (delta > 0 ? step < M2SoftRig::kSteps : step > 0) {
+                step += delta > 0 ? 1 : -1;
+                CCharacterCreation::m_character->ApplyBodyShape();
+            }
+
+            return;
+        }
+
         case CHAR_CUSTOMIZATION_FACIAL_FEATURE: {
             if (delta > 0) {
                 CCharacterCreation::m_character->SetNextFacialFeature(COMPONENT_CONTEXT_0);
@@ -336,7 +349,7 @@ void CCharacterCreation::CreateCharacter(const char* name) {
     info.m_hairStyleID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_hairStyleId);
     info.m_facialHairStyleID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_facialHairId);
     info.m_faceID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_faceId);
-    info.m_outfitID = 0;
+    info.m_outfitID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_bodyShape); // Claude SOFT: the server has no other use for it
 
     if (guid && display) {
         uint32_t flags = display->m_characterInfo.m_customizeFlags;
@@ -633,6 +646,7 @@ void CCharacterCreation::SetSelectedSex(uint32_t sexID) {
             data.m_preferences.m_hairColorId = display->m_characterInfo.m_hairColorID;
             data.m_preferences.m_facialHairId = display->m_characterInfo.m_facialHairStyleID;
             data.m_preferences.m_faceId = display->m_characterInfo.m_faceID;
+            data.m_preferences.m_bodyShape = display->m_characterInfo.BodyShape();
             CCharacterCreation::InitCharacterComponents(&data, false);
 
             CCharacterCreation::m_nameGen.LoadNames(CCharacterCreation::m_races.m_data[CCharacterCreation::m_raceIndex], sexID);
@@ -796,6 +810,7 @@ void CCharacterCreation::SetSelectedRace(uint32_t raceIndex) {
         data.m_preferences.m_hairColorId = display->m_characterInfo.m_hairColorID;
         data.m_preferences.m_facialHairId = display->m_characterInfo.m_facialHairStyleID;
         data.m_preferences.m_faceId = display->m_characterInfo.m_faceID;
+        data.m_preferences.m_bodyShape = display->m_characterInfo.BodyShape();
         CCharacterCreation::InitCharacterComponents(&data, false);
         CCharacterCreation::SetSelectedSex(display->m_characterInfo.m_sexID);
     } else {
@@ -854,6 +869,7 @@ void CCharacterCreation::SetToExistingCharacter(uint32_t index) {
     data.m_preferences.m_hairColorId = display->m_characterInfo.m_hairColorID;
     data.m_preferences.m_facialHairId = display->m_characterInfo.m_facialHairStyleID;
     data.m_preferences.m_faceId = display->m_characterInfo.m_faceID;
+    data.m_preferences.m_bodyShape = display->m_characterInfo.BodyShape();
     CCharacterCreation::InitCharacterComponents(&data, false);
     CCharacterCreation::CalcClasses(data.m_preferences.m_raceID);
     CCharacterCreation::InitCharacterComponents(&data, false);

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
@@ -23,6 +24,7 @@
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Soft.h"
 #include "Engine/Source/Os/Path.h"
 #include "Engine/Source/Os/Processor.h"
 #include "Engine/Source/Os/System.h"
@@ -5519,6 +5521,14 @@ bool CCharacterComponent::Destroy() {
     return true;
 }
 
+// Claude SOFT: the size this character was made with. A baked NPC skin never has one.
+void CCharacterComponent::ApplyBodyShape() {
+    if (this->m_data.m_model) {
+        const uint32_t step = this->m_data.m_flags & 0x1 ? 0 : std::min(this->m_data.m_preferences.m_bodyShape, M2SoftRig::kSteps);
+        this->m_data.m_model->m_bodyShape.store(static_cast<float>(step) / M2SoftRig::kSteps);
+    }
+}
+
 // VERIFY: 0acf5d15 manual
 // OFFSET: 0x004F24D0
 bool CCharacterComponent::Init(ComponentData* data, const char* debug) {
@@ -5527,6 +5537,7 @@ bool CCharacterComponent::Init(ComponentData* data, const char* debug) {
     }
 
     memcpy(&this->m_data, data, sizeof(this->m_data));
+    this->ApplyBodyShape();
     memset(this->m_baseVariation, 0, sizeof(this->m_baseVariation));
     memset(this->m_section, 0, sizeof(this->m_section));
     this->m_handItemDisplayID[0] = 0;

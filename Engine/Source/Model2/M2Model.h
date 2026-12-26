@@ -259,7 +259,9 @@ class CM2Model {
     CM2Ragdoll* m_ragdoll = nullptr;
     // Claude CLOTH: swinging cape, robe, tabard and hair (M2Cloth.h). Owned by the model.
     CM2Cloth* m_cloth = nullptr;
-    // Claude SOFT: the body shape sliders' parts in motion (M2Soft.h). Owned by the model, made by its first Animate.
+    // Claude SOFT: the body shape this character was made with, 0 to 1, and its parts in motion (M2Soft.h). The parts are
+    // owned by the model, made by its first Animate.
+    std::atomic<float> m_bodyShape{0.0f};
     CM2Soft* m_soft = nullptr;
 
     static void (*s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);

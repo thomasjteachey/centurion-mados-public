@@ -247,6 +247,7 @@ class CCharacterComponent {
     bool SetRandomHairStyle(COMPONENT_CONTEXT context);
     bool SetRandomSkin(COMPONENT_CONTEXT context);
     void SetSkinColor(int32_t skinID, bool loadHair, bool renderAll, const char* debug);
+    void ApplyBodyShape(); // Claude SOFT
     void SetTexturesDirty();
     bool SkinNpc(const char* debug);
     void TurnOffGuildTabardPurchase();

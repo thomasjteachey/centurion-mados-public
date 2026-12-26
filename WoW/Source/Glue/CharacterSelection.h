@@ -34,7 +34,7 @@ class CCharacterSelection {
     static void Shutdown();
     static void UpdateCharacterList();
     static void UpdateCharacterName(WOWGUID guid, const char* name);
-    static void UpdateCharacterInfo(WOWGUID guid, const char* name, uint8_t sexID, uint8_t skinColorID, uint8_t faceID, uint8_t hairStyleID, uint8_t hairColorID, uint8_t facialHairStyleID, uint8_t raceID);
+    static void UpdateCharacterInfo(WOWGUID guid, const char* name, uint8_t sexID, uint8_t skinColorID, uint8_t faceID, uint8_t hairStyleID, uint8_t hairColorID, uint8_t facialHairStyleID, uint8_t raceID, uint8_t bodyShape);
     static void UpdateCharacterNameDeclension(WOWGUID guid);
 };
 

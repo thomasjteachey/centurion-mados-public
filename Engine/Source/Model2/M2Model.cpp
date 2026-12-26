@@ -8700,6 +8700,7 @@ int32_t CM2Model::Initialize(CM2Scene* scene, CM2Shared* shared, CM2Model* sourc
 
     if (source) {
         this->m_facePose.store(source->m_facePose.load());
+        this->m_bodyShape.store(source->m_bodyShape.load()); // Claude SOFT
         source->m_refCount++;
     }
 

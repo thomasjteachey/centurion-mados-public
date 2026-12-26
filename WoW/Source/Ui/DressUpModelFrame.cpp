@@ -524,6 +524,7 @@ void CGDressUpModelFrame::SetModel(CM2Model* model) {
         data.m_preferences.m_hairStyleId = player->m_player->m_playerBytes[2];
         data.m_preferences.m_hairColorId = player->m_player->m_playerBytes[3];
         data.m_preferences.m_facialHairId = player->m_player->m_playerBytes2[0];
+        data.m_preferences.m_bodyShape = player->m_player->m_playerBytes2[1]; // Claude SOFT
         data.m_model = model;
         data.m_flags ^= (data.m_flags ^ (static_cast<uint32_t>(player->m_obj->m_guid == ClntObjMgrGetActivePlayer()) << 1)) & 0x2;
         CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_2);

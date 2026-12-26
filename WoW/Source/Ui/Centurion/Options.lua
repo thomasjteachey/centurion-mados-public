@@ -7,7 +7,6 @@
 --                      (the Cooldown Manager and Damage Meter switches belong here too)
 --     Unit Frames      what is drawn on unit frames: combo points, diminishing returns icons
 --     Graphics         the HD packs and the HD interface switches
---     Body Shape       the characters' build: chest and bulge
 --     Gamepad          GamePadOptions.lua
 --     Gamepad Bindings GamePadOptions.lua
 --     Auction House    CENTURION_Options.lua
@@ -562,24 +561,13 @@ do
         function() return (tonumber(GetCVar("clothPhysics")) or 0) * 100 end,
         function(value) SetCVar("clothPhysics", format("%.2f", value / 100)) end)
     slider.tooltipText = "How freely capes, robes, tabards and long hair swing with movement and wind."
-end
 
-do
-    -- BodyShape.cpp: the adult characters of the playable races, gnomes aside; 0 is the model as it is
-    local shape = O.Page("CenturionBodyShapeOptionsPanel", "Body Shape", 35,
-        "How characters are built. Only you see it.")
-    O.Slots(shape, { "body" })
-    local section = O.Section(shape, "body", "Body shape")
-    local function BodySlider(name, label, cvar, tooltip)
-        local slider = section:Slider(name, label, 0, 100, 5,
-            function(value) return value < 1 and "Off" or format("%d%%", value) end,
-            function() return (tonumber(GetCVar(cvar)) or 0) * 100 end,
-            function(value) SetCVar(cvar, format("%.2f", value / 100)) end)
-        slider.tooltipText = tooltip
-    end
-    BodySlider("CenturionChestSizeSlider", "Chest size", "chestSize", "Makes the chest of female characters larger. Gnomes stay as they are.")
-    BodySlider("CenturionChestJiggleSlider", "Chest jiggle", "chestJiggle", "How much the chest of female characters bounces as they move.")
-    BodySlider("CenturionBulgeSizeSlider", "Bulge", "bulgeSize", "Gives male characters a trouser bulge, which moves slightly. It does not show under robes and tabards.")
+    -- BodyShape.cpp: the size is picked on the character creation screen
+    local jiggle = section:Slider("CenturionBodyJiggleSlider", "Body jiggle", 0, 100, 5,
+        function(value) return value < 1 and "Off" or format("%d%%", value) end,
+        function() return (tonumber(GetCVar("bodyJiggle")) or 0) * 100 end,
+        function(value) SetCVar("bodyJiggle", format("%.2f", value / 100)) end)
+    jiggle.tooltipText = "How much the chest size or bulge that characters were created with moves by itself."
 end
 
 do

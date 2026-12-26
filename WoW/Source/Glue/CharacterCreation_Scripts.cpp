@@ -7,6 +7,9 @@
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
+#include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Shared.h"
+#include "Engine/Source/Model2/M2Soft.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
@@ -312,6 +315,23 @@ static int32_t Script_CycleCharCustomization(lua_State* L) {
     return 0;
 }
 
+// Claude SOFT: GetCharBodyShape(): "CHEST" or "BULGE", the size and the largest one. nil: nothing to choose here.
+static int32_t Script_GetCharBodyShape(lua_State* L) {
+    const CCharacterComponent* character = CCharacterCreation::m_character;
+    const CM2Model* model = character ? character->m_data.m_model : nullptr;
+    const M2SoftRig::Kind kind = model && model->m_shared ? M2SoftRig::KindOf(model->m_shared->m_fileName) : M2SoftRig::None;
+
+    if (kind == M2SoftRig::None) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    lua_pushstring(L, kind == M2SoftRig::Chest ? "CHEST" : "BULGE");
+    lua_pushnumber(L, character->m_data.m_preferences.m_bodyShape);
+    lua_pushnumber(L, M2SoftRig::kSteps);
+    return 3;
+}
+
 // VERIFY: e5380494 auto
 // OFFSET: 0x004E0BE0
 static int32_t Script_GetCharacterCreateFacing(lua_State* L) {
@@ -574,6 +594,7 @@ static FrameScript_Method s_scriptFunctions[] = {
     { "GetClassesForRace", &Script_GetClassesForRace },
     { "GetHairCustomization", &Script_GetHairCustomization },
     { "GetFacialHairCustomization", &Script_GetFacialHairCustomization },
+    { "GetCharBodyShape", &Script_GetCharBodyShape },
     { "GetSelectedRace", &Script_GetSelectedRace },
     { "GetSelectedSex", &Script_GetSelectedSex },
     { "GetSelectedClass", &Script_GetSelectedClass },
