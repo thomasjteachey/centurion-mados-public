@@ -77,7 +77,13 @@ float Share(const M2SoftRig::Part& part, M2SoftRig::Kind kind, const C3Vector& p
         return 0.0f;
     }
 
-    const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / part.reach.y, z = (p.z - part.tip.z) / part.reach.z;
+    const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / part.reach.y;
+    float z = (p.z - part.tip.z) / part.reach.z;
+
+    if (kind == M2SoftRig::Bulge && z < 0.0f) {
+        z *= 1.4f;          // below it are the thighs
+    }
+
     const float t = std::min(std::max((1.0f - sqrtf(x * x + y * y + z * z)) / (kind == M2SoftRig::Bulge ? 0.5f : 0.75f), 0.0f), 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
@@ -87,8 +93,70 @@ bool Shaped(M2SoftRig::Kind kind, uint32_t geoset) {
         return true;
     }
 
-    // Bare legs, trousers, a doublet's hem, a kilt, a belt's buckle. Robes and tabards hang clear by themselves.
+    // Bare legs, trousers, a doublet's hem, a belt's buckle. Robes, tabards and kilts hide it (m_covers).
     return kind == M2SoftRig::Bulge && ((geoset > 1000 && geoset < 1200) || geoset == 1301 || (geoset > 1800 && geoset < 1900));
+}
+
+// Where the body's surface crosses its middle plane.
+struct Cut {
+    float x[2], z[2];
+};
+
+std::vector<Cut> MiddleLine(const M2Data& data, const M2SkinProfile& skin) {
+    std::vector<Cut> cuts;
+
+    for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+        const M2SkinSection& section = skin.m_skinSections[i];
+
+        if ((section.m_skinSectionId != 0 && section.m_skinSectionId != 1301 && section.m_skinSectionId != 1101)
+            || uint32_t(section.IndexStart()) + section.m_indexCount > skin.m_indices.m_count) {
+            continue;
+        }
+
+        for (uint32_t t = section.IndexStart(); t + 2 < uint32_t(section.IndexStart()) + section.m_indexCount; t += 3) {
+            Cut cut;
+            uint32_t found = 0;
+
+            for (uint32_t k = 0; k < 3; k++) {
+                const uint32_t from = skin.m_indices[t + k], to = skin.m_indices[t + (k + 1) % 3];
+
+                if (from >= skin.m_vertices.m_count || to >= skin.m_vertices.m_count) {
+                    break;
+                }
+
+                const C3Vector& a = data.m_vertices[skin.m_vertices[from]].m_position;
+                const C3Vector& b = data.m_vertices[skin.m_vertices[to]].m_position;
+
+                // A corner on the plane belongs to the left: each triangle is cut in two places or in none.
+                if ((a.y >= 0.0f) != (b.y >= 0.0f) && found < 2) {
+                    const float at = a.y / (a.y - b.y);
+                    cut.x[found] = a.x + (b.x - a.x) * at;
+                    cut.z[found++] = a.z + (b.z - a.z) * at;
+                }
+            }
+
+            if (found == 2) {
+                cuts.push_back(cut);
+            }
+        }
+    }
+
+    return cuts;
+}
+
+float Foremost(const std::vector<Cut>& cuts, float z) {
+    float x = -FLT_MAX;
+
+    for (const Cut& cut : cuts) {
+        const float from = cut.z[0], to = cut.z[1];
+
+        if (z >= std::min(from, to) && z <= std::max(from, to)) {
+            const float at = from == to ? 0.0f : (z - from) / (to - from);
+            x = std::max(x, from == to ? std::max(cut.x[0], cut.x[1]) : cut.x[0] + (cut.x[1] - cut.x[0]) * at);
+        }
+    }
+
+    return x;
 }
 
 bool SamePart(const char*& at, const char* word) {
@@ -161,7 +229,7 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
         const M2SkinSection& section = skin.m_skinSections[i];
         const uint32_t geoset = section.m_skinSectionId;
 
-        if (kind == Bulge && ((geoset > 1201 && geoset < 1300) || (geoset > 1301 && geoset < 1400))) {
+        if (kind == Bulge && (geoset == 1102 || (geoset > 1201 && geoset < 1300) || (geoset > 1301 && geoset < 1400))) {
             this->m_covers.push_back(static_cast<uint16_t>(i));
         }
 
@@ -212,21 +280,26 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
         tip[0] = C3Vector(x, y, z);
         tip[1] = C3Vector(x, -y, z);
     } else {
-        // Where the legs part is the lowest the body gets on its middle line; the foremost place a little above that.
-        float part = FLT_MAX;
+        // Down the front of the body, on its middle line, to where it turns under between the legs. Its vertices alone do
+        // not tell: on some models the thighs meet that line a long way further down.
+        const std::vector<Cut> front = MiddleLine(data, skin);
+        const float step = 0.01f * size, reach = 0.04f * size;
+        float height = 0.0f, ahead = -FLT_MAX;
 
-        for (uint32_t v : body) {
-            const C3Vector& p = data.m_vertices[v].m_position;
-            part = fabsf(p.y) < 0.02f * size ? std::min(part, p.z) : part;
-        }
+        for (float z = high; z > low; z -= step) {
+            const float here = Foremost(front, z);
+            float under = -FLT_MAX;
 
-        const float height = std::min(std::max(part == FLT_MAX ? 0.515f * neck : part + 0.055f * size, 0.44f * neck), 0.56f * neck);
-        float ahead = -FLT_MAX;
+            // It stays back from there on: at a waist, where some models are in two pieces, it comes forward again.
+            for (float down = reach; down < 0.35f * size; down += step) {
+                under = std::max(under, Foremost(front, z - down));
+            }
 
-        for (float around = 0.05f * size; ahead == -FLT_MAX && around < 0.4f * size; around *= 1.5f) {
-            for (uint32_t v : body) {
-                const C3Vector& p = data.m_vertices[v].m_position;
-                ahead = fabsf(p.z - height) < around && fabsf(p.y) < 0.08f * size ? std::max(ahead, p.x) : ahead;
+            if (here != -FLT_MAX && here - under > reach) {
+                height = z + 0.01f * size;
+                ahead = Foremost(front, height);
+                ahead = ahead == -FLT_MAX ? here : ahead;
+                break;
             }
         }
 
@@ -421,7 +494,7 @@ void CM2Soft::Apply(const CM2Model* model, const M2SoftRig& rig, C44Matrix* bone
             const uint16_t copy = model->m_shared->m_clothRig->Partner(cover);
 
             if (model->m_skinSections[cover] || (copy != 0xFFFF && model->m_skinSections[copy])) {
-                grown = 0.0f;           // under a robe or a tabard: it would only poke through
+                grown = 0.0f;           // under a robe, a tabard or a kilt: it would only poke through
                 break;
             }
         }
