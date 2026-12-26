@@ -41,8 +41,9 @@ constexpr float kHips = 0.15f, kThigh = 0.6f;   // of a vertex, what goes with o
 constexpr float kTurn = 6.2831853f;
 const Feel kFeel[] = {
     {},
-    // Mostly moved forward as a whole: to stretch it takes the foremost place farthest, and it comes to a point.
-    {C3Vector(0.10f, 0.28f, 0.26f), C3Vector(0.050f, 0.0f, -0.004f), 2.5f * kTurn, 0.17f, 0.035f, 1.5f},     // chest
+    // Mostly moved forward as a whole: to stretch it takes the foremost place farthest, and it comes to a point. Not far,
+    // and down a little: some races stand with the chest tipped up, where it would stick out like a shelf.
+    {C3Vector(0.05f, 0.28f, 0.24f), C3Vector(0.034f, 0.0f, -0.014f), 2.5f * kTurn, 0.17f, 0.035f, 1.5f},     // chest
     {C3Vector(0.0f, 0.375f, 0.30f), C3Vector(0.120f, 0.0f, -0.012f), 3.4f * kTurn, 0.34f, 0.014f, 2.25f},     // bulge: slight movement
 };
 
@@ -90,6 +91,10 @@ float Share(const M2SoftRig::Part& part, M2SoftRig::Kind kind, const C3Vector& p
     const bool inside = kind == M2SoftRig::Chest && fabsf(p.y) < fabsf(part.tip.y);
     const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / (inside ? std::min(part.reach.y, fabsf(part.tip.y)) : part.reach.y);
     float z = (p.z - part.tip.z) / part.reach.z;
+
+    if (kind == M2SoftRig::Chest && z < 0.0f) {
+        z /= 1.3f;          // fuller below than above
+    }
 
     if (kind == M2SoftRig::Bulge && z < 0.0f) {
         z *= 1.7f;          // below it are the thighs
