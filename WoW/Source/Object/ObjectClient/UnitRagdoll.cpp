@@ -431,6 +431,14 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
     }
 
     const float elapsed = CGWorldFrame::s_currentWorldFrame ? CGWorldFrame::s_currentWorldFrame->m_elapsedSec : 0.0f;
-    model->m_ragdoll->Step(elapsed, C3Vector(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2));
+    C3Vector anchor(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
+
+    if (!unit->m_vehiclePassenger && unit->m_movement && !unit->m_movement->m_transportGuid) {
+        // The model is moved to the unit only after this (CGUnit_C::Animate). Where it still stands is a frame
+        // old, and a body in flight would jerk with every frame that is longer or shorter than the one before.
+        anchor = unit->GetPosition();
+    }
+
+    model->m_ragdoll->Step(elapsed, anchor);
     model->m_ragdoll->MoveLabel(elapsed);
 }
