@@ -10039,12 +10039,14 @@ static void SwapItemsStatsCallback(int32_t id, const WOWGUID& guid, void* param,
             player->SwapItems(WOWGUID(), swap.m_srcContainer, swap.m_srcSlot, swap.m_dstContainer, swap.m_dstSlot, 0);
         }
 
-        swap.m_srcContainer = WOWGUID();
-        swap.m_dstContainer = WOWGUID();
-        swap.m_srcSlot = 0xFFFFFFFF;
-        swap.m_dstSlot = 0xFFFFFFFF;
-        swap.m_itemId = 0;
-        swap.m_item = WOWGUID();
+        // SwapItems may have added a record and moved the array
+        ITEMSWAP& entry = s_itemSwaps.m_data[i];
+        entry.m_srcContainer = WOWGUID();
+        entry.m_dstContainer = WOWGUID();
+        entry.m_srcSlot = 0xFFFFFFFF;
+        entry.m_dstSlot = 0xFFFFFFFF;
+        entry.m_itemId = 0;
+        entry.m_item = WOWGUID();
     }
 }
 
