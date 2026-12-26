@@ -37,6 +37,7 @@ class M2SkinSection;
 class M2VertexPNT2;
 class CM2ModelCall;
 class CM2Cloth;
+class CM2Soft;
 class CM2Ragdoll;
 class CM2Scene;
 class CM2Shared;
@@ -258,6 +259,8 @@ class CM2Model {
     CM2Ragdoll* m_ragdoll = nullptr;
     // Claude CLOTH: swinging cape, robe, tabard and hair (M2Cloth.h). Owned by the model.
     CM2Cloth* m_cloth = nullptr;
+    // Claude SOFT: the body shape sliders' parts in motion (M2Soft.h). Owned by the model, made by its first Animate.
+    CM2Soft* m_soft = nullptr;
 
     static void (*s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);
     static TSGrowableArray<M2ModelCallback> s_sequenceCallbacks;

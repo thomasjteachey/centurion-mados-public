@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 #include "Engine/Source/Model2/M2Data.h"
+#include "Engine/Source/Model2/M2Soft.h"
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 
@@ -81,7 +82,7 @@ class M2ClothRig {
     };
 
     // nullptr: this model has nothing that could swing.
-    static M2ClothRig* Build(const M2Data& data, const M2SkinProfile& skin, M2ClothMesh& mesh);
+    static M2ClothRig* Build(const M2Data& data, const M2SkinProfile& skin, M2ClothMesh& mesh, const M2SoftRig* soft = nullptr);
 
     uint32_t SlotCount() const;
     // The copy of a section, or the original of a copy; 0xFFFF: neither.
@@ -90,6 +91,7 @@ class M2ClothRig {
     std::vector<Piece> m_pieces;
     std::vector<Limb> m_limbs;              // the legs
     std::vector<uint16_t> m_partner;
+    M2SoftRig m_soft;                       // Claude SOFT: its matrices come first, right behind the bones
     uint32_t m_firstSlot = 0;               // the first node's place in the bone matrices
     uint32_t m_slot[Kinds] = {};            // each kind's first, from there
     uint32_t m_slots[Kinds] = {};

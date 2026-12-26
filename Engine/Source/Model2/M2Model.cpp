@@ -5900,7 +5900,18 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         for (uint32_t i = 0; i < data->m_bones.m_count; i++) {
             this->m_boneMatrices[i] = world[i] * *view;
         }
-    } else if (this->m_cloth) {
+    }
+
+    // Claude SOFT: on the bones as they are now, a limp body's too.
+    if (const M2ClothRig* rig = this->m_shared->m_clothRig; rig && rig->m_soft.m_count) {
+        if (!this->m_soft) {
+            this->m_soft = new CM2Soft();
+        }
+
+        this->m_soft->Apply(this, rig->m_soft, this->m_boneMatrices, this->m_matrixF4, this->m_scene->m_view, this->m_scene->m_viewInv);
+    }
+
+    if (this->m_cloth && !this->m_ragdoll) {
         // Claude CLOTH: after everything else that moves a bone; a limp body keeps its cloth as it is.
         this->m_cloth->Apply(this->m_boneMatrices, this->m_matrixF4, this->m_scene->m_view, this->m_scene->m_viewInv);
     }
@@ -7072,6 +7083,8 @@ CM2Model::~CM2Model() {
     this->SetRagdoll(nullptr);
     delete this->m_cloth;
     this->m_cloth = nullptr;
+    delete this->m_soft;
+    this->m_soft = nullptr;
     SIMD::FreeA16(this->m_boneMatrices);
     SIMD::FreeA16(this->m_textureMatrices);
     this->m_attachParent = nullptr;
@@ -7589,6 +7602,11 @@ int32_t CM2Model::InitializeLoaded() {
 
         for (uint32_t i = 0; i < data->m_bones.m_count + clothSlots; i++) {
             this->m_boneMatrices[i].Identity();
+        }
+
+        // Claude SOFT: its matrices hold what is added to a place; until the first Animate, nothing.
+        if (shared->m_clothRig && shared->m_clothRig->m_soft.m_count) {
+            memset(static_cast<void*>(&this->m_boneMatrices[data->m_bones.m_count]), 0, shared->m_clothRig->m_soft.m_count * sizeof(C44Matrix));
         }
     }
 

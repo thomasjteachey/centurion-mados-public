@@ -2,6 +2,7 @@
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
+#include "WoW/Source/Object/ObjectClient/BodyShape.h"
 #include <cmath>
 #include <cstdarg>
 #include <cstring>
@@ -773,6 +774,7 @@ void CGlueMgr::Resume() {
             FrameScript_Execute(CenturionClient::CharacterModesScript, "CenturionCharacterModes", nullptr);
             FrameScript_Execute(CenturionClient::CharacterNamesScript, "CenturionCharacterNames", nullptr);
             CenturionGraphicsProfile::EnsureCVars();
+            BodyShape::RegisterCVars(); // Claude SOFT: the character list shows it too
             FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
             FrameScript_Execute(CenturionClient::GraphicsOptionsScript, "CenturionGraphicsOptions", nullptr);
             FrameScript_SignalEvent(GLUE_EVENT_FRAMES_LOADED, nullptr);

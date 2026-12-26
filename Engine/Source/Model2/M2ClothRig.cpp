@@ -582,7 +582,7 @@ std::vector<uint32_t> Spread(const Sheet& sheet, const std::vector<float>& reach
 }
 
 uint32_t M2ClothRig::SlotCount() const {
-    uint32_t count = 0;
+    uint32_t count = this->m_soft.m_count;
 
     for (uint32_t slots : this->m_slots) {
         count += slots;
@@ -595,7 +595,7 @@ uint16_t M2ClothRig::Partner(uint32_t section) const {
     return section < this->m_partner.size() ? this->m_partner[section] : 0xFFFF;
 }
 
-M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2ClothMesh& mesh) {
+M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2ClothMesh& mesh, const M2SoftRig* soft) {
     Body body;
     const uint32_t sectionCount = skin.m_skinSections.m_count;
 
@@ -616,7 +616,12 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
     }
 
     M2ClothRig* rig = new M2ClothRig();
-    rig->m_firstSlot = data.m_bones.m_count;
+
+    if (soft) {
+        rig->m_soft = *soft;
+    }
+
+    rig->m_firstSlot = data.m_bones.m_count + rig->m_soft.m_count;
     rig->m_partner.assign(sectionCount, 0xFFFF);
 
     // First what each piece looks like; its place among the slots depends on them all.

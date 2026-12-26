@@ -1,0 +1,537 @@
+#include "Engine/Source/Model2/M2Soft.h"
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstring>
+#include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Cloth.h"
+#include "Engine/Source/Model2/M2Shared.h"
+
+// Claude SOFT: see M2Soft.h.
+
+std::atomic<float> M2SoftSettings::s_chest{0.0f};
+std::atomic<float> M2SoftSettings::s_chestJiggle{0.0f};
+std::atomic<float> M2SoftSettings::s_bulge{0.0f};
+
+namespace {
+
+constexpr uint32_t kHeadKeyBone = 6;
+constexpr uint32_t kMaxPalette = 75;        // bones a section can have in the vertex shader
+constexpr float kLeastWeight = 0.02f;
+constexpr float kPause = 0.25f;             // s without a frame: it starts afresh
+constexpr float kJump = 8.0f;               // yd in one frame: the unit was put somewhere else
+constexpr float kLongestStep = 1.0f / 120.0f;
+
+// How a part grows at the full setting, and how it moves.
+struct Feel {
+    C3Vector grow;          // of the distance from its middle
+    C3Vector shift;         // in body sizes
+    float pulse;            // rad/s, the spring's own
+    float damping;          // of critical
+    float most;             // in body sizes: the farthest it gets from its place
+};
+
+constexpr float kTurn = 6.2831853f;
+const Feel kFeel[] = {
+    {},
+    {C3Vector(0.50f, 0.28f, 0.26f), C3Vector(0.010f, 0.0f, -0.004f), 2.5f * kTurn, 0.17f, 0.035f},     // chest
+    {C3Vector(0.0f, 0.0f, 0.0f), C3Vector(0.042f, 0.0f, -0.006f), 3.4f * kTurn, 0.34f, 0.010f},        // bulge: slight
+};
+
+float Dot(const C3Vector& a, const C3Vector& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+C3Vector Add(const C3Vector& a, const C3Vector& b) {
+    return C3Vector(a.x + b.x, a.y + b.y, a.z + b.z);
+}
+
+C3Vector Sub(const C3Vector& a, const C3Vector& b) {
+    return C3Vector(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+C3Vector Mul(const C3Vector& a, float s) {
+    return C3Vector(a.x * s, a.y * s, a.z * s);
+}
+
+float Length(const C3Vector& v) {
+    return sqrtf(Dot(v, v));
+}
+
+bool Finite(const C3Vector& v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+C3Vector Turn(const C3Vector& v, const C44Matrix& m) {
+    return C3Vector(v.x * m.a0 + v.y * m.b0 + v.z * m.c0, v.x * m.a1 + v.y * m.b1 + v.z * m.c1, v.x * m.a2 + v.y * m.b2 + v.z * m.c2);
+}
+
+C3Vector Move(const C3Vector& v, const C44Matrix& m) {
+    return Add(Turn(v, m), C3Vector(m.d0, m.d1, m.d2));
+}
+
+// 1 in the middle of the part, 0 from its edge on, without a crease at either.
+float Share(const M2SoftRig::Part& part, M2SoftRig::Kind kind, const C3Vector& p) {
+    // Each side of a chest is its own: nothing moves on the line between them.
+    if (kind == M2SoftRig::Chest && p.y * part.middle.y <= 0.0f) {
+        return 0.0f;
+    }
+
+    const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / part.reach.y, z = (p.z - part.tip.z) / part.reach.z;
+    const float t = std::min(std::max((1.0f - sqrtf(x * x + y * y + z * z)) / 0.75f, 0.0f), 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+bool Shaped(M2SoftRig::Kind kind, uint32_t geoset) {
+    if (geoset == 0) {
+        return true;
+    }
+
+    // Bare legs, trousers, a doublet's hem, a kilt, a belt's buckle. Robes and tabards hang clear by themselves.
+    return kind == M2SoftRig::Bulge && ((geoset > 1000 && geoset < 1200) || geoset == 1301 || (geoset > 1800 && geoset < 1900));
+}
+
+bool SamePart(const char*& at, const char* word) {
+    const char* p = at;
+
+    for (; *word; word++, p++) {
+        const char c = *p >= 'A' && *p <= 'Z' ? static_cast<char>(*p + 32) : *p == '/' ? '\\' : *p;
+
+        if (c != *word) {
+            return false;
+        }
+    }
+
+    at = p;
+    return true;
+}
+
+}
+
+M2SoftRig::Kind M2SoftRig::KindOf(const char* fileName) {
+    // By name, one by one: no child, creature or costume ever gets here. Gnomes are left as they are.
+    static const char* const kRaces[] = {"human\\", "orc\\", "dwarf\\", "nightelf\\", "scourge\\", "tauren\\", "troll\\", "bloodelf\\", "draenei\\"};
+
+    if (!SamePart(fileName, "character\\")) {
+        return None;
+    }
+
+    for (const char* race : kRaces) {
+        if (SamePart(fileName, race)) {
+            return SamePart(fileName, "female\\") ? Chest : SamePart(fileName, "male\\") ? Bulge : None;
+        }
+    }
+
+    return None;
+}
+
+bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
+    this->m_count = 0;
+    this->m_kind = kind;
+    this->m_covers.clear();
+    const uint32_t bones = data.m_bones.m_count;
+
+    // A vertex names its bones in a byte: the parts have to fit in behind them.
+    if (kind == None || bones < 2 || bones + kMaxParts > 256 || kHeadKeyBone >= data.m_boneIndicesById.m_count) {
+        return false;
+    }
+
+    const uint16_t head = data.m_boneIndicesById[kHeadKeyBone];
+
+    if (head >= bones || !(data.m_bones[head].m_pivot.z > 0.2f) || data.m_bones[head].m_pivot.z > 20.0f) {
+        return false;
+    }
+
+    const float neck = data.m_bones[head].m_pivot.z;
+    const float size = this->m_size = neck / 1.84f;
+    std::vector<uint8_t> below(bones, 0);
+
+    for (uint32_t b = 0; b < bones; b++) {
+        const uint16_t parent = data.m_bones[b].m_parentIndex;
+        below[b] = b == head || (parent < b && below[parent]);
+    }
+
+    // The foremost place of the body, by side, at the height the part is at.
+    const float low = (kind == Chest ? 0.765f : 0.38f) * neck, high = (kind == Chest ? 0.885f : 0.62f) * neck;
+    C3Vector tip[2];
+    float front[2] = {-FLT_MAX, -FLT_MAX};
+    std::vector<uint32_t> body;
+
+    for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+        const M2SkinSection& section = skin.m_skinSections[i];
+        const uint32_t geoset = section.m_skinSectionId;
+
+        if (kind == Bulge && ((geoset > 1201 && geoset < 1300) || (geoset > 1301 && geoset < 1400))) {
+            this->m_covers.push_back(static_cast<uint16_t>(i));
+        }
+
+        // Bare legs and close trousers say where the body is, a hem or a belt does not.
+        if ((geoset != 0 && !(kind == Bulge && (geoset == 1301 || geoset == 1101))) || uint32_t(section.m_vertexStart) + section.m_vertexCount > skin.m_vertices.m_count) {
+            continue;
+        }
+
+        for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++) {
+            const uint32_t v = skin.m_vertices[j];
+            const M2Vertex& vertex = data.m_vertices[v];
+            const C3Vector& p = vertex.m_position;
+            bool skull = false;
+
+            for (uint32_t k = 0; k < 4; k++) {
+                skull = skull || (vertex.m_weights.b[k] && vertex.m_indices.b[k] < bones && below[vertex.m_indices.b[k]]);
+            }
+
+            if (skull || p.z < low || p.z > high || fabsf(p.y) > (kind == Chest ? 0.19f : 0.12f) * size) {
+                continue;
+            }
+
+            body.push_back(v);
+
+            if (kind == Chest && fabsf(p.y) < 0.03f * size) {
+                continue;
+            }
+
+            const uint32_t side = kind == Chest && p.y < 0.0f ? 1 : 0;
+
+            if (p.x > front[side]) {
+                front[side] = p.x;
+                tip[side] = p;
+            }
+        }
+    }
+
+    if (body.size() < 4 || front[0] == -FLT_MAX || (kind == Chest && front[1] == -FLT_MAX)) {
+        return false;
+    }
+
+    this->m_count = kind == Chest ? 2 : 1;
+
+    if (kind == Chest) {
+        // The same on both sides, whatever the mesh's own asymmetries.
+        const float x = 0.5f * (tip[0].x + tip[1].x), z = 0.5f * (tip[0].z + tip[1].z);
+        const float y = std::min(std::max(0.5f * (tip[0].y - tip[1].y), 0.065f * size), 0.115f * size);
+        tip[0] = C3Vector(x, y, z);
+        tip[1] = C3Vector(x, -y, z);
+    } else {
+        // Where the legs part is the lowest the body gets on its middle line; the foremost place a little above that.
+        float part = FLT_MAX;
+
+        for (uint32_t v : body) {
+            const C3Vector& p = data.m_vertices[v].m_position;
+            part = fabsf(p.y) < 0.02f * size ? std::min(part, p.z) : part;
+        }
+
+        const float height = std::min(std::max(part == FLT_MAX ? 0.515f * neck : part + 0.055f * size, 0.44f * neck), 0.56f * neck);
+        float ahead = -FLT_MAX;
+
+        for (float around = 0.05f * size; ahead == -FLT_MAX && around < 0.4f * size; around *= 1.5f) {
+            for (uint32_t v : body) {
+                const C3Vector& p = data.m_vertices[v].m_position;
+                ahead = fabsf(p.z - height) < around && fabsf(p.y) < 0.08f * size ? std::max(ahead, p.x) : ahead;
+            }
+        }
+
+        if (ahead == -FLT_MAX) {
+            this->m_count = 0;
+            return false;
+        }
+
+        tip[0] = C3Vector(ahead, 0.0f, height);
+    }
+
+    for (uint32_t i = 0; i < this->m_count; i++) {
+        Part& part = this->m_parts[i];
+        part.tip = tip[i];
+        part.reach = kind == Chest ? C3Vector(0.17f * size, 0.125f * size, 0.135f * size) : C3Vector(0.15f * size, 0.10f * size, 0.12f * size);
+        part.middle = C3Vector(tip[i].x - (kind == Chest ? 0.09f : 0.05f) * size, tip[i].y, tip[i].z);
+
+        // The bones it hangs on: those of the body there.
+        std::vector<float> carried(bones, 0.0f);
+
+        for (uint32_t v : body) {
+            const M2Vertex& vertex = data.m_vertices[v];
+            const float share = Share(part, kind, vertex.m_position);
+
+            for (uint32_t k = 0; k < 4; k++) {
+                if (vertex.m_indices.b[k] < bones) {
+                    carried[vertex.m_indices.b[k]] += share * vertex.m_weights.b[k];
+                }
+            }
+        }
+
+        float total = 0.0f;
+
+        for (uint32_t k = 0; k < 4; k++) {
+            const auto most = std::max_element(carried.begin(), carried.end());
+            part.bone[k] = static_cast<uint16_t>(most - carried.begin());
+            part.weight[k] = *most;
+            total += *most;
+            *most = 0.0f;
+        }
+
+        if (!(total > 0.0f)) {
+            this->m_count = 0;
+            return false;
+        }
+
+        for (float& weight : part.weight) {
+            weight /= total;
+        }
+    }
+
+    return true;
+}
+
+void M2SoftRig::Skin(const M2Data& data, const M2SkinProfile& skin, uint32_t firstCombo, M2SoftEdits& edits) const {
+    const uint32_t bones = data.m_bones.m_count;
+    const uint32_t vertexCount = data.m_vertices.m_count;
+    std::vector<uint8_t> wanted(vertexCount, 0);        // 1 + the part
+    std::vector<uint8_t> refused(vertexCount, 0);
+
+    auto usable = [&](const M2SkinSection& section) {
+        return section.m_vertexCount && uint32_t(section.m_vertexStart) + section.m_vertexCount <= skin.m_vertices.m_count
+            && uint32_t(section.m_boneComboIndex) + section.m_boneCount <= data.m_boneCombos.m_count;
+    };
+
+    for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+        const M2SkinSection& section = skin.m_skinSections[i];
+        const bool shaped = usable(section) && Shaped(this->m_kind, section.m_skinSectionId) && section.m_boneCount + this->m_count <= kMaxPalette;
+
+        for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount && j < skin.m_vertices.m_count; j++) {
+            const uint32_t v = skin.m_vertices[j];
+
+            if (v >= vertexCount) {
+                continue;
+            }
+
+            if (!shaped) {
+                refused[v] = 1;         // a vertex some other section draws too: its palette knows no part
+                continue;
+            }
+
+            for (uint32_t part = 0; part < this->m_count; part++) {
+                if (Share(this->m_parts[part], this->m_kind, data.m_vertices[v].m_position) >= kLeastWeight) {
+                    wanted[v] = static_cast<uint8_t>(1 + part);
+                }
+            }
+        }
+    }
+
+    // The place among its four a vertex gives to the part: the first free one. With none free the lightest bone gives
+    // way, and the others take over what it carried.
+    std::vector<uint8_t> place(vertexCount, 0);
+
+    for (uint32_t v = 0; v < vertexCount; v++) {
+        if (!wanted[v] || refused[v]) {
+            wanted[v] = 0;
+            continue;
+        }
+
+        const M2Vertex& vertex = data.m_vertices[v];
+        ubyte4 weights = vertex.m_weights, indices = vertex.m_indices;
+        uint32_t at = 0;
+
+        while (at < 4 && weights.b[at]) {
+            at++;
+        }
+
+        if (!at) {
+            wanted[v] = 0;
+            continue;
+        }
+
+        if (at == 4) {
+            at = 0;
+
+            for (uint32_t k = 1; k < 4; k++) {
+                at = weights.b[k] < weights.b[at] ? k : at;
+            }
+
+            const uint32_t gone = weights.b[at], kept = weights.b[0] + weights.b[1] + weights.b[2] + weights.b[3] - gone;
+            uint32_t sum = 0, heaviest = at ? 0 : 1;
+
+            for (uint32_t k = 0; k < 4; k++) {
+                if (k != at) {
+                    weights.b[k] = static_cast<uint8_t>((weights.b[k] * (kept + gone) + kept / 2) / kept);
+                    sum += weights.b[k];
+                    heaviest = weights.b[k] > weights.b[heaviest] ? k : heaviest;
+                }
+            }
+
+            weights.b[heaviest] = static_cast<uint8_t>(weights.b[heaviest] + int32_t(kept + gone) - int32_t(sum));
+        }
+
+        const float share = Share(this->m_parts[wanted[v] - 1], this->m_kind, vertex.m_position);
+        weights.b[at] = static_cast<uint8_t>(std::min(255.0f, std::max(1.0f, share * 255.0f + 0.5f)));
+        indices.b[at] = static_cast<uint8_t>(bones + wanted[v] - 1);
+        place[v] = static_cast<uint8_t>(at);
+        edits.vertices.push_back({v, weights, indices});
+    }
+
+    std::vector<uint8_t> done(skin.m_vertices.m_count, 0);
+
+    for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+        const M2SkinSection& section = skin.m_skinSections[i];
+
+        if (!usable(section)) {
+            continue;
+        }
+
+        uint32_t influences = 0;
+
+        for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++) {
+            const uint32_t v = skin.m_vertices[j];
+
+            if (v < vertexCount && wanted[v] && !done[j]) {
+                done[j] = 1;
+                ubyte4 at = skin.m_bones[j];
+                at.b[place[v]] = static_cast<uint8_t>(section.m_boneCount + wanted[v] - 1);
+                influences = std::max(influences, uint32_t(place[v]) + 1);
+                edits.corners.push_back({j, at});
+            }
+        }
+
+        if (!influences) {
+            continue;
+        }
+
+        edits.sections.push_back({static_cast<uint16_t>(i), static_cast<uint16_t>(firstCombo + edits.boneCombos.size()),
+            static_cast<uint16_t>(section.m_boneCount + this->m_count), static_cast<uint16_t>(std::max<uint32_t>(influences, section.m_boneInfluences))});
+
+        for (uint32_t k = 0; k < section.m_boneCount; k++) {
+            edits.boneCombos.push_back(data.m_boneCombos[section.m_boneComboIndex + k]);
+        }
+
+        for (uint32_t part = 0; part < this->m_count; part++) {
+            edits.boneCombos.push_back(static_cast<uint16_t>(bones + part));
+        }
+    }
+}
+
+float CM2Soft::Away(uint32_t part) const {
+    return part < M2SoftRig::kMaxParts && this->m_started ? Length(Sub(this->m_motion[part].pos, this->m_motion[part].target)) : 0.0f;
+}
+
+void CM2Soft::Apply(const CM2Model* model, const M2SoftRig& rig, C44Matrix* bones, const C44Matrix& root, const C44Matrix& view, const C44Matrix& viewInv) {
+    const Feel& feel = kFeel[rig.m_kind];
+    C44Matrix* out = bones + model->m_shared->m_data->m_bones.m_count;
+    float grown = (rig.m_kind == M2SoftRig::Chest ? M2SoftSettings::s_chest : M2SoftSettings::s_bulge).load(std::memory_order_relaxed);
+    float loose;
+
+    if (rig.m_kind == M2SoftRig::Chest) {
+        loose = M2SoftSettings::s_chestJiggle.load(std::memory_order_relaxed) * (0.5f + 0.5f * grown);
+    } else {
+        for (uint16_t cover : rig.m_covers) {
+            const uint16_t copy = model->m_shared->m_clothRig->Partner(cover);
+
+            if (model->m_skinSections[cover] || (copy != 0xFFFF && model->m_skinSections[copy])) {
+                grown = 0.0f;           // under a robe or a tabard: it would only poke through
+                break;
+            }
+        }
+
+        loose = grown;
+    }
+
+    if (!(grown > 0.0f) && !(loose > 0.0f)) {
+        memset(static_cast<void*>(out), 0, sizeof(C44Matrix) * rig.m_count);
+        this->m_started = false;
+        return;
+    }
+
+    // Where the root is in the world, from numbers that do not change while the camera turns (as CM2Cloth::Apply).
+    const CM2Model* top = model;
+
+    while (top->m_attachParent) {
+        top = top->m_attachParent;
+    }
+
+    const C3Vector home(root.d0, root.d1, root.d2);
+    C3Vector place(top->m_worldTransform.d0, top->m_worldTransform.d1, top->m_worldTransform.d2);
+
+    if (top != model) {
+        place = Add(place, Turn(Sub(home, C3Vector(top->m_matrixF4.d0, top->m_matrixF4.d1, top->m_matrixF4.d2)), viewInv));
+    }
+
+    const float scale = Length(C3Vector(root.a0, root.a1, root.a2)) * rig.m_size;
+    const uint32_t now = model->m_scene->m_time;
+    const float dt = static_cast<float>(now - this->m_time) * 0.001f;       // a clock set back: a very long pause
+    const C3Vector moved = Sub(place, this->m_place);
+    const bool fresh = !this->m_started || dt > kPause || !Finite(moved) || Dot(moved, moved) > kJump * kJump;
+    this->m_time = now;
+    this->m_place = place;
+    this->m_started = true;
+
+    if (fresh) {
+        this->m_settled = false;
+    }
+
+    for (uint32_t i = 0; i < rig.m_count; i++) {
+        const M2SoftRig::Part& part = rig.m_parts[i];
+        C44Matrix blend;
+        float* sum = &blend.a0;
+
+        for (uint32_t n = 0; n < 16; n++) {
+            sum[n] = 0.0f;
+
+            for (uint32_t k = 0; k < 4; k++) {
+                sum[n] += (&bones[part.bone[k]].a0)[n] * part.weight[k];
+            }
+        }
+
+        Motion& motion = this->m_motion[i];
+        const C3Vector target = Turn(Sub(Move(part.tip, blend), home), viewInv);
+
+        if (fresh) {
+            motion.pos = target;
+            motion.speed = C3Vector();
+        } else if (dt > 0.0f) {
+            const uint32_t steps = std::max(1u, static_cast<uint32_t>(ceilf(dt / kLongestStep - 0.01f)));
+            const float h = dt / steps, k = feel.pulse * feel.pulse, c = 2.0f * feel.damping * feel.pulse;
+            // How fast the body carries it through the world. All that moves it is that this changes.
+            const C3Vector pace = Mul(Add(moved, Sub(target, motion.target)), 1.0f / dt);
+            C3Vector away = Sub(motion.pos, motion.target);
+            C3Vector drift = this->m_settled ? Sub(motion.speed, pace) : C3Vector();
+
+            for (uint32_t step = 0; step < steps; step++) {
+                // Implicit: stable at any frame rate.
+                drift = Mul(Sub(drift, Mul(away, k * h)), 1.0f / (1.0f + c * h + k * h * h));
+                away = Add(away, Mul(drift, h));
+            }
+
+            const float most = 2.0f * feel.most * scale, length = Length(away);
+
+            if (length > most) {
+                away = Mul(away, most / length);
+                drift = Mul(drift, 0.5f);
+            }
+
+            motion.speed = Add(pace, drift);
+            motion.pos = Add(target, away);
+        }
+
+        motion.target = target;
+
+        if (!Finite(motion.pos) || !Finite(motion.speed)) {
+            motion.pos = target;
+            motion.speed = C3Vector();
+        }
+
+        C3Vector sway = Sub(motion.pos, target);
+        const float length = Length(sway), most = feel.most * scale;
+        sway = Turn(Mul(sway, loose / (1.0f + length / std::max(most, 1.0e-6f))), view);
+
+        const C3Vector grow = Mul(feel.grow, grown);
+        const C3Vector fixed = Turn(C3Vector(feel.shift.x * rig.m_size * grown - part.middle.x * grow.x, feel.shift.y * rig.m_size * grown - part.middle.y * grow.y,
+            feel.shift.z * rig.m_size * grown - part.middle.z * grow.z), blend);
+        C44Matrix& m = out[i];
+        m.a0 = blend.a0 * grow.x; m.a1 = blend.a1 * grow.x; m.a2 = blend.a2 * grow.x; m.a3 = 0.0f;
+        m.b0 = blend.b0 * grow.y; m.b1 = blend.b1 * grow.y; m.b2 = blend.b2 * grow.y; m.b3 = 0.0f;
+        m.c0 = blend.c0 * grow.z; m.c1 = blend.c1 * grow.z; m.c2 = blend.c2 * grow.z; m.c3 = 0.0f;
+        m.d0 = fixed.x + sway.x; m.d1 = fixed.y + sway.y; m.d2 = fixed.z + sway.z; m.d3 = 0.0f;
+    }
+    // The first frame does not know how fast the unit goes; the second does, and the parts start at that speed.
+    if (!fresh && dt > 0.0f) {
+        this->m_settled = true;
+    }
+}

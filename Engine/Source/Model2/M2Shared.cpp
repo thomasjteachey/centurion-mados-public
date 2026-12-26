@@ -1365,10 +1365,24 @@ void CM2Shared::AddCloth() {
     }
 
     M2ClothMesh mesh;
-    M2ClothRig* rig = M2ClothRig::Build(*data, *skin, mesh);
+    M2SoftRig soft;
+    soft.Find(M2SoftRig::KindOf(this->m_fileName), *data, *skin); // Claude SOFT
+    M2ClothRig* rig = M2ClothRig::Build(*data, *skin, mesh, &soft);
 
     if (!rig) {
         return;
+    }
+
+    M2SoftEdits edits;
+
+    if (soft.m_count) {
+        rig->m_soft.Skin(*data, *skin, data->m_boneCombos.m_count + static_cast<uint32_t>(mesh.boneCombos.size()), edits);
+
+        if (data->m_boneCombos.m_count + mesh.boneCombos.size() + edits.boneCombos.size() > 0xFFFF) {
+            edits = M2SoftEdits();      // no room: the parts' matrices are there, and nothing names them
+        }
+
+        mesh.boneCombos.insert(mesh.boneCombos.end(), edits.boneCombos.begin(), edits.boneCombos.end());
     }
 
     bool enough = true;
@@ -1425,6 +1439,23 @@ void CM2Shared::AddCloth() {
     place(skin->m_bones, bones, mesh.skinBones.size());
     place(skin->m_skinSections, sections, mesh.sections.size());
     place(skin->m_batches, batches, mesh.batches.size());
+
+    // Claude SOFT: in the copies the lines above put in the arrays' place.
+    for (const M2SoftEdits::Vertex& edit : edits.vertices) {
+        vertices[edit.index].m_weights = edit.weights;
+        vertices[edit.index].m_indices = edit.bones;
+    }
+
+    for (const M2SoftEdits::Corner& edit : edits.corners) {
+        bones[edit.index] = edit.bones;
+    }
+
+    for (const M2SoftEdits::Section& edit : edits.sections) {
+        sections[edit.index].m_boneComboIndex = edit.comboIndex;
+        sections[edit.index].m_boneCount = edit.boneCount;
+        sections[edit.index].m_boneInfluences = edit.influences;
+    }
+
     this->m_clothRig = rig;
 #endif
 }
