@@ -31,18 +31,19 @@ struct Feel {
     float pulse;            // rad/s, the spring's own
     float damping;          // of critical
     float most;             // in body sizes: the farthest it gets from its place
+    float sway;             // how much of the movement is shown
 };
 
 constexpr uint32_t kEvenPasses = 12;        // how far a chest's shape is evened out along the mesh (EvenShares)
 constexpr float kEven = 0.5f;
 constexpr float kLeastEven = 0.15f;
-constexpr float kSway = 1.5f;               // how much of the movement is shown
+constexpr float kHips = 0.15f, kThigh = 0.6f;   // of a vertex, what goes with one leg only: up to where it is hips, from where thigh
 constexpr float kTurn = 6.2831853f;
 const Feel kFeel[] = {
     {},
     // Mostly moved forward as a whole: to stretch it takes the foremost place farthest, and it comes to a point.
-    {C3Vector(0.10f, 0.28f, 0.26f), C3Vector(0.050f, 0.0f, -0.004f), 2.5f * kTurn, 0.17f, 0.035f},     // chest
-    {C3Vector(0.0f, 0.375f, 0.30f), C3Vector(0.120f, 0.0f, -0.012f), 3.4f * kTurn, 0.34f, 0.014f},     // bulge: slight movement
+    {C3Vector(0.10f, 0.28f, 0.26f), C3Vector(0.050f, 0.0f, -0.004f), 2.5f * kTurn, 0.17f, 0.035f, 1.5f},     // chest
+    {C3Vector(0.0f, 0.375f, 0.30f), C3Vector(0.120f, 0.0f, -0.012f), 3.4f * kTurn, 0.34f, 0.014f, 2.25f},     // bulge: slight movement
 };
 
 float Dot(const C3Vector& a, const C3Vector& b) {
@@ -96,6 +97,53 @@ float Share(const M2SoftRig::Part& part, M2SoftRig::Kind kind, const C3Vector& p
 
     const float t = std::min(std::max((1.0f - sqrtf(x * x + y * y + z * z)) / (kind == M2SoftRig::Bulge ? 0.35f : 0.75f), 0.0f), 1.0f);
     return t * t * (3.0f - 2.0f * t);
+}
+
+// How much of a bulge's share a vertex takes: none on a thigh. By the bones, for narrow hips have the thighs right beside
+// it: what goes with one leg is thigh, what goes with the hips or with both legs alike is not.
+float OffThighs(const M2SoftRig& rig, const M2Vertex& vertex) {
+    float legs = 0.0f;
+
+    for (uint32_t k = 0; k < 4; k++) {
+        if (vertex.m_indices.b[k] < rig.m_legs.size()) {
+            legs += rig.m_legs[vertex.m_indices.b[k]] * (vertex.m_weights.b[k] / 255.0f);
+        }
+    }
+
+    const float t = std::min(std::max((fabsf(legs) - kHips) / (kThigh - kHips), 0.0f), 1.0f);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+// The bones of each leg: +1 the left, -1 the right.
+std::vector<int8_t> Legs(const M2Data& data, float neck, float size) {
+    const uint32_t bones = data.m_bones.m_count;
+    std::vector<float> lowest(bones);
+    std::vector<int8_t> legs(bones, 0);
+
+    for (uint32_t b = 0; b < bones; b++) {
+        lowest[b] = data.m_bones[b].m_pivot.z;
+    }
+
+    for (uint32_t b = bones; b-- > 0;) {
+        const uint16_t parent = data.m_bones[b].m_parentIndex;
+
+        if (parent < b) {
+            lowest[parent] = std::min(lowest[parent], lowest[b]);
+        }
+    }
+
+    for (uint32_t b = 0; b < bones; b++) {
+        const uint16_t parent = data.m_bones[b].m_parentIndex;
+        const C3Vector& pivot = data.m_bones[b].m_pivot;
+
+        if (parent < b && legs[parent]) {
+            legs[b] = legs[parent];
+        } else if (parent < b && pivot.z > 0.4f * neck && pivot.z < 0.72f * neck && lowest[b] < 0.2f * neck && fabsf(pivot.y) > 0.02f * size) {
+            legs[b] = pivot.y > 0.0f ? 1 : -1;
+        }
+    }
+
+    return legs;
 }
 
 bool Shaped(M2SoftRig::Kind kind, uint32_t geoset) {
@@ -319,6 +367,7 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
 
     const float neck = data.m_bones[head].m_pivot.z;
     const float size = this->m_size = neck / 1.84f;
+    this->m_legs = kind == Bulge ? Legs(data, neck, size) : std::vector<int8_t>();
     std::vector<uint8_t> below(bones, 0);
 
     for (uint32_t b = 0; b < bones; b++) {
@@ -429,7 +478,7 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
 
         for (uint32_t v : body) {
             const M2Vertex& vertex = data.m_vertices[v];
-            const float share = Share(part, kind, vertex.m_position);
+            const float share = Share(part, kind, vertex.m_position) * OffThighs(*this, vertex);
 
             for (uint32_t k = 0; k < 4; k++) {
                 if (vertex.m_indices.b[k] < bones) {
@@ -470,7 +519,7 @@ void M2SoftRig::Skin(const M2Data& data, const M2SkinProfile& skin, uint32_t fir
     const std::vector<float> even = this->m_kind == Chest ? EvenShares(*this, data, skin) : std::vector<float>();
 
     auto shareOf = [&](uint32_t part, uint32_t v) {
-        const float share = Share(this->m_parts[part], this->m_kind, data.m_vertices[v].m_position);
+        const float share = Share(this->m_parts[part], this->m_kind, data.m_vertices[v].m_position) * OffThighs(*this, data.m_vertices[v]);
         return even.empty() || share <= 0.0f ? share : even[v];
     };
 
@@ -702,7 +751,7 @@ void CM2Soft::Apply(const CM2Model* model, const M2SoftRig& rig, C44Matrix* bone
 
         C3Vector sway = Sub(motion.pos, target);
         const float length = Length(sway), most = feel.most * scale;
-        sway = Turn(Mul(sway, kSway * loose / (1.0f + length / std::max(most, 1.0e-6f))), view);
+        sway = Turn(Mul(sway, feel.sway * loose / (1.0f + length / std::max(most, 1.0e-6f))), view);
 
         const C3Vector grow = Mul(feel.grow, grown);
         const C3Vector fixed = Turn(C3Vector(feel.shift.x * rig.m_size * grown - part.middle.x * grow.x, feel.shift.y * rig.m_size * grown - part.middle.y * grow.y,
