@@ -111,6 +111,7 @@ void CGCorpse_C::PostInit(uint32_t time, const CClientObjCreate& create, bool a3
             data.m_preferences.m_hairStyleId = this->m_corpse->m_corpseFieldBytes2[1];
             data.m_preferences.m_hairColorId = this->m_corpse->m_corpseFieldBytes2[2];
             data.m_preferences.m_facialHairId = this->m_corpse->m_corpseFieldBytes2[3];
+            data.m_preferences.m_bodyShape = this->m_corpse->m_corpseFieldBytes1[0]; // Claude SOFT
             data.m_model = model;
 
             uint32_t activePlayer = this->m_corpse->m_corpseFieldOwner == ClntObjMgrGetActivePlayer();
