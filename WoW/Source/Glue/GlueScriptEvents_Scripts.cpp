@@ -908,8 +908,7 @@ static int32_t Script_CenturionGlueRequest(lua_State* L) {
     const auto* realm = ClientServices::GetSelectedRealm();
     if (!connection || !connection->m_connected || !connection->m_authenticated
             || connection->m_netState != NS_CONNECTED || !realm
-            || (SStrCmpUTF8I(realm->m_realmName, "Centurion", sizeof(realm->m_realmName))
-                && SStrCmpUTF8I(realm->m_realmName, "CenturionDev", sizeof(realm->m_realmName)))) {
+            || !CenturionClient::IsOurRealm(realm->m_realmName)) {
         lua_pushnil(L);
         return 1;
     }

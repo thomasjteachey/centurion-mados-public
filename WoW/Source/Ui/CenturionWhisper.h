@@ -19,7 +19,7 @@ inline constexpr char WhisperScript[] = R"lua(
 -- name and the pair is not (Surnames::SplitWhisperTarget). A one-word message
 -- sent with Enter is handled by the ChatEdit_SendText hook at the bottom.
 
-local CENTURION_WHISPER_REALMS = { ["centurion"] = true, ["centuriondev"] = true };
+local CENTURION_WHISPER_REALMS = { ["centurion"] = true, ["centuriondev"] = true, ["eternity"] = true };
 
 local function CenturionWhisper_IsCenturionRealm()
 	local realm = GetRealmName and GetRealmName();

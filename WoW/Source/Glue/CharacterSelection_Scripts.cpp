@@ -47,9 +47,7 @@ static int32_t Script_GetNumCharacters(lua_State* L) {
 }
 
 static bool IsCenturionRealm() {
-    const char* realm = ClientServices::GetSelectedRealmName();
-    return realm && (!SStrCmpUTF8I(realm, "Centurion", STORM_MAX_STR)
-        || !SStrCmpUTF8I(realm, "CenturionDev", STORM_MAX_STR));
+    return CenturionClient::IsOurRealm(ClientServices::GetSelectedRealmName());
 }
 
 static int32_t Script_GetCenturionCharacterLimit(lua_State* L) {

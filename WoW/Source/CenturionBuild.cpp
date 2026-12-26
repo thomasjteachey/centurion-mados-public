@@ -1,5 +1,6 @@
 #include "WoW/Common/CenturionClient.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
+#include "Engine/Source/Storm/H/storm.h"
 
 namespace {
 struct RealmBuild {
@@ -43,4 +44,17 @@ uint32_t CenturionClient::Build() {
 
 const char* CenturionClient::BuildText() {
     return GetRealmBuild().text;
+}
+
+bool CenturionClient::IsOurRealm(const char* realmName) {
+    static const char* const realms[] = { "Centurion", "CenturionDev", "Eternity" };
+    if (!realmName) {
+        return false;
+    }
+    for (const char* realm : realms) {
+        if (!SStrCmpUTF8I(realmName, realm, STORM_MAX_STR)) {
+            return true;
+        }
+    }
+    return false;
 }
