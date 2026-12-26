@@ -30,6 +30,7 @@ struct Feel {
     float most;             // in body sizes: the farthest it gets from its place
 };
 
+constexpr float kSway = 1.5f;               // how much of the movement is shown
 constexpr float kTurn = 6.2831853f;
 const Feel kFeel[] = {
     {},
@@ -588,7 +589,7 @@ void CM2Soft::Apply(const CM2Model* model, const M2SoftRig& rig, C44Matrix* bone
 
         C3Vector sway = Sub(motion.pos, target);
         const float length = Length(sway), most = feel.most * scale;
-        sway = Turn(Mul(sway, loose / (1.0f + length / std::max(most, 1.0e-6f))), view);
+        sway = Turn(Mul(sway, kSway * loose / (1.0f + length / std::max(most, 1.0e-6f))), view);
 
         const C3Vector grow = Mul(feel.grow, grown);
         const C3Vector fixed = Turn(C3Vector(feel.shift.x * rig.m_size * grown - part.middle.x * grow.x, feel.shift.y * rig.m_size * grown - part.middle.y * grow.y,
