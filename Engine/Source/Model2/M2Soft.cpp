@@ -34,7 +34,7 @@ constexpr float kTurn = 6.2831853f;
 const Feel kFeel[] = {
     {},
     {C3Vector(0.50f, 0.28f, 0.26f), C3Vector(0.010f, 0.0f, -0.004f), 2.5f * kTurn, 0.17f, 0.035f},     // chest
-    {C3Vector(0.0f, 0.0f, 0.0f), C3Vector(0.042f, 0.0f, -0.006f), 3.4f * kTurn, 0.34f, 0.010f},        // bulge: slight
+    {C3Vector(0.0f, 0.25f, 0.20f), C3Vector(0.080f, 0.0f, -0.008f), 3.4f * kTurn, 0.34f, 0.014f},     // bulge: slight movement
 };
 
 float Dot(const C3Vector& a, const C3Vector& b) {
@@ -69,7 +69,8 @@ C3Vector Move(const C3Vector& v, const C44Matrix& m) {
     return Add(Turn(v, m), C3Vector(m.d0, m.d1, m.d2));
 }
 
-// 1 in the middle of the part, 0 from its edge on, without a crease at either.
+// 1 in the middle of the part, 0 from its edge on, without a crease at either. A bulge has few vertices: more of them go
+// all the way, or it comes to a point.
 float Share(const M2SoftRig::Part& part, M2SoftRig::Kind kind, const C3Vector& p) {
     // Each side of a chest is its own: nothing moves on the line between them.
     if (kind == M2SoftRig::Chest && p.y * part.middle.y <= 0.0f) {
@@ -77,7 +78,7 @@ float Share(const M2SoftRig::Part& part, M2SoftRig::Kind kind, const C3Vector& p
     }
 
     const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / part.reach.y, z = (p.z - part.tip.z) / part.reach.z;
-    const float t = std::min(std::max((1.0f - sqrtf(x * x + y * y + z * z)) / 0.75f, 0.0f), 1.0f);
+    const float t = std::min(std::max((1.0f - sqrtf(x * x + y * y + z * z)) / (kind == M2SoftRig::Bulge ? 0.5f : 0.75f), 0.0f), 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
 
