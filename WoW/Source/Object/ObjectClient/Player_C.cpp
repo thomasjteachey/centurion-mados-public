@@ -9952,7 +9952,7 @@ static void AutoEquipItemCallback(int32_t id, const WOWGUID& guid, void* param, 
         }
 
         if (stats && player) {
-            player->AutoEquipItemToSlot(swap.m_item, swap.m_srcSlot, 0);
+            player->AutoEquipItemToSlot(static_cast<CGItem_C*>(ClntObjMgrObjectPtr(swap.m_item, TYPEMASK_ITEM, __FILE__, __LINE__)), swap.m_srcSlot, 0);
         }
 
         ITEMSWAP& entry = s_itemSwaps.m_data[i];
@@ -9961,7 +9961,7 @@ static void AutoEquipItemCallback(int32_t id, const WOWGUID& guid, void* param, 
         entry.m_srcSlot = 0xFFFFFFFF;
         entry.m_dstSlot = 0xFFFFFFFF;
         entry.m_itemId = 0;
-        entry.m_item = nullptr;
+        entry.m_item = WOWGUID();
     }
 }
 
@@ -10044,7 +10044,7 @@ static void SwapItemsStatsCallback(int32_t id, const WOWGUID& guid, void* param,
         swap.m_srcSlot = 0xFFFFFFFF;
         swap.m_dstSlot = 0xFFFFFFFF;
         swap.m_itemId = 0;
-        swap.m_item = 0;
+        swap.m_item = WOWGUID();
     }
 }
 
@@ -10118,6 +10118,7 @@ void CGPlayer_C::SwapItems(WOWGUID item, WOWGUID srcContainer, uint32_t srcSlot,
                 s_itemSwaps.m_data[index].m_dstContainer = dstContainer;
                 s_itemSwaps.m_data[index].m_dstSlot = dstSlot;
                 s_itemSwaps.m_data[index].m_itemId = bagItem->m_obj->m_entryID;
+                s_itemSwaps.m_data[index].m_item = WOWGUID();
                 return;
             }
 
@@ -10128,6 +10129,7 @@ void CGPlayer_C::SwapItems(WOWGUID item, WOWGUID srcContainer, uint32_t srcSlot,
                 s_itemSwaps.m_data[index].m_dstContainer = dstContainer;
                 s_itemSwaps.m_data[index].m_dstSlot = dstSlot;
                 s_itemSwaps.m_data[index].m_itemId = bagItem->m_obj->m_entryID;
+                s_itemSwaps.m_data[index].m_item = WOWGUID();
                 FrameScript_SignalEvent(SCRIPT_EVENT_EQUIP_BIND_CONFIRM, "%d", index);
                 return;
             }
@@ -10293,6 +10295,7 @@ void CGPlayer_C::AutoEquipCursorItem(int32_t ignoreBind) {
                 s_itemSwaps.m_data[index].m_dstContainer = WOWGUID();
                 s_itemSwaps.m_data[index].m_dstSlot = 0;
                 s_itemSwaps.m_data[index].m_itemId = itemObject->m_obj->m_entryID;
+                s_itemSwaps.m_data[index].m_item = WOWGUID();
                 FrameScript_SignalEvent(SCRIPT_EVENT_AUTOEQUIP_BIND_CONFIRM, "%d", index);
                 return;
             }
@@ -11257,7 +11260,7 @@ void CGPlayer_C::AutoEquipItemToSlot(CGItem_C* item, uint32_t slot, int32_t igno
 
         if (!stats) {
             uint32_t index = FindEmptySwapIndex();
-            s_itemSwaps.m_data[index].m_item = item;
+            s_itemSwaps.m_data[index].m_item = guid;
             s_itemSwaps.m_data[index].m_srcSlot = slot;
             s_itemSwaps.m_data[index].m_srcContainer = item->m_item->m_itemFieldContained;
             s_itemSwaps.m_data[index].m_itemId = item->m_obj->m_entryID;
@@ -11268,7 +11271,7 @@ void CGPlayer_C::AutoEquipItemToSlot(CGItem_C* item, uint32_t slot, int32_t igno
 
         if (stats->m_bonding == 2 && this->CanUseItem(stats, error)) {
             uint32_t index = FindEmptySwapIndex();
-            s_itemSwaps.m_data[index].m_item = item;
+            s_itemSwaps.m_data[index].m_item = guid;
             s_itemSwaps.m_data[index].m_srcSlot = slot;
             s_itemSwaps.m_data[index].m_srcContainer = item->m_item->m_itemFieldContained;
             s_itemSwaps.m_data[index].m_itemId = item->m_obj->m_entryID;
@@ -11296,7 +11299,7 @@ void CGPlayer_C::ClearPendingEquip(uint32_t index, int32_t equip) {
 
     if (equip) {
         if (swap->m_item) {
-            this->AutoEquipItemToSlot(swap->m_item, swap->m_srcSlot, 1);
+            this->AutoEquipItemToSlot(static_cast<CGItem_C*>(ClntObjMgrObjectPtr(swap->m_item, TYPEMASK_ITEM, __FILE__, __LINE__)), swap->m_srcSlot, 1);
         } else if (swap->m_dstContainer) {
             this->SwapItems(WOWGUID(), swap->m_srcContainer, swap->m_srcSlot, swap->m_dstContainer, swap->m_dstSlot, 1);
         } else {
@@ -11324,7 +11327,7 @@ void CGPlayer_C::ClearPendingEquip(uint32_t index, int32_t equip) {
     swap->m_srcContainer = WOWGUID();
     swap->m_dstContainer = WOWGUID();
     swap->m_itemId = 0;
-    swap->m_item = nullptr;
+    swap->m_item = WOWGUID();
     swap->m_srcSlot = 0xFFFFFFFF;
     swap->m_dstSlot = 0xFFFFFFFF;
 }
@@ -14600,6 +14603,7 @@ void __stdcall CGPlayer_C::ServerBindConfirm(WOWGUID item, uint64_t srcContainer
     swap->m_dstContainer.m_guid = dstContainer;
     swap->m_dstSlot = dstSlot;
     swap->m_itemId = object->m_obj->m_entryID;
+    swap->m_item = WOWGUID();
     FrameScript_SignalEvent(SCRIPT_EVENT_AUTOEQUIP_BIND_CONFIRM, "%d", index);
 }
 

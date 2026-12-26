@@ -42,12 +42,14 @@ struct InspectData {
 class ItemSetRec;
 
 struct ITEMSWAP {
-    /* 0000 */ WOWGUID m_srcContainer;
-    /* 0008 */ WOWGUID m_dstContainer;
-    /* 0010 */ uint32_t m_srcSlot;
-    /* 0014 */ uint32_t m_dstSlot;
-    /* 0018 */ int32_t m_itemId;
-    /* 001C */ CGItem_C* m_item;
+    /* 0000 */ WOWGUID m_srcContainer{};
+    /* 0008 */ WOWGUID m_dstContainer{};
+    /* 0010 */ uint32_t m_srcSlot = 0xFFFFFFFF;
+    /* 0014 */ uint32_t m_dstSlot = 0xFFFFFFFF;
+    /* 0018 */ int32_t m_itemId = 0;
+    // Set only by AutoEquipItemToSlot. A guid, not the 3.3.5 client's CGItem_C*: the item can be
+    // gone by the time the player answers the bind question.
+    WOWGUID m_item{};
 };
 
 struct TRADESKILLLINE : public TSHashObject<TRADESKILLLINE, HASHKEY_NONE> {
