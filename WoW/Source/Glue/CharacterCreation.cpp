@@ -693,6 +693,7 @@ void CCharacterCreation::SetSelectedClass(int32_t classID) {
     data.m_preferences.m_hairColorId = CCharacterCreation::m_character->m_data.m_preferences.m_hairColorId;
     data.m_preferences.m_facialHairId = CCharacterCreation::m_character->m_data.m_preferences.m_facialHairId;
     data.m_preferences.m_faceId = CCharacterCreation::m_character->m_data.m_preferences.m_faceId;
+    data.m_preferences.m_bodyShape = CCharacterCreation::m_character->m_data.m_preferences.m_bodyShape; // Claude SOFT
     CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_0);
     CCharacterCreation::InitCharacterComponents(&data, false);
     CCharacterCreation::Dress();
@@ -793,6 +794,15 @@ void CCharacterCreation::SetSelectedRace(uint32_t raceIndex) {
 
     CCharacterCreation::m_character->GetPreferences(preferences);
     CCharacterCreation::m_raceIndex = raceIndex;
+
+    // Claude SOFT: another race starts at the stock size, also one that was looked at before.
+    for (auto& race : CCharacterCreation::m_charPreferences) {
+        for (CharacterPreferences* look : race) {
+            if (look) {
+                look->m_bodyShape = 0;
+            }
+        }
+    }
 
     ComponentData data;
     CharacterSelectionDisplay* display = nullptr;
