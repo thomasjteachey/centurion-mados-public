@@ -1,8 +1,11 @@
 #include "Engine/Source/Model2/M2Soft.h"
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <vector>
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Cloth.h"
@@ -30,12 +33,16 @@ struct Feel {
     float most;             // in body sizes: the farthest it gets from its place
 };
 
+constexpr uint32_t kEvenPasses = 12;        // how far a chest's shape is evened out along the mesh (EvenShares)
+constexpr float kEven = 0.5f;
+constexpr float kLeastEven = 0.15f;
 constexpr float kSway = 1.5f;               // how much of the movement is shown
 constexpr float kTurn = 6.2831853f;
 const Feel kFeel[] = {
     {},
-    {C3Vector(0.50f, 0.28f, 0.26f), C3Vector(0.010f, 0.0f, -0.004f), 2.5f * kTurn, 0.17f, 0.035f},     // chest
-    {C3Vector(0.0f, 0.25f, 0.20f), C3Vector(0.080f, 0.0f, -0.008f), 3.4f * kTurn, 0.34f, 0.014f},     // bulge: slight movement
+    // Mostly moved forward as a whole: to stretch it takes the foremost place farthest, and it comes to a point.
+    {C3Vector(0.10f, 0.28f, 0.26f), C3Vector(0.050f, 0.0f, -0.004f), 2.5f * kTurn, 0.17f, 0.035f},     // chest
+    {C3Vector(0.0f, 0.375f, 0.30f), C3Vector(0.120f, 0.0f, -0.012f), 3.4f * kTurn, 0.34f, 0.014f},     // bulge: slight movement
 };
 
 float Dot(const C3Vector& a, const C3Vector& b) {
@@ -78,14 +85,16 @@ float Share(const M2SoftRig::Part& part, M2SoftRig::Kind kind, const C3Vector& p
         return 0.0f;
     }
 
-    const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / part.reach.y;
+    // A chest's side ends at the line between the two, without a step.
+    const bool inside = kind == M2SoftRig::Chest && fabsf(p.y) < fabsf(part.tip.y);
+    const float x = (p.x - part.tip.x) / part.reach.x, y = (p.y - part.tip.y) / (inside ? std::min(part.reach.y, fabsf(part.tip.y)) : part.reach.y);
     float z = (p.z - part.tip.z) / part.reach.z;
 
     if (kind == M2SoftRig::Bulge && z < 0.0f) {
-        z *= 1.4f;          // below it are the thighs
+        z *= 1.7f;          // below it are the thighs
     }
 
-    const float t = std::min(std::max((1.0f - sqrtf(x * x + y * y + z * z)) / (kind == M2SoftRig::Bulge ? 0.5f : 0.75f), 0.0f), 1.0f);
+    const float t = std::min(std::max((1.0f - sqrtf(x * x + y * y + z * z)) / (kind == M2SoftRig::Bulge ? 0.35f : 0.75f), 0.0f), 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
 
@@ -97,6 +106,103 @@ bool Shaped(M2SoftRig::Kind kind, uint32_t geoset) {
     // Bare legs, trousers, a doublet's hem, a belt's buckle. Robes, tabards and kilts hide it (m_covers).
     return kind == M2SoftRig::Bulge && ((geoset > 1000 && geoset < 1200) || geoset == 1301 || (geoset > 1800 && geoset < 1900));
 }
+
+// The share of every vertex of a chest, evened out along the mesh: the middle of the part falls on one vertex and between
+// others, and that one alone would come out as a point. Vertices in the same place are one, or the mesh would open there.
+// Not for a bulge: bodies in two pieces at the waist do not quite meet, and each piece evened out by itself leaves a step.
+std::vector<float> EvenShares(const M2SoftRig& rig, const M2Data& data, const M2SkinProfile& skin) {
+    std::vector<float> shares(data.m_vertices.m_count, 0.0f);
+    std::vector<uint32_t> corners;          // three to a triangle: a place each
+    std::vector<uint32_t> placeOf(data.m_vertices.m_count, UINT32_MAX);
+    std::map<std::array<float, 3>, uint32_t> places;
+    std::vector<float> raw;
+    std::vector<uint8_t> side;
+
+    for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+        const M2SkinSection& section = skin.m_skinSections[i];
+
+        if (!Shaped(rig.m_kind, section.m_skinSectionId) || uint32_t(section.IndexStart()) + section.m_indexCount > skin.m_indices.m_count) {
+            continue;
+        }
+
+        for (uint32_t t = section.IndexStart(); t + 2 < uint32_t(section.IndexStart()) + section.m_indexCount; t += 3) {
+            uint32_t at[3];
+            bool good = true;
+
+            for (uint32_t k = 0; k < 3 && good; k++) {
+                const uint32_t j = skin.m_indices[t + k];
+                const uint32_t v = j < skin.m_vertices.m_count ? skin.m_vertices[j] : UINT32_MAX;
+                good = v < data.m_vertices.m_count;
+
+                if (good && placeOf[v] == UINT32_MAX) {
+                    const C3Vector& p = data.m_vertices[v].m_position;
+                    const auto found = places.insert({{p.x, p.y, p.z}, static_cast<uint32_t>(raw.size())});
+
+                    if (found.second) {
+                        float most = 0.0f;
+                        uint8_t of = 0;
+
+                        for (uint32_t part = 0; part < rig.m_count; part++) {
+                            const float share = Share(rig.m_parts[part], rig.m_kind, p);
+
+                            if (share > most) {
+                                most = share;
+                                of = static_cast<uint8_t>(1 + part);
+                            }
+                        }
+
+                        raw.push_back(most);
+                        side.push_back(of);
+                    }
+
+                    placeOf[v] = found.first->second;
+                }
+
+                at[k] = good ? placeOf[v] : 0;
+            }
+
+            if (good && (raw[at[0]] > 0.0f || raw[at[1]] > 0.0f || raw[at[2]] > 0.0f)) {
+                corners.insert(corners.end(), at, at + 3);
+            }
+        }
+    }
+
+    std::vector<float> even = raw;
+
+    for (uint32_t pass = 0; pass < kEvenPasses; pass++) {
+        std::vector<float> sum(raw.size(), 0.0f), count(raw.size(), 0.0f);
+
+        for (size_t t = 0; t + 2 < corners.size(); t += 3) {
+            for (uint32_t k = 0; k < 3; k++) {
+                sum[corners[t + k]] += even[corners[t + (k + 1) % 3]] + even[corners[t + (k + 2) % 3]];
+                count[corners[t + k]] += 2.0f;
+            }
+        }
+
+        for (size_t place = 0; place < even.size(); place++) {
+            // Where there was nothing there stays nothing: arms, neck, the line between the two.
+            if (raw[place] > 0.0f && count[place] > 0.0f) {
+                even[place] += kEven * (sum[place] / count[place] - even[place]);
+            }
+        }
+    }
+
+    // As large as before, on each side.
+    float most[1 + M2SoftRig::kMaxParts] = {};
+
+    for (size_t place = 0; place < even.size(); place++) {
+        most[side[place]] = std::max(most[side[place]], even[place]);
+    }
+
+    for (uint32_t v = 0; v < data.m_vertices.m_count; v++) {
+        if (placeOf[v] != UINT32_MAX && side[placeOf[v]]) {
+            shares[v] = even[placeOf[v]] / std::max(most[side[placeOf[v]]], kLeastEven);
+        }
+    }
+
+    return shares;
+}
+
 
 // Where the body's surface crosses its middle plane.
 struct Cut {
@@ -315,7 +421,7 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
     for (uint32_t i = 0; i < this->m_count; i++) {
         Part& part = this->m_parts[i];
         part.tip = tip[i];
-        part.reach = kind == Chest ? C3Vector(0.17f * size, 0.125f * size, 0.135f * size) : C3Vector(0.15f * size, 0.10f * size, 0.12f * size);
+        part.reach = kind == Chest ? C3Vector(0.17f * size, 0.125f * size, 0.135f * size) : C3Vector(0.15f * size, 0.10f * size, 0.16f * size);
         part.middle = C3Vector(tip[i].x - (kind == Chest ? 0.09f : 0.05f) * size, tip[i].y, tip[i].z);
 
         // The bones it hangs on: those of the body there.
@@ -361,6 +467,13 @@ void M2SoftRig::Skin(const M2Data& data, const M2SkinProfile& skin, uint32_t fir
     std::vector<uint8_t> wanted(vertexCount, 0);        // 1 + the part
     std::vector<uint8_t> refused(vertexCount, 0);
 
+    const std::vector<float> even = this->m_kind == Chest ? EvenShares(*this, data, skin) : std::vector<float>();
+
+    auto shareOf = [&](uint32_t part, uint32_t v) {
+        const float share = Share(this->m_parts[part], this->m_kind, data.m_vertices[v].m_position);
+        return even.empty() || share <= 0.0f ? share : even[v];
+    };
+
     auto usable = [&](const M2SkinSection& section) {
         return section.m_vertexCount && uint32_t(section.m_vertexStart) + section.m_vertexCount <= skin.m_vertices.m_count
             && uint32_t(section.m_boneComboIndex) + section.m_boneCount <= data.m_boneCombos.m_count;
@@ -383,7 +496,7 @@ void M2SoftRig::Skin(const M2Data& data, const M2SkinProfile& skin, uint32_t fir
             }
 
             for (uint32_t part = 0; part < this->m_count; part++) {
-                if (Share(this->m_parts[part], this->m_kind, data.m_vertices[v].m_position) >= kLeastWeight) {
+                if (shareOf(part, v) >= kLeastWeight) {
                     wanted[v] = static_cast<uint8_t>(1 + part);
                 }
             }
@@ -434,7 +547,7 @@ void M2SoftRig::Skin(const M2Data& data, const M2SkinProfile& skin, uint32_t fir
             weights.b[heaviest] = static_cast<uint8_t>(weights.b[heaviest] + int32_t(kept + gone) - int32_t(sum));
         }
 
-        const float share = Share(this->m_parts[wanted[v] - 1], this->m_kind, vertex.m_position);
+        const float share = shareOf(wanted[v] - 1, v);
         weights.b[at] = static_cast<uint8_t>(std::min(255.0f, std::max(1.0f, share * 255.0f + 0.5f)));
         indices.b[at] = static_cast<uint8_t>(bones + wanted[v] - 1);
         place[v] = static_cast<uint8_t>(at);
