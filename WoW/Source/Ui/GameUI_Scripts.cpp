@@ -3162,7 +3162,7 @@ static int32_t Script_Logout(lua_State* L) {
 // OFFSET: 0x0050F890
 static int32_t Script_GetBuildInfo(lua_State* L) {
     lua_pushstring(L, "3.3.5");
-    lua_pushstring(L, CenturionClient::BuildText);
+    lua_pushstring(L, CenturionClient::BuildText());
     lua_pushstring(L, "Jun 24 2010");
     lua_pushnumber(L, GetCodeInterfaceVersion());
     return 4;

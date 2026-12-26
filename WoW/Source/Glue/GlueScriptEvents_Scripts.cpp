@@ -59,7 +59,7 @@ static int32_t Script_GetBuildInfo(lua_State* L) {
     lua_pushstring(L, FrameScript_GetText("VERSION", -1, GENDER_NOT_APPLICABLE));
     lua_pushstring(L, FrameScript_GetText("RELEASE_BUILD", -1, GENDER_NOT_APPLICABLE));
     lua_pushstring(L, "3.3.5");
-    lua_pushstring(L, CenturionClient::BuildText);
+    lua_pushstring(L, CenturionClient::BuildText());
     lua_pushstring(L, "Jun 24 2010");
     return 5;
 }

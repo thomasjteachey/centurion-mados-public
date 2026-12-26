@@ -4,8 +4,9 @@
 #include <cstdint>
 
 namespace CenturionClient {
-constexpr uint32_t Build = 12342;
-constexpr char BuildText[] = "12342";
+// 12342, or the build that the loaded realm data asks for (see CenturionBuild.cpp).
+uint32_t Build();
+const char* BuildText();
 constexpr uint8_t CharacterLimit = 20;
 constexpr uint32_t GlueRequestOpcode = 0x002;
 }

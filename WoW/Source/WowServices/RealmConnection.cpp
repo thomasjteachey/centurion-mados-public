@@ -366,7 +366,7 @@ void RealmConnection::HandleAuthChallenge(AuthenticationChallenge* challenge) {
 
     WDataStore msg;
     msg.Put(static_cast<uint32_t>(CMSG_AUTH_SESSION));
-    msg.Put(CenturionClient::Build);
+    msg.Put(CenturionClient::Build());
     msg.Put(static_cast<uint32_t>(this->m_loginData.m_loginServerID));
     msg.PutString(this->m_loginData.m_account);
     msg.Put(static_cast<uint32_t>(this->m_loginData.m_loginServerType));
