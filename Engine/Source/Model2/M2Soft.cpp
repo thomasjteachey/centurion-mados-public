@@ -38,6 +38,8 @@ constexpr uint32_t kEvenPasses = 12;        // how far a chest's shape is evened
 constexpr float kEven = 0.5f;
 constexpr float kLeastEven = 0.15f;
 constexpr float kHips = 0.15f, kThigh = 0.6f;   // of a vertex, what goes with one leg only: up to where it is hips, from where thigh
+constexpr float kLeastBulge = 1.0f;         // body sizes of a human: a dwarf is short, but no less broad
+constexpr float kAboveCrotch = 0.09f;       // in body sizes: on such a body it is no higher than this above where the body ends
 constexpr float kTurn = 6.2831853f;
 const Feel kFeel[] = {
     {},
@@ -372,6 +374,8 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
 
     const float neck = data.m_bones[head].m_pivot.z;
     const float size = this->m_size = neck / 1.84f;
+    const float bulk = this->m_bulk = kind == Bulge ? std::max(size, kLeastBulge) : size;
+    const bool squat = bulk > size;
     this->m_legs = kind == Bulge ? Legs(data, neck, size) : std::vector<int8_t>();
     std::vector<uint8_t> below(bones, 0);
 
@@ -469,14 +473,26 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
             return false;
         }
 
+        // A dwarf's front turns under little by little and is left too early, up at the waist: go by where it ends instead.
+        float end = height;
+
+        while (squat && end > low && Foremost(front, end - 0.5f * step) > ahead - 0.25f * size) {
+            end -= 0.5f * step;
+        }
+
+        if (squat && height > end + kAboveCrotch * size) {
+            height = end + kAboveCrotch * size;
+            ahead = std::max(Foremost(front, height), ahead - reach);
+        }
+
         tip[0] = C3Vector(ahead, 0.0f, height);
     }
 
     for (uint32_t i = 0; i < this->m_count; i++) {
         Part& part = this->m_parts[i];
         part.tip = tip[i];
-        part.reach = kind == Chest ? C3Vector(0.17f * size, 0.125f * size, 0.135f * size) : C3Vector(0.15f * size, 0.10f * size, 0.16f * size);
-        part.middle = C3Vector(tip[i].x - (kind == Chest ? 0.09f : 0.05f) * size, tip[i].y, tip[i].z);
+        part.reach = kind == Chest ? C3Vector(0.17f * size, 0.125f * size, 0.135f * size) : C3Vector(0.15f * bulk, 0.10f * bulk, (squat ? 0.128f : 0.16f) * size);
+        part.middle = C3Vector(tip[i].x - (kind == Chest ? 0.09f * size : 0.05f * bulk), tip[i].y, tip[i].z);
 
         // The bones it hangs on: those of the body there.
         std::vector<float> carried(bones, 0.0f);
@@ -759,8 +775,8 @@ void CM2Soft::Apply(const CM2Model* model, const M2SoftRig& rig, C44Matrix* bone
         sway = Turn(Mul(sway, feel.sway * loose / (1.0f + length / std::max(most, 1.0e-6f))), view);
 
         const C3Vector grow = Mul(feel.grow, grown);
-        const C3Vector fixed = Turn(C3Vector(feel.shift.x * rig.m_size * grown - part.middle.x * grow.x, feel.shift.y * rig.m_size * grown - part.middle.y * grow.y,
-            feel.shift.z * rig.m_size * grown - part.middle.z * grow.z), blend);
+        const C3Vector fixed = Turn(C3Vector(feel.shift.x * rig.m_bulk * grown - part.middle.x * grow.x, feel.shift.y * rig.m_bulk * grown - part.middle.y * grow.y,
+            feel.shift.z * rig.m_bulk * grown - part.middle.z * grow.z), blend);
         C44Matrix& m = out[i];
         m.a0 = blend.a0 * grow.x; m.a1 = blend.a1 * grow.x; m.a2 = blend.a2 * grow.x; m.a3 = 0.0f;
         m.b0 = blend.b0 * grow.y; m.b1 = blend.b1 * grow.y; m.b2 = blend.b2 * grow.y; m.b3 = 0.0f;
