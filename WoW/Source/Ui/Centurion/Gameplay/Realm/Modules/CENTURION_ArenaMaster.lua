@@ -142,6 +142,8 @@ local BG_INFO = {
 	          text = "Capture the flag across the Twilight Highlands. Three captures win." },
 	[120] = { icon = "Achievement_BG_takeXflags_AB", goal = "Hold the bases",
 	          text = "Hold the lighthouse, the mines and the waterworks of Gilneas; held bases earn resources." },
+	[1157] = { icon = "Ability_Hunter_Pet_Raptor", goal = "Bases and the flag",
+	          text = "Four bases on the Darkspear tribe's ceremonial islands. Hold them, and carry the flag from the centre to any of yours." },
 }
 local BG_FALLBACK_SCREEN = "Interface\\Glues\\LoadingScreens\\LoadScreenPvpBattleground"
 local SIDE_NAME = { N = "Any side", A = "Alliance", H = "Horde" }

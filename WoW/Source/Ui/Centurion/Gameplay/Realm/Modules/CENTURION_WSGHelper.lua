@@ -42,6 +42,7 @@ CRT.bgNames = {
   ["Warsong Gulch"]  = true,
   ["Twin Peaks"]     = true,
   ["Battle for Gilneas"] = true,
+  ["Darkspear Islands"] = true,
   ["The Scarlet Chapel"] = true,
   ["Blackrock Throne"] = true,
   ["Obsidian Colosseum"] = true,
@@ -87,6 +88,7 @@ CRT.defaultpos = {
   ["Warsong Gulch"]  = { x = 0, y = -80 },
   ["Twin Peaks"]     = { x = 0, y = -80 },
   ["Battle for Gilneas"] = { x = 0, y = -80 },
+  ["Darkspear Islands"] = { x = 0, y = -80 },
   ["The Scarlet Chapel"] = { x = 0, y = -80 },
   ["Blackrock Throne"] = { x = 0, y = -80 },
   ["Obsidian Colosseum"] = { x = 0, y = -80 },
@@ -131,6 +133,7 @@ CRT.prettynames = {
   -- These maps still get the exact local Spirit Healer countdown. Their
   -- custom graveyards do not use stock assault/capture announcement names.
   ["Battle for Gilneas"] = {},
+  ["Darkspear Islands"] = {},
   ["The Scarlet Chapel"] = {},
   ["Blackrock Throne"] = {},
   ["Obsidian Colosseum"] = {},

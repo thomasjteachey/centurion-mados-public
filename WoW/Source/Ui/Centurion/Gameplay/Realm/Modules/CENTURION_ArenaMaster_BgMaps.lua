@@ -17,4 +17,5 @@ CENTURION_ArenaMaster_BgMaps = {
 	[1615] = { name = "Obsidian Colosseum", screen = "Interface\\Glues\\LoadingScreens\\LoadScreenChamberBlack" },
 	[1620] = { name = "Tanaris Deathmatch", screen = "Interface\\Glues\\LoadingScreens\\LoadScreenKalimdor" },
 	[1690] = { name = "Summoner's Rift", screen = "Interface\\Glues\\LoadingScreens\\LoadScreenZulGurub" },
+	[2997] = { name = "Darkspear Islands", screen = "Interface\\Glues\\LoadingScreens\\LoadScreenForeverDarkspearIslands" },
 }
