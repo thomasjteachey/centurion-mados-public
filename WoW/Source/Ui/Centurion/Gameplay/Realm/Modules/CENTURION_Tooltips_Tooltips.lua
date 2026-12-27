@@ -191,6 +191,8 @@ local function CP_DrawForSlot(idx)
   local tip = (idx == 1) and ShoppingTooltip1 or ShoppingTooltip2
   if not tip or not tip:IsShown() then return end
   if not CP_Current.newStats then return end
+  -- Eternity's items carry hit, crit, dodge ... as stats: the client's own comparison lists them already
+  if CENTURION_FOREVER_ITEM_STATS then return end
 
   -- Reset our "already drew" guard when the compare tooltip switches items without hiding.
   local _, curLink = tip:GetItem()

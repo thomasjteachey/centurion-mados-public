@@ -6,6 +6,7 @@
 // Written by tc-lplus centurion/eternity/tools/forevercore/build_ratings.py.
 namespace CenturionClient {
 inline constexpr const char* EternityStatNamesScript = R"lua(
+CENTURION_FOREVER_ITEM_STATS = true
 COMBAT_RATING_NAME10 = "Crit"
 COMBAT_RATING_NAME11 = "Crit"
 COMBAT_RATING_NAME15 = "PvP Resilience"

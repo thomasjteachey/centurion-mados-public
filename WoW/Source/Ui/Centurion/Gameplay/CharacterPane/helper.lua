@@ -92,9 +92,73 @@ local function BCS_GetHeadEnchantId()
 end
 
 ------------------------------------------------------------
+-- ETERNITY: items and enchants give hit as a stat that counts for every attack and spell, so the client knows that part.
+-- Set bonuses, ranged weapon equip effects and talents are read from the tooltips.
+------------------------------------------------------------
+local HIT_MELEE, HIT_RANGED, HIT_SPELL = 6, 7, 8
+
+-- Forever's wording, and what it counts for (nothing named: everything)
+local FOREVER_TALENT_HIT = {
+    { "[Ii]mproves your chance to hit by ([%d%.]+)%%" },
+    { "Increases your hit chance by ([%d%.]+)%%", HIT_MELEE, HIT_RANGED },
+    { "Improves your chance to hit with all spells by ([%d%.]+)%%", HIT_SPELL },
+    { "Increases your chance to hit with spells by ([%d%.]+)%%", HIT_SPELL },
+}
+
+local function ForeverHitChance(kind)
+    local hit, sets = GetCombatRatingBonus(kind) or 0, {}
+
+    for slot = 1, 19 do
+        BCS_Tooltip:ClearLines()
+        if BCS_Tooltip:SetInventoryItem("player", slot) then
+            local set, bonus = nil, 0
+            for line = 1, BCS_Tooltip:NumLines() do
+                local left = _G[BCS_Prefix .. "TextLeft" .. line]
+                local text = left and left:GetText()
+                if text then
+                    if kind == HIT_RANGED then
+                        hit = hit + (tonumber(text:match("^Equip: Improves your chance to hit with ranged weapons by ([%d%.]+)%%")) or 0)
+                    end
+                    set = text:match("^(.+) %(%d+/%d+%)$") or set
+                    bonus = bonus + (tonumber(text:match("^Set: Improves your chance to hit by ([%d%.]+)%%")) or 0)
+                end
+            end
+            -- every piece lists the bonuses of its set
+            if set and not sets[set] then
+                hit, sets[set] = hit + bonus, true
+            end
+        end
+    end
+
+    local group = BCS_GetActiveTalentGroupSafe()
+    for tab = 1, GetNumTalentTabs() do
+        for talent = 1, GetNumTalents(tab) do
+            if (BCS_GetTalentRankSafe(tab, talent, group) or 0) > 0 then
+                local found
+                for line = 1, BCS_SetTalentTooltipSafe(tab, talent, group) do
+                    local left = _G[BCS_Prefix .. "TextLeft" .. line]
+                    local text = left and left:GetText() or ""
+                    for _, rule in ipairs(FOREVER_TALENT_HIT) do
+                        found = tonumber(text:match(rule[1]))
+                        if found then
+                            if not rule[2] or rule[2] == kind or rule[3] == kind then hit = hit + found end
+                            break
+                        end
+                    end
+                    if found then break end        -- the next rank is further down
+                end
+            end
+        end
+    end
+
+    return hit
+end
+
+------------------------------------------------------------
 -- MELEE / GENERIC HIT
 ------------------------------------------------------------
 function BCS:GetHitRating()
+    if CENTURION_FOREVER_ITEM_STATS then return ForeverHitChance(HIT_MELEE) end
     local hit = 0
     local MAX_INVENTORY_SLOTS = 19
 
@@ -229,6 +293,7 @@ function BCS:GetHitFromBiznicksAccurascope()
 end
 
 function BCS:GetRangedHitRating()
+    if CENTURION_FOREVER_ITEM_STATS then return ForeverHitChance(HIT_RANGED) end
     return (BCS:GetHitRating() or 0) + (BCS:GetHitFromBiznicksAccurascope() or 0)
 end
 
@@ -236,6 +301,7 @@ end
 -- SPELL HIT
 ------------------------------------------------------------
 function BCS:GetSpellHitRating()
+    if CENTURION_FOREVER_ITEM_STATS then return ForeverHitChance(HIT_SPELL) end
     local hit = 0
     local MAX_INVENTORY_SLOTS = 19
 
