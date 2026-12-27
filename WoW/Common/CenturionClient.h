@@ -6,6 +6,7 @@
 namespace CenturionClient {
 // 12342, or the build that the loaded realm data asks for (see CenturionBuild.cpp).
 uint32_t Build();
+constexpr uint32_t EternityBuild = 12343;
 const char* BuildText();
 // The realms that run our server: full names, the character screen's requests, 20 characters.
 bool IsOurRealm(const char* realmName);

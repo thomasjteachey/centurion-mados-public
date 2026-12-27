@@ -10,6 +10,8 @@
 #include "CenturionGameplay.h"
 #include "CenturionWhisper.h"
 #include "CenturionTalentSpecs.h"
+#include "CenturionEternityStatNames.h"
+#include "WoW/Common/CenturionClient.h"
 #include "CenturionTutorials.h"
 #include "WoW/Source/DB/Rec/FileDataRec.h"
 #include "WoW/Source/DB/Rec/MovieFileDataRec.h"
@@ -1837,6 +1839,10 @@ void CGGameUI::InitializeFrameXML() {
 
     if (!CGGameUI::m_gameTooltip) {
         SErrDisplayAppFatalMessage("", "", 0);
+    }
+
+    if (CenturionClient::Build() == CenturionClient::EternityBuild) {
+        FrameScript_Execute(CenturionClient::EternityStatNamesScript, "CenturionEternityStatNames", nullptr);
     }
 
     // Blizzard_TalentUI loads on demand, long after this.
