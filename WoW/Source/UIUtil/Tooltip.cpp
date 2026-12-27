@@ -73,6 +73,7 @@
 #include "WoW/Source/Ui/ReputationInfo.h"
 #include "WoW/Source/Ui/TalentInfo.h"
 #include "WoW/Source/WorldClient/AreaList.h"
+#include "WoW/Common/CenturionClient.h"
 #include <cstdio>
 #include <cstdlib>
 #include "Engine/Source/Frame/CBackdropGenerator.h"
@@ -4634,8 +4635,142 @@ static float AddItemDamageLines(CGTooltip* tooltip, const ItemStats_C* stats, co
     return average;
 }
 
+// Centurion: Eternity's items read as in WoW: Forever. A rating is shown as what it is worth, armor beyond the item's own has a
+// line of its own, and what one of healing and damage has over the other (an equip spell here) goes into one line with spell
+// power. The lines are in Ui/CenturionEternityStatNames.h.
+static bool IsEternity() {
+    return CenturionClient::Build() == CenturionClient::EternityBuild;
+}
+
+// Centurion
+static int32_t GetItemStatTotal(const ItemStats_C* stats, int32_t stat) {
+    int32_t total = 0;
+
+    for (uint32_t i = 0; i < 10; i++) {
+        if (stats->m_statType[i] == static_cast<uint32_t>(stat)) {
+            total += stats->m_statValue[i];
+        }
+    }
+
+    return total;
+}
+
+// Centurion
+static bool GetForeverStatText(char* text, uint32_t size, int32_t stat, int32_t value, const CGPlayer_C* player) {
+    const char* format = FrameScript_GetText(s_itemModTokens[stat], -1, GENDER_NOT_APPLICABLE);
+
+    if (!value || !format || !format[0]) {
+        return false;
+    }
+
+    if (SStrStr(format, "%.1f")) {
+        // The rows of gtCombatRatings.dbc; a point of expertise is a quarter of a percent.
+        int32_t rating = stat == 13 ? 2 : stat == 14 ? 3 : stat == 15 ? 4 : stat == 31 ? 5 : stat == 32 ? 8 : stat == 36 ? 17 : 23;
+        float points = GetGameTableValue(1, player->m_unit->m_unitFieldLevel - 1, rating);
+        float percent = points > 0.0f ? value / points : 0.0f;
+        SStrPrintf(text, size, format, rating == 23 ? percent * 0.25f : percent);
+    } else if (SStrStr(format, "%c")) {
+        SStrPrintf(text, size, format, 2 * (value <= 0) + '+', abs(value));
+    } else {
+        SStrPrintf(text, size, format, value);
+    }
+
+    return true;
+}
+
+// Centurion: the aura of an equip spell that has a single effect, or 0.
+static int32_t GetItemEquipAura(const ItemStats_C* stats, uint32_t slot, SpellRec* spell) {
+    if (static_cast<int32_t>(stats->m_spellId[slot]) <= 0 || stats->m_spellTrigger[slot] != 1 || !g_spellDB.GetRecord(stats->m_spellId[slot], spell)) {
+        return 0;
+    }
+
+    return spell->m_effect[0] == 6 && !spell->m_effect[1] && !spell->m_effect[2] ? spell->m_effectAura[0] : 0;
+}
+
+// Centurion: the lines between an item's white stats and its resistances.
+static void AddForeverGreenStatLines(CGTooltip* tooltip, const ItemStats_C* stats, const CGPlayer_C* player) {
+    static const int32_t s_order[4] = { 39, 43, 46, 48 };
+    const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
+    const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
+    int32_t extraArmor = static_cast<int32_t>(stats->m_armorDamageModifier);
+    char text[1024];
+
+    if (extraArmor) {
+        SStrPrintf(text, sizeof(text), FrameScript_GetText("ITEM_MOD_EXTRA_ARMOR", -1, GENDER_NOT_APPLICABLE), 2 * (extraArmor <= 0) + '+', abs(extraArmor));
+        tooltip->AddLine(text, nullptr, textColor, textColor, 0);
+    }
+
+    for (int32_t stat : s_order) {
+        if (GetForeverStatText(text, sizeof(text), stat, GetItemStatTotal(stats, stat), player)) {
+            tooltip->AddLine(text, nullptr, greenColor, greenColor, 0);
+        }
+    }
+}
+
+// Centurion: the "Equip:" lines of an item's stats, in Forever's order. Returns the equip spells they include, a bit for each.
+static uint32_t AddForeverEquipStatLines(CGTooltip* tooltip, const ItemStats_C* stats, const CGPlayer_C* player) {
+    const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
+    const char* trigger = FrameScript_GetText("ITEM_SPELL_TRIGGER_ONEQUIP", -1, GENDER_NOT_APPLICABLE);
+    uint32_t shown = 0;
+    SpellRec spell;
+    char bonus[1024];
+    char text[4096];
+
+    for (int32_t stat = 12; stat < static_cast<int32_t>(sizeof(s_itemModTokens) / sizeof(s_itemModTokens[0])); stat++) {
+        if (stat == 39 || stat == 43 || stat == 46 || stat == 48) {
+            continue;
+        }
+
+        if (stat == 38) {
+            // Weapon damage and weapon skill are stats in Forever and come before attack power.
+            for (uint32_t i = 0; i < 5; i++) {
+                int32_t aura = GetItemEquipAura(stats, i, &spell);
+
+                if (aura == 30 || (aura == 13 && spell.m_effectMiscValue[0] == 1)) {
+                    SpellParserParseText(&spell, bonus, sizeof(bonus), 0, 0, 0, 0, 1, 0);
+
+                    if (bonus[0]) {
+                        SStrPrintf(text, sizeof(text), "%s %s", trigger, bonus);
+                        tooltip->AddLine(text, nullptr, greenColor, greenColor, 1);
+                        shown |= 1 << i;
+                    }
+                }
+            }
+        }
+
+        int32_t value = GetItemStatTotal(stats, stat);
+
+        if (!GetForeverStatText(bonus, sizeof(bonus), stat, value, player)) {
+            continue;
+        }
+
+        if (stat == 45) {
+            int32_t healing = value;
+            int32_t damage = value;
+
+            for (uint32_t i = 0; i < 5; i++) {
+                int32_t aura = GetItemEquipAura(stats, i, &spell);
+
+                if ((aura == 13 || aura == 135) && spell.m_effectMiscValue[0] == 126) {
+                    (aura == 13 ? damage : healing) += spell.m_effectBasePoints[0] + (spell.m_effectDieSides[0] ? 1 : 0);
+                    shown |= 1 << i;
+                }
+            }
+
+            if (healing != damage) {
+                SStrPrintf(bonus, sizeof(bonus), FrameScript_GetText("ITEM_MOD_SPELL_HEALING_AND_DAMAGE_DONE", -1, GENDER_NOT_APPLICABLE), healing, damage);
+            }
+        }
+
+        SStrPrintf(text, sizeof(text), "%s %s", trigger, bonus);
+        tooltip->AddLine(text, nullptr, greenColor, greenColor, 1);
+    }
+
+    return shown;
+}
+
 // INLINED
-static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stats, const ScalingStatValuesRec* values, const ScalingStatDistributionRec* distribution) {
+static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stats, const CGPlayer_C* player, const ScalingStatValuesRec* values, const ScalingStatDistributionRec* distribution) {
     const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
     const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
     char format[1024];
@@ -4647,6 +4782,14 @@ static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stat
         SStrCopy(format, FrameScript_GetText("ARMOR_TEMPLATE", -1, GENDER_NOT_APPLICABLE), sizeof(format));
         SStrPrintf(text, sizeof(text), format, armor);
         tooltip->AddLine(text, nullptr, textColor, textColor, 0);
+    } else if (IsEternity() && stats->m_armorDamageModifier != 0.0f) {
+        int32_t armor = static_cast<int32_t>(stats->m_resistances[0]) - static_cast<int32_t>(stats->m_armorDamageModifier);
+
+        if (armor > 0) {
+            SStrCopy(format, FrameScript_GetText("ARMOR_TEMPLATE", -1, GENDER_NOT_APPLICABLE), sizeof(format));
+            SStrPrintf(text, sizeof(text), format, armor);
+            tooltip->AddLine(text, nullptr, textColor, textColor, 0);
+        }
     } else if (static_cast<int32_t>(stats->m_resistances[0]) > 0) {
         SStrCopy(format, FrameScript_GetText("ARMOR_TEMPLATE", -1, GENDER_NOT_APPLICABLE), sizeof(format));
         SStrPrintf(text, sizeof(text), format, stats->m_resistances[0]);
@@ -4712,6 +4855,10 @@ static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stat
                 tooltip->AddLine(text, nullptr, textColor, textColor, 1);
             }
         }
+    }
+
+    if (IsEternity()) {
+        AddForeverGreenStatLines(tooltip, stats, player);
     }
 
     int32_t resistance = stats->m_resistances[1];
@@ -5769,7 +5916,7 @@ static void AddItemSpellStatLines(CGTooltip* tooltip, const ItemStats_C* stats, 
 }
 
 // INLINED
-static int32_t AddItemSpellTriggerLines(CGTooltip* tooltip, const ItemStats_C* stats, CGItem_C* item, int32_t hideCharges, FILE* stream) {
+static int32_t AddItemSpellTriggerLines(CGTooltip* tooltip, const ItemStats_C* stats, CGItem_C* item, int32_t hideCharges, FILE* stream, uint32_t shown) {
     const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
     const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
     char format[1024];
@@ -5785,7 +5932,7 @@ static int32_t AddItemSpellTriggerLines(CGTooltip* tooltip, const ItemStats_C* s
             fputs(buffer, stream);
         }
 
-        if (static_cast<int32_t>(stats->m_spellId[i]) <= 0) {
+        if (static_cast<int32_t>(stats->m_spellId[i]) <= 0 || (shown & (1 << i))) {
             if (stream) {
                 sprintf(buffer, "</spelldesc_%d>\n", i);
                 fputs(buffer, stream);
@@ -6512,7 +6659,7 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
 
     if (!nameOnly) {
         averageDamage = AddItemDamageLines(this, stats, values);
-        AddItemArmorAndStatLines(this, stats, values, distribution);
+        AddItemArmorAndStatLines(this, stats, player, values, distribution);
         int32_t numSockets = 0;
 
         if (item) {
@@ -6582,8 +6729,15 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
         }
     }
 
-    AddItemSpellStatLines(this, stats, player, values, distribution, averageDamage);
-    int32_t isRecipe = AddItemSpellTriggerLines(this, stats, item, hideCharges, stream);
+    uint32_t shownSpells = 0;
+
+    if (IsEternity() && !stats->m_scalingStatValue) {
+        shownSpells = AddForeverEquipStatLines(this, stats, player);
+    } else {
+        AddItemSpellStatLines(this, stats, player, values, distribution, averageDamage);
+    }
+
+    int32_t isRecipe = AddItemSpellTriggerLines(this, stats, item, hideCharges, stream, shownSpells);
 
     if (useSpell) {
         AddItemUseEnchantLine(this, player, useSpell, useCharges, useEnchant);
