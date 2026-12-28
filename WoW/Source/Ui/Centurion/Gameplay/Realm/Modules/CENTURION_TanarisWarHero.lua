@@ -71,7 +71,7 @@ local function PowerTip(self)
 			GameTooltip:AddLine("You learn it at level "..LAST_LEVEL..".", 0.6, 0.6, 0.6, true);
 		end
 	elseif ( CanLearn(index) ) then
-		GameTooltip:AddLine(rank == 0 and "Click to learn it." or "Click the + for the second rank.", 0.2, 1, 0.2, true);
+		GameTooltip:AddLine(rank == 0 and "Click to learn it." or "Click the + for its second rank.", 0.2, 1, 0.2, true);
 	elseif ( rank == 0 ) then
 		GameTooltip:AddLine("Each new level gives a point to learn a power.", 0.6, 0.6, 0.6, true);
 	elseif ( rank < RANKS ) then
@@ -116,7 +116,7 @@ for index = 1, #ICONS do
 		end
 	end);
 	button:SetScript("OnEnter", PowerTip);
-	-- the second point, beside a power that is there to be used
+	-- a point can go here: into the first rank, or the second beside a power that is there to be used
 	button.more = CreateFrame("Button", nil, button);
 	button.more:SetFrameLevel(button:GetFrameLevel() + 5);
 	button.more:SetWidth(20);
@@ -175,7 +175,7 @@ local function DrawHero()
 		button.icon:SetAlpha((rank > 0 or learn) and 1 or 0.5);
 		button.count:SetText(rank > 1 and rank or "");
 		War.Light(button, learn and rank == 0);
-		if ( learn and rank > 0 ) then
+		if ( learn ) then
 			button.more:Show();
 		else
 			button.more:Hide();
