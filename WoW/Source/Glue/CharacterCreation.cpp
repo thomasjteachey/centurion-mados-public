@@ -1,4 +1,5 @@
 #include "CharacterCreation.h"
+#include "WoW/Common/ComponentCore/EyeColors.h"
 #include <cstring>
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
@@ -227,7 +228,7 @@ bool CCharacterCreation::IsClassAvailable(int32_t classID) {
 
 // VERIFY: e48266b8 auto
 // OFFSET: 0x004E01F0
-void CCharacterCreation::CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, int32_t delta) {
+void CCharacterCreation::CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, int32_t delta, uint32_t eyeChoice) {
     if (!delta) {
         return;
     }
@@ -272,6 +273,14 @@ void CCharacterCreation::CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, in
                 CCharacterCreation::m_character->SetPrevHairColor(COMPONENT_CONTEXT_0);
             }
 
+            break;
+        }
+
+        case CHAR_CUSTOMIZATION_EYE_COLOR: {
+            if (!eyeChoice)
+                CCharacterCreation::m_character->CycleEyeColor(delta < 0);
+            else if (eyeChoice <= CCharacterCreation::m_character->EyeColorCount())
+                CCharacterCreation::m_character->SetEyeColor(eyeChoice);
             break;
         }
 
@@ -349,6 +358,7 @@ void CCharacterCreation::CreateCharacter(const char* name) {
     info.m_hairStyleID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_hairStyleId);
     info.m_facialHairStyleID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_facialHairId);
     info.m_faceID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_faceId);
+    info.m_eyeColor = info.m_classID == 6 && !EyeColors::Skyborne(info.m_raceID) ? 0 : static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_eyeColor);
     info.m_outfitID = static_cast<uint8_t>(CCharacterCreation::m_character->m_data.m_preferences.m_bodyShape); // Claude SOFT: the server has no other use for it
 
     if (guid && display) {
@@ -647,6 +657,7 @@ void CCharacterCreation::SetSelectedSex(uint32_t sexID) {
             data.m_preferences.m_facialHairId = display->m_characterInfo.m_facialHairStyleID;
             data.m_preferences.m_faceId = display->m_characterInfo.m_faceID;
             data.m_preferences.m_bodyShape = display->m_characterInfo.BodyShape();
+            data.m_preferences.m_eyeColor = display->m_characterInfo.EyeColor();
             CCharacterCreation::InitCharacterComponents(&data, false);
 
             CCharacterCreation::m_nameGen.LoadNames(CCharacterCreation::m_races.m_data[CCharacterCreation::m_raceIndex], sexID);
@@ -693,6 +704,7 @@ void CCharacterCreation::SetSelectedClass(int32_t classID) {
     data.m_preferences.m_hairColorId = CCharacterCreation::m_character->m_data.m_preferences.m_hairColorId;
     data.m_preferences.m_facialHairId = CCharacterCreation::m_character->m_data.m_preferences.m_facialHairId;
     data.m_preferences.m_faceId = CCharacterCreation::m_character->m_data.m_preferences.m_faceId;
+    data.m_preferences.m_eyeColor = CCharacterCreation::m_character->m_data.m_preferences.m_eyeColor;
     data.m_preferences.m_bodyShape = CCharacterCreation::m_character->m_data.m_preferences.m_bodyShape; // Claude SOFT
     CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_0);
     CCharacterCreation::InitCharacterComponents(&data, false);
@@ -708,6 +720,10 @@ void CCharacterCreation::RandomizeCharCustomization() {
     CCharacterCreation::m_character->SetRandomHairColor(COMPONENT_CONTEXT_0);
     CCharacterCreation::m_character->SetRandomHairStyle(COMPONENT_CONTEXT_0);
     CCharacterCreation::m_character->SetRandomFacialFeature(COMPONENT_CONTEXT_0);
+
+    if (uint32_t count = CCharacterCreation::m_character->EyeColorCount()) {
+        CCharacterCreation::m_character->SetEyeColor(1 + static_cast<uint32_t>((uint64_t(count) * CRandom::uint32_(g_rndSeed)) >> 32));
+    }
 
     // Claude SOFT: any of the sizes the arrows reach, for the bodies that have one to choose.
     const CM2Model* model = CCharacterCreation::m_character->m_data.m_model;
@@ -829,6 +845,7 @@ void CCharacterCreation::SetSelectedRace(uint32_t raceIndex) {
         data.m_preferences.m_facialHairId = display->m_characterInfo.m_facialHairStyleID;
         data.m_preferences.m_faceId = display->m_characterInfo.m_faceID;
         data.m_preferences.m_bodyShape = display->m_characterInfo.BodyShape();
+        data.m_preferences.m_eyeColor = display->m_characterInfo.EyeColor();
         CCharacterCreation::InitCharacterComponents(&data, false);
         CCharacterCreation::SetSelectedSex(display->m_characterInfo.m_sexID);
     } else {
@@ -888,6 +905,7 @@ void CCharacterCreation::SetToExistingCharacter(uint32_t index) {
     data.m_preferences.m_facialHairId = display->m_characterInfo.m_facialHairStyleID;
     data.m_preferences.m_faceId = display->m_characterInfo.m_faceID;
     data.m_preferences.m_bodyShape = display->m_characterInfo.BodyShape();
+    data.m_preferences.m_eyeColor = display->m_characterInfo.EyeColor();
     CCharacterCreation::InitCharacterComponents(&data, false);
     CCharacterCreation::CalcClasses(data.m_preferences.m_raceID);
     CCharacterCreation::InitCharacterComponents(&data, false);

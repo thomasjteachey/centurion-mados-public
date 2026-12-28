@@ -38,7 +38,7 @@ class CGBarberShop {
     static int32_t GetTotalCost();
     static void ApplyAppearanceChange();
     static void Reset();
-    static void SetNextBarberShopStyle(int32_t type, bool backward);
+    static void SetNextBarberShopStyle(int32_t type, bool backward, uint32_t eyeChoice = 0);
     static void InitializeGame();
     static void ShutdownGame();
     static void RegisterScriptFunctions();

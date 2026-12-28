@@ -61,6 +61,8 @@ class CComponentRequest {
     /* 0038 */ void* m_layerTextures [40];
     /* 00D8 */ uint8_t m_layerSections [40];
     /* 0100 */ TSLink<CComponentRequest> m_link;
+    // Snapshot the face before handing the request to the component worker.
+    uint32_t m_eyeRace, m_eyeSex, m_eyeColor;
 
     void AddLayer(uint8_t section, void* texture);
     void DestroyCachedTextures();
@@ -247,6 +249,10 @@ class CCharacterComponent {
     bool SetRandomHairStyle(COMPONENT_CONTEXT context);
     bool SetRandomSkin(COMPONENT_CONTEXT context);
     void SetSkinColor(int32_t skinID, bool loadHair, bool renderAll, const char* debug);
+    uint32_t EyeColorCount() const;
+    uint32_t EffectiveEyeColor() const;
+    void SetEyeColor(uint32_t color);
+    void CycleEyeColor(bool backward);
     void ApplyBodyShape(); // Claude SOFT
     void SetTexturesDirty();
     bool SkinNpc(const char* debug);

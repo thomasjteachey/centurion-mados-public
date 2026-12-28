@@ -1,3 +1,4 @@
+#include "WoW/Common/ComponentCore/EyeColors.h"
 #include "CharacterCreation.h"
 #include <cstdint>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -317,11 +318,27 @@ static int32_t Script_CycleCharCustomization(lua_State* L) {
 
     CHAR_CUSTOMIZATION_TYPE type = static_cast<CHAR_CUSTOMIZATION_TYPE>(static_cast<int32_t>(lua_tonumber(L, 1)) - 1);
     int32_t delta = static_cast<int32_t>(lua_tonumber(L, 2));
-    CCharacterCreation::CycleCharCustomization(type, delta);
+    CCharacterCreation::CycleCharCustomization(type, delta, static_cast<uint32_t>(luaL_optint(L, 3, 0)));
     return 0;
 }
 
-// Claude SOFT: GetCharBodyShape(): "CHEST" or "BULGE", the size and the largest one. nil: nothing to choose here.
+static int32_t Script_GetCharEyeColor(lua_State* L) {
+    auto* character = CCharacterCreation::m_character;
+    uint32_t const count = character ? character->EyeColorCount() : 0;
+    if (!count) return 0;
+    uint32_t const current = character->EffectiveEyeColor();
+    int const index = luaL_optint(L, 1, int(current));
+    if (index <= 0 || index > int(count)) return 0;
+    auto const& p = character->m_data.m_preferences;
+    uint32_t const rgb = EyeColors::For(p.m_raceID).rgb[index - 1];
+    lua_pushinteger(L, current);
+    lua_pushinteger(L, count);
+    lua_pushinteger(L, rgb);
+    lua_pushinteger(L, p.m_raceID == 1 && index == 19 ? 0x5c836c : rgb);
+    return 4;
+}
+
+// Returns the available body control, current value and maximum.
 static int32_t Script_GetCharBodyShape(lua_State* L) {
     const CCharacterComponent* character = CCharacterCreation::m_character;
     const CM2Model* model = character ? character->m_data.m_model : nullptr;
@@ -602,6 +619,7 @@ static FrameScript_Method s_scriptFunctions[] = {
     { "GetClassesForRace", &Script_GetClassesForRace },
     { "GetHairCustomization", &Script_GetHairCustomization },
     { "GetFacialHairCustomization", &Script_GetFacialHairCustomization },
+    { "GetCharEyeColor", &Script_GetCharEyeColor },
     { "GetCharBodyShape", &Script_GetCharBodyShape },
     { "GetSelectedRace", &Script_GetSelectedRace },
     { "GetSelectedSex", &Script_GetSelectedSex },

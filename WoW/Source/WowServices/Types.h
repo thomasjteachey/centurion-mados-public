@@ -146,6 +146,7 @@ struct CHARACTER_CREATE_INFO {
     /* 0036 */ uint8_t m_hairColorID;
     /* 0037 */ uint8_t m_facialHairStyleID;
     /* 0038 */ uint8_t m_outfitID;
+    uint8_t m_eyeColor;
 };
 
 struct REALM_INFO {
