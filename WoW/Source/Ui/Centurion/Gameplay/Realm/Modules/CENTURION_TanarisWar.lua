@@ -5,7 +5,8 @@
 --          :<1 with the tech tree>   the tables follow, once:
 --     RTS:T:<type>:<letter>:<Core tier>:<cost>:<seconds>:<most a side can have>:<spell that places it, 0 none>
 --          :<soldiers it trains, a mask>:<name>:<icon>:<what it is for>   a building
---     RTS:H:<soldier>:<squad 0-2>:<cost>:<seconds>:<name>:<icon>:<what it is good for>
+--     RTS:H:<soldier>:<squad 0-2>:<cost>:<seconds>:<elite 0/1>:<name>:<icon>:<what it is good for>
+--     RTS:A:<add-on>:<Core tiers above the building's own>:<cost>:<seconds>:<name>:<icon>:<what it does>
 --     RTS:R:<tech>:<building type>:<Core tier>:<the tech it follows, or ->:<cost>:<seconds>:<name>:<icon>:<what it does>
 --     RTS:OFF
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<places that train>:<army cap>
@@ -17,7 +18,7 @@
 --     RTS:B:<letter>,<x>,<y>,<id>[,<rally x>,<rally y>];...   what your side has built;
 --          with the tech tree the Cores too, letter K
 --     RTS:W:<id>,<built %>,<soldiers waiting there, dots between, or ->,<first one's %>,<tech worked on + 1, or 0>
---          ,<its %>;...   the buildings with something going on, with the tech tree
+--          ,<its %>,<add-on, or 0>,<how far that is, %>;...   the buildings with something going on, with the tech tree
 --     RTS:K:<the side's tier>:<techs had, a mask>:<id of the Core at work on the next>:<tech worked on + 1, or 0>:<its %>   with the tech tree
 --     RTS:G:<likewise>;...   the enemy's buildings your side sees, without rally points
 --     RTS:U:<part><parts>:<soldier>...   your soldiers, 9 letters each, all numbers in digits of 36:
@@ -27,7 +28,7 @@
 --     RTS:P:<why the building cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
 --     RTS:CHECK:<x>:<y>[:<building type>]   where the preview is, in tenths of a yard; no type: the workshop
---     RTS:SYNC   RTS:CANNON   RTS:TECH:<tech>
+--     RTS:SYNC   RTS:CANNON   RTS:TECH:<tech>   RTS:FIT:<id>:<add-on>
 --     RTS:CMD:<order>:<1 after what they do now | 0>:<x>:<y>:<target>:<soldiers' ids>
 --          orders: M move, A attack-move, T attack the target, H hold, S stop, P patrol, F follow
 --          targets: e<id of a soldier or player>, b<id of a building>, k the enemy Core, - none

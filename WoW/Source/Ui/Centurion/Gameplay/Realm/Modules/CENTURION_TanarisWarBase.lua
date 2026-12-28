@@ -7,8 +7,9 @@
 -- whole base: the Cores and every kind of building, each a click away from standing on the field.
 -- Soldiers are not hired here: a building that trains is climbed into, and its own bar hires. While you
 -- sit in one, or have it targeted, the console shows who waits there. A Core's page also has the next
--- tier and another Core to build, and a building that studies a page of what there is to learn.
--- Nothing here knows a building, a soldier or a price: the server sends its tables (T, H, R).
+-- tier and another Core to build, one that trains soldiers its two add-ons, of which it takes one, and
+-- a building that studies a page of what there is to learn.
+-- Nothing here knows a building, a soldier or a price: the server sends its tables (T, H, A, R).
 
 local War = CenturionTanarisWar;
 local card, CommandButton, Price, Light, Tooltip, Send = War.card, War.CommandButton, War.Price, War.Light, War.Tooltip, War.Send;
@@ -18,7 +19,7 @@ local TIERS = { "first", "second", "third" };
 
 local costs, workshopSpell;              -- the first version's
 local tree;                              -- the tech tree is on
-local types, soldiers, techs = {}, {}, {};
+local types, soldiers, techs, addOns = {}, {}, {}, {};
 local owned = {};                        -- [building type] = its buildings
 local placed, work = "", {};             -- the server's last word on them: where, and [id] = what goes on
 local tier, known = 1, 0;                -- the side's tier, and the techs had (a mask)
@@ -165,6 +166,16 @@ local function TechLock(tech, building)
 	end
 end
 
+-- A building takes one add-on, for good.
+local function AddOnLock(addOn, info, building)
+	if ( not building or building.built < 100 ) then
+		return "It is still being built.";
+	elseif ( building.addOn ) then
+		return "This building has its add-on already.";
+	end
+	return NeedsTier(info.tier + addOn.above);
+end
+
 -- -------------------------------------------------------------- one building's work
 
 -- Under the buttons of a building's page: its name, and what waits there.
@@ -194,6 +205,14 @@ strip.side = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 strip.side:SetPoint("TOPRIGHT", -4, -2);
 strip.note = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 strip.note:SetPoint("BOTTOMRIGHT", -4, 10);
+-- a click shows the next one of the kind
+strip:EnableMouse(true);
+strip:SetScript("OnMouseUp", function()
+	if ( strip.next ) then
+		strip.next();
+		Click();
+	end
+end);
 strip:Hide();
 
 -- What it is at this moment: the text and how far along, or nothing.
@@ -202,6 +221,8 @@ local function Work(building)
 		return "Going up", building.built;
 	elseif ( building.tech ) then
 		return techs[building.tech] and techs[building.tech].name or "", building.techDone;
+	elseif ( building.addOn and building.fitted < 100 ) then
+		return addOns[building.addOn] and addOns[building.addOn].name or "", building.fitted;
 	elseif ( building.queue[1] ) then
 		return "Training", building.trained;
 	end
@@ -226,7 +247,7 @@ local function DrawStrip(name, building, number, count, mine)
 	if ( not text ) then
 		strip.note:SetText(not mine and "Idle" or mine.gold > 0 and mine.gold.." gold left" or "|cffff4030Mine empty|r");
 	else
-		strip.note:SetText(building.queue[1] and percent.."%" or text.."  "..percent.."%");
+		strip.note:SetText(text == "Training" and percent.."%" or text.."  "..percent.."%");
 	end
 	if ( percent ) then
 		strip.bar:SetWidth(math.max(0.1, 180 * percent / 100));
@@ -270,7 +291,7 @@ local function Trainees(info)
 	local names = {};
 	for id = 0, 23 do
 		if ( soldiers[id] and math.floor(info.trains / 2 ^ id) % 2 == 1 ) then
-			table.insert(names, soldiers[id].name);
+			table.insert(names, soldiers[id].name..(soldiers[id].elite and " (elite)" or ""));
 		end
 	end
 	return #names > 0 and "\n\n|cffffffffTrains: "..table.concat(names, ", ")..".|r Right-click it to climb in: its bar has "..(#names > 1 and "them." or "it.") or "";
@@ -362,17 +383,34 @@ local function DrawPage(type)
 
 	-- where soldiers are trained the orders stay in reach: you may sit there and lead
 	local trains = info.trains > 0;
-	local self = Fill(CellAt(1, trains and 4 or 1), info.icon, nil, building ~= nil, function()
-		if ( #list > 1 ) then
-			Open(type, list[number % #list + 1].id);
-		end
-	end, function()
-		Tooltip(info.name, info.about..Trainees(info)..(#list > 1 and "\n\nClick for the next one." or ""));
-	end);
-	self.count:SetText(type == CORE and tier or "");
-	Light(self, building ~= nil);
+	if ( not trains ) then
+		Light(Fill(CellAt(1, 1), info.icon, nil, building ~= nil, nil, function() Tooltip(info.name, info.about); end), building ~= nil);
+	end
 
-	local at = trains and 14 or 1;
+	local at = trains and 13 or 1;
+	for id = 1, (trains and type ~= CORE) and #addOns or 0 do
+		local addOn = addOns[id];
+		local has = building and building.addOn == id;
+		local lock = not has and AddOnLock(addOn, info, building);
+		at = at + 1;
+		local button = Fill(cells[at], addOn.icon, not has and addOn.cost or nil, not lock, function()
+			if ( lock ) then
+				UIErrorsFrame:AddMessage(lock, 1.0, 0.1, 0.1, 1.0);
+			elseif ( not has ) then
+				Send("FIT:"..building.id..":"..id);
+			end
+		end, function()
+			if ( has ) then
+				Tooltip(addOn.name, addOn.about.."\n\n|cff40ff40"..(building.fitted < 100 and "Being added." or "This building has it.").."|r");
+			else
+				Tooltip(addOn.name, addOn.about.." A building takes one add-on, and trains nobody while it is added."..Seconds(addOn.seconds)..Red(lock), addOn.cost);
+			end
+		end);
+		Light(button, has);
+		if ( has and building.fitted < 100 ) then
+			Progress(button, building.fitted);
+		end
+	end
 	for id = 0, 31 do
 		local tech = techs[id];
 		-- of techs that follow each other the next is shown, and the last when it is had
@@ -402,12 +440,13 @@ local function DrawPage(type)
 		end
 	end
 	if ( building ) then
+		strip.next = #list > 1 and function() Open(type, list[number % #list + 1].id); end or nil;
 		DrawStrip(info.name, building, number, #list, type == CORE and MineOf(building) or nil);
 		for column = 1, 4 do
 			War.sockets[3][column]:Hide();
 		end
 	end
-	BuildButton(CellAt(trains and 2 or 1, 4), info);
+	BuildButton(CellAt(1, 4), info);
 	BackButton();
 end
 
@@ -469,7 +508,7 @@ function War.StartBase(line, again)
 	tree = techTree == "1";
 	War.money = tree and "gold" or "supplies";
 	if ( not again ) then
-		types, soldiers, techs = {}, {}, {};
+		types, soldiers, techs, addOns = {}, {}, {}, {};
 		page, shownId = nil, nil;
 		owned, placed, work, tier, known, mines = {}, "", {}, 1, 0, {};
 	end
@@ -483,8 +522,13 @@ function War.on.T(line)
 end
 
 function War.on.H(line)
-	local id, _, cost, seconds, name, icon, about = strsplit(":", line, 7);
-	soldiers[tonumber(id)] = { cost = tonumber(cost), seconds = tonumber(seconds), name = name, icon = icon, about = about };
+	local id, _, cost, seconds, elite, name, icon, about = strsplit(":", line, 8);
+	soldiers[tonumber(id)] = { cost = tonumber(cost), seconds = tonumber(seconds), elite = elite == "1", name = name, icon = icon, about = about };
+end
+
+function War.on.A(line)
+	local id, above, cost, seconds, name, icon, about = strsplit(":", line, 7);
+	addOns[tonumber(id)] = { above = tonumber(above), cost = tonumber(cost), seconds = tonumber(seconds), name = name, icon = icon, about = about };
 end
 
 function War.on.R(line)
@@ -540,10 +584,11 @@ end
 
 function War.on.W(line)
 	work = {};
-	for id, built, queue, trained, tech, percent in string.gmatch(line, "(%d+),(%d+),([%d.-]+),(%d+),(%d+),(%d+)") do
-		tech = tonumber(tech);
+	for id, built, queue, trained, tech, percent, addOn, fitted in string.gmatch(line, "(%d+),(%d+),([%d.-]+),(%d+),(%d+),(%d+),(%d+),(%d+)") do
+		tech, addOn = tonumber(tech), tonumber(addOn);
 		local building = { id = tonumber(id), built = tonumber(built), queue = {}, trained = tonumber(trained),
-			tech = tech > 0 and tech - 1 or nil, techDone = tonumber(percent) };
+			tech = tech > 0 and tech - 1 or nil, techDone = tonumber(percent),
+			addOn = addOn > 0 and addOn or nil, fitted = tonumber(fitted) };
 		for soldier in string.gmatch(queue, "%d+") do
 			table.insert(building.queue, tonumber(soldier));
 		end
