@@ -8,3 +8,8 @@ target_include_directories(UIUtil
     PUBLIC
         ${CMAKE_SOURCE_DIR}
 )
+
+# Self-test harness only: MadosQAPad(leftX, leftY, rightX, rightY) stands in for a gamepad.
+if(WIN32 AND MADOS_DEV_CLIENT_AUTOMATION)
+    set_property(SOURCE GamePad.cpp APPEND PROPERTY COMPILE_DEFINITIONS MADOS_DEV_CLIENT_AUTOMATION)
+endif()
