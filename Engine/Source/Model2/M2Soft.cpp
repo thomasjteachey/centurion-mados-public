@@ -491,7 +491,8 @@ bool M2SoftRig::Find(Kind kind, const M2Data& data, const M2SkinProfile& skin) {
     for (uint32_t i = 0; i < this->m_count; i++) {
         Part& part = this->m_parts[i];
         part.tip = tip[i];
-        part.reach = kind == Chest ? C3Vector(0.17f * size, 0.125f * size, 0.135f * size) : C3Vector(0.15f * bulk, 0.10f * bulk, (squat ? 0.128f : 0.16f) * size);
+        // On a squat body it takes in the waist seam too: with the one row of vertices below it alone, it is a low edge that hangs.
+        part.reach = kind == Chest ? C3Vector(0.17f * size, 0.125f * size, 0.135f * size) : C3Vector(0.15f * bulk, 0.10f * bulk, (squat ? 0.15f : 0.16f) * bulk);
         part.middle = C3Vector(tip[i].x - (kind == Chest ? 0.09f * size : 0.05f * bulk), tip[i].y, tip[i].z);
 
         // The bones it hangs on: those of the body there.
