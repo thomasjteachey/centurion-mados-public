@@ -213,7 +213,7 @@ strip.camps = marks;
 local function CampTip(self)
 	local camp = self.camp;
 	local info = CAMPS[camp.size];
-	Tooltip(info[1], "Neutral. About "..info[2].." soldiers and you can beat "..(camp.size == 4 and "it" or "them")..". The first side to do so gets supplies, and you experience if you are there; nobody comes back.\nRight-click: your soldiers attack.", nil, self);
+	Tooltip(info[1], "Neutral. About "..info[2].." soldiers and you can beat "..(camp.size == 4 and "it" or "them")..". You gain experience if you are there; nobody comes back.\nRight-click: your soldiers attack.", nil, self);
 end
 
 function War.DrawCamps()
