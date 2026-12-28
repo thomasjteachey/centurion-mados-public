@@ -509,6 +509,15 @@ C3Vector CVehicleCamera_C::ComputeEndWorldPosition(CGUnit_C* target) {
 void CVehicleCamera_C::ComputeSafeCurWorldPos() {
     this->m_flags |= 0x40;
     this->m_safeCurWorldPos = this->m_curWorldPos;
+
+    // A seat with the vehicle's bar and no steering (CAN_CAST 0x20000000
+    // without CAN_CONTROL 0x800) can be on top of a building. The line below
+    // starts in the vehicle's middle: it would meet the building's own walls
+    // and pull the camera inside them.
+    if (this->m_seatRec && (this->m_seatRec->m_flags & 0x20000800) == 0x20000000 && this->m_targetGuid == this->m_unit->m_obj->m_guid) {
+        return;
+    }
+
     CGUnit_C* target = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(this->m_targetGuid, TYPEMASK_UNIT, __FILE__, __LINE__));
 
     if (!target) {
