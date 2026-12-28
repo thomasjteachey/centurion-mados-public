@@ -2,22 +2,30 @@
 -- battleground (server: Battlegrounds/Zones/BattlegroundTRTWar.h).
 --   in  (CHAT_MSG_ADDON, prefix CCGAME):
 --     RTS:ON:<side 0 Alliance, 1 Horde>:<workshop spell>:<workshop cost>:<cannon cost>:<melee>:<ranged>:<healer>
+--          :<1 with the tech tree>   the tables follow, once:
+--     RTS:T:<type>:<letter>:<Core tier>:<cost>:<seconds>:<most a side can have>:<spell that places it, 0 none>
+--          :<soldiers it trains, a mask>:<name>:<icon>:<what it is for>   a building
+--     RTS:U:<soldier>:<squad 0-2>:<cost>:<seconds>:<name>:<icon>:<what it is good for>
+--     RTS:R:<tech>:<building type>:<Core tier>:<cost>:<seconds>:<name>:<icon>:<what it does>
 --     RTS:OFF
---     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<workshops>:<army cap>
+--     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<places that train>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
---     RTS:B:<W workshop | C cannon>,<x>,<y>;...   what your side has built
---     RTS:P:<why the workshop cannot stand where its preview is; nothing: it can>
+--     RTS:B:<letter>,<x>,<y>,<id>,<built %>,<soldiers waiting there, dots between, or ->,<first one's %>
+--          ,<tech worked on + 1, or 0>,<its %>,<1 yours, 0 a friend's>;...   what your side has built
+--     RTS:K:<the Core's tier>:<techs had, a mask>:<its id>:<tech worked on + 1, or 0>:<its %>   with the tech tree
+--     RTS:P:<why the building cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
---     RTS:CHECK:<x>:<y>   where the workshop's preview is, in tenths of a yard
---     RTS:SYNC   RTS:TRAIN:<kind 0-2>   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
+--     RTS:CHECK:<x>:<y>[:<building type>]   where the preview is, in tenths of a yard; no type: the workshop
+--     RTS:SYNC   RTS:TRAIN:<soldier>[:<building id>]   RTS:TECH:<tech>   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
 -- Objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells.
 --
 -- It lies along the bottom like a strategy game's: the battlefield on the left of the action
 -- bar, the squads and the command buttons on the right, supplies at the top of the screen. It
 -- is there only while the server says the match is. The art is Interface\Centurion\TanarisWar
 -- (patch-R), made by tc-lplus tools/tanaris/build_war_console_art.py; the sizes here are its.
--- The map block is CENTURION_TanarisWarMap.lua, loaded after this file.
+-- The map block is CENTURION_TanarisWarMap.lua, building and training CENTURION_TanarisWarBase.lua,
+-- both loaded after this file.
 
 local ART = "Interface\\Centurion\\TanarisWar\\";
 local ICON = "Interface\\Icons\\";
@@ -36,16 +44,20 @@ local UNITS = {
 };
 local OWN, ENEMY, NOBODY = { 0.25, 1.0, 0.25 }, { 1.0, 0.25, 0.2 }, { 1.0, 0.85, 0.3 };
 
--- What the console's files share (the map: CENTURION_TanarisWarMap.lua).
+-- What the console's files share.
 local War = {};
 CenturionTanarisWar = War;
+War.ICON, War.UNITS = ICON, UNITS;
 War.ART, War.HOLE, War.OWN, War.ENEMY, War.NOBODY = ART, HOLE, OWN, ENEMY, NOBODY;
 War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
 War.lastRow = nil;                       -- the mark the last order points at
 War.targeting = nil;                     -- Attack was pressed: the next mark clicked is the target
+War.supplies, War.workshops = 0, 0;      -- to spend; places where soldiers are trained
+War.lines = {};                          -- [letter] = what to do with that line of the server's
+War.sockets = {};                        -- [row][column] of the card
+War.orderButtons = {};                   -- the main page's own, hidden while another page is open
 
-local spell, costs;
-local supplies, workshops, armySize = 0, 0, 0;
+local armySize = 0;
 local selected = { true, true, true };   -- the squads that take orders
 local counts = { 0, 0, 0 };
 local lastOrder;                         -- the button lit
@@ -113,7 +125,7 @@ local function Tooltip(title, body, cost, beside)
 	end
 	GameTooltip:SetText(title, 1, 0.82, 0);
 	if ( cost ) then
-		local short = supplies < cost;
+		local short = War.supplies < cost;
 		GameTooltip:AddLine(cost.." supplies", 1, short and 0.2 or 1, short and 0.2 or 1);
 	end
 	GameTooltip:AddLine(body, 1, 1, 1, true);
@@ -222,8 +234,10 @@ local function CommandButton(column, row, icon)
 	button:SetScript("OnLeave", GameTooltip_Hide);
 	return button;
 end
+War.CommandButton = CommandButton;
 
 for row = 1, 4 do
+	War.sockets[row] = {};
 	for column = 1, 4 do
 		local socket = card.hole:CreateTexture(nil, "BACKGROUND");
 		local x, y = Cell(column, row);
@@ -231,6 +245,7 @@ for row = 1, 4 do
 		socket:SetPoint("TOPLEFT", x, -y);
 		socket:SetWidth(CELL);
 		socket:SetHeight(CELL);
+		War.sockets[row][column] = socket;
 	end
 end
 
@@ -314,40 +329,9 @@ function War.AttackRow(row)
 	Order(row == 1 and defend or attack, "A", row);
 end
 
--- Third row: hire. Each soldier is a playerbot.
-local hire = {};
-for kind, info in ipairs(UNITS) do
-	local button = CommandButton(kind, 3, info.icon);
-	button:SetScript("OnClick", function()
-		Send("TRAIN:"..(kind - 1));
-		PlaySound("igMainMenuOptionCheckBoxOn");
-	end);
-	button:SetScript("OnEnter", function()
-		Tooltip("Hire a "..string.lower(info.name), info.about..(workshops == 0 and "\n\n|cffff4030You need a Goblin Workshop first.|r" or ""), costs and costs[kind]);
-	end);
-	hire[kind] = button;
+for _, button in ipairs({ squads[1], squads[2], squads[3], everyone, follow, hold, attack, defend }) do
+	table.insert(War.orderButtons, button);
 end
-
--- Fourth row: build.
-local workshop = CommandButton(1, 4, "INV_Misc_Gear_01");
-workshop:SetScript("OnClick", function()
-	if ( SpellIsTargeting() ) then
-		SpellStopTargeting();
-	elseif ( spell ) then
-		CastSpellByID(spell);
-	end
-end);
-workshop:SetScript("OnEnter", function()
-	Tooltip("Goblin Workshop", "Your soldiers are hired here. Click, then click the ground where it should stand: its gate opens toward you. A workshop near the front saves your army the walk.", costs and costs.workshop);
-end);
-local cannon = CommandButton(2, 4, "Ability_Vehicle_SiegeEngineCannon");
-cannon:SetScript("OnClick", function()
-	Send("CANNON");
-	PlaySound("igMainMenuOptionCheckBoxOn");
-end);
-cannon:SetScript("OnEnter", function()
-	Tooltip("Guard Cannon", "Built right in front of you. It fires on enemies who come near. It must stand near your Core, a workshop or a well you hold.", costs and costs.cannon);
-end);
 
 -- ---------------------------------------------------------------- where it lies
 
@@ -456,7 +440,7 @@ end
 -- --------------------------------------------------------------- what it shows
 
 local function Price(button, cost, ready)
-	local can = cost and supplies >= cost;
+	local can = not cost or War.supplies >= cost;
 	button.cost:SetText(cost or "");
 	button.cost:SetTextColor(1, can and 0.85 or 0.3, can and 0.3 or 0.3);
 	button.icon:SetDesaturated(not (can and ready));
@@ -469,6 +453,7 @@ local function Light(button, on)
 		button.lit:Hide();
 	end
 end
+War.Price, War.Light = Price, Light;
 
 function Refresh()
 	for kind, button in ipairs(squads) do
@@ -484,14 +469,9 @@ function Refresh()
 	if ( War.targeting ) then
 		attack.lit:Show();
 	end
-	if ( costs ) then
-		Price(workshop, costs.workshop, true);
-		Price(cannon, costs.cannon, true);
-		for kind, button in ipairs(hire) do
-			Price(button, costs[kind], workshops > 0);
-		end
-	end
+	War.DrawBase();
 end
+War.Refresh = function() Refresh(); end;
 
 local function DrawCore(field, row, percent, color)
 	field.bar:SetValue(percent);
@@ -504,9 +484,9 @@ local function DrawState(line)
 	if ( #field < 12 ) then
 		return;
 	end
-	supplies = tonumber(field[1]) or 0;
-	workshops = tonumber(field[7]) or 0;
-	supplyField.text:SetText(string.format("%d |cff40ff40+%s|r", supplies, field[2]));
+	War.supplies = tonumber(field[1]) or 0;
+	War.workshops = tonumber(field[7]) or 0;
+	supplyField.text:SetText(string.format("%d |cff40ff40+%s|r", War.supplies, field[2]));
 	local training = tonumber(field[6]) or 0;
 	armySize = 0;
 	for kind = 1, 3 do
@@ -520,54 +500,10 @@ local function DrawState(line)
 	Refresh();
 end
 
--- While the workshop is being placed the server is asked about the spot under the cursor. Where
--- it would refuse, the preview is red and the reason stands beside the cursor.
-local why = CreateFrame("Frame", nil, console);
-why:SetFrameStrata("TOOLTIP");
-why:SetWidth(1);
-why:SetHeight(1);
-why.text = why:CreateFontString(nil, "OVERLAY", "GameFontNormal");
-why.text:SetPoint("BOTTOMLEFT", 24, 8);
-why.text:SetTextColor(1.0, 0.25, 0.2);
-local refusal, askedAt, askedX, askedY, waiting = nil, 0, nil, nil, nil;
-console.why = why.text;
-
-local function WatchPlacement()
-	local placing, x, y, inRange;
-	if ( CenturionPlacement ) then
-		placing, x, y, inRange = CenturionPlacement();
-	end
-	if ( not placing or placing ~= spell ) then
-		why:Hide();
-		if ( not SpellIsTargeting() ) then
-			refusal, askedX, waiting = nil, nil, nil;
-		end
-		return;
-	end
-	local now = GetTime();
-	local moved = not askedX or math.abs(x - askedX) + math.abs(y - askedY) > 0.5;
-	-- one question at a time, ten a second at most; a still preview is asked about again, for things change
-	if ( (not waiting or now - askedAt > 1) and now - askedAt > (moved and 0.1 or 0.5) ) then
-		askedAt, askedX, askedY, waiting = now, x, y, true;
-		Send(string.format("CHECK:%d:%d", math.floor(x * 10 + 0.5), math.floor(y * 10 + 0.5)));
-	end
-	CenturionPlacement(refusal ~= nil);
-	local text = not inRange and "Out of range." or refusal;
-	if ( text ) then
-		local cursorX, cursorY = GetCursorPosition();
-		local scale = why:GetEffectiveScale();
-		why:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", cursorX / scale, cursorY / scale);
-		why.text:SetText(text);
-		why:Show();
-	else
-		why:Hide();
-	end
-end
-
 local sinceLayout = 0;
 console:SetScript("OnUpdate", function(self, elapsed)
 	sinceLayout = sinceLayout + elapsed;
-	WatchPlacement();
+	War.WatchPlacement();
 	if ( sinceLayout > 1 ) then
 		sinceLayout = 0;
 		Layout();
@@ -611,17 +547,14 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 	end
 	local what, rest = string.match(message, "^RTS:(%u+):?(.*)$");
 	if ( what == "ON" ) then
-		local team, id, workshopCost, cannonCost, melee, ranged, healer = strsplit(":", rest);
+		War.StartBase(rest, War.side ~= nil);
 		if ( not War.side ) then
 			-- a new war: everybody follows, which is what the server has them do to begin with
 			lastOrder, War.lastRow, War.targeting = follow, nil, nil;
 			selected[1], selected[2], selected[3] = true, true, true;
 			War.DrawBuildings("");
 		end
-		War.side = tonumber(team);
-		spell = tonumber(id);
-		costs = { workshop = tonumber(workshopCost), cannon = tonumber(cannonCost),
-			tonumber(melee), tonumber(ranged), tonumber(healer) };
+		War.side = tonumber(string.sub(rest, 1, 1));
 		Dress();
 		Refresh();
 		laid = nil;
@@ -632,12 +565,12 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		console:Hide();
 	elseif ( what == "S" and War.side ) then
 		DrawState(rest);
-	elseif ( what == "P" ) then
-		waiting = nil;
-		refusal = rest ~= "" and rest or nil;
 	elseif ( what == "B" and War.side ) then
-		War.DrawBuildings(rest);
+		War.SetBuildings(rest);
+		War.DrawBuildings((string.gsub(rest, "[ABD-Z],", "W,")));
 	elseif ( what == "D" and War.side ) then
 		War.SetDistances(rest);
+	elseif ( War.side and War.lines[what] ) then
+		War.lines[what](rest);
 	end
 end);
