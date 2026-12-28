@@ -66,12 +66,12 @@ bool Draw(CGPlayer_C* player, const C3Vector& position, float facing, int animat
 
     if (lastAnimation != animation || lastRate != rate) {
         float sequenceRate = rate;
-        if (animation == ANIM_RUN) {
+        if (animation == ANIM_RUN || animation == ANIM_WALK) {
             M2SequenceInfo info;
             info.Clear();
-            model->GetSequenceInfo(ANIM_RUN, 0, info);
+            model->GetSequenceInfo(animation, 0, info);
             if (std::fabs(info.m_moveSpeed) > 0.01f) {
-                sequenceRate *= 7.0f / std::fabs(info.m_moveSpeed);
+                sequenceRate *= (animation == ANIM_WALK ? 2.5f : 7.0f) / std::fabs(info.m_moveSpeed);
             }
         }
         model->SetBoneSequence(0xFFFFFFFF, animation, 0, 0, sequenceRate, 1, 1);
@@ -131,8 +131,8 @@ int32_t Script(lua_State* L) {
     }
 
     // Keep Lua inputs out of the scene graph unless they describe a local,
-    // finite pose. Only allow the six animation states used by the drills.
-    const int animations[] = { ANIM_STAND, ANIM_RUN, ANIM_JUMP_START, ANIM_JUMP, ANIM_FALL, ANIM_JUMP_END };
+    // finite pose. Only allow the animation states used by the drills.
+    const int animations[] = { ANIM_STAND, ANIM_RUN, ANIM_JUMP_START, ANIM_JUMP, ANIM_FALL, ANIM_JUMP_END, ANIM_WALK };
     float args[7];
     for (int i = 0; i < 7; ++i) {
         args[i] = static_cast<float>(lua_tonumber(L, i + 1));

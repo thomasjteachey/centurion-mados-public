@@ -61,12 +61,30 @@ local drills = {
         {1394.550, 1531.800, 323.165}, {1395.800, 1531.800, 323.029},
         {1400.309, 1531.800, 324.151}, {1397.643, 1527.601, 324.934},
     },
+    -- Uphill sections only. Both end below the resurrection platform.
+    {
+        name = "Alliance GY uphill", uphill = "agy", gy = true, speed = 2.5,
+        hint = "Toggle walk. Take three short hops up the tunnel side, then turn right for two more. Ends below GY.",
+        cues = { "First foothold", "Angle left", "Corner", "Turn right", "Upper foothold" },
+        {1398.1794, 1513.3216, 325.284}, {1399.0000, 1513.1000, 325.909},
+        {1400.4576, 1512.7065, 327.1956}, {1401.8795, 1513.2041, 328.4871},
+        {1403.4600, 1512.8880, 329.6068}, {1403.6178, 1511.3100, 330.7720},
+        {1403.6178, 1509.8475, 332.1251},
+    },
+    {
+        name = "Horde GY uphill", uphill = "hgy", gy = true,
+        hint = "Run onto the broken crate rim with a jump. Angle left to the bank, then jump up the slope. Ends below GY.",
+        cues = { "Broken crate rim", "Left bank", "Slope" },
+        {1076.6395, 1397.5000, 323.247}, {1075.3895, 1397.5000, 323.599},
+        {1072.0007, 1397.5000, 325.1898}, {1066.9631, 1394.7293, 325.2173},
+        {1067.4016, 1392.2519, 326.8306, rising = true},
+    },
 }
 
--- CMovementShared::Jump and the normal falling integrator. Choose the
--- descending root, including for landings well below the takeoff.
+-- CMovementShared::Jump and the normal falling integrator. A steep bank
+-- can intercept the runner before the apex (TryFallingDown).
 local launch, gravity = 7.9555473, 19.291105
-local stand, run, takeoff, air, fall, land = 1, 2, 3, 4, 5, 6
+local stand, run, takeoff, air, fall, land, walk = 1, 2, 3, 4, 5, 6, 7
 local function heading(a, b)
     return math.atan2(b[2]-a[2], b[1]-a[1])
 end
@@ -82,7 +100,8 @@ for _, route in ipairs(drills) do
     route.duration = 2 + route.runTime
     for i = 2, #route-1 do
         local a, b = route[i], route[i+1]
-        a.flight = (launch + math.sqrt(launch*launch - 2*gravity*(b[3]-a[3]))) / gravity
+        local root = math.sqrt(launch*launch - 2*gravity*(b[3]-a[3]))
+        a.flight = (launch + (b.rising and -root or root)) / gravity
         route.duration = route.duration + a.flight + (i == #route-1 and 1.8 or 1.35)
     end
 end
@@ -97,8 +116,9 @@ local function pose(route, t)
     t = t-2
     if t < route.runTime then
         local u = t/route.runTime
+        local walking = route.speed == 2.5
         return lerp(start[1],jump[1],u), lerp(start[2],jump[2],u), lerp(start[3],jump[3],u),
-            facing, run, 1, "Run", 1, (2+t)/(2+route.runTime)
+            facing, walking and walk or run, 1, walking and "Walk" or "Run", 1, (2+t)/(2+route.runTime)
     end
     t = t-route.runTime
     for i = 2, #route-1 do
@@ -242,10 +262,11 @@ SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
         print("Join Warsong Gulch on Eternity to practice jumps.")
         return
     end
-    if cmd == "" or cmd == "gy" then
+    if cmd == "" or cmd == "gy" or cmd == "agy" or cmd == "hgy" or cmd == "gy all" then
         local best, nearest
         for i, route in ipairs(drills) do
-            if cmd == "" or route.gy then
+            if cmd == "" or (cmd == "gy all" and route.gy) or
+                (cmd == "gy" and route.uphill) or cmd == route.uphill then
                 local distance = distance2(route[1],x,y,z)
                 if not nearest or distance < nearest then best, nearest = i, distance end
             end
@@ -254,6 +275,6 @@ SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
     elseif drills[tonumber(cmd)] then
         show(tonumber(cmd))
     else
-        print(("/wsgjump for nearest, /wsgjump gy for graveyards, /wsgjump 1-%d to select, /wsgjump off to stop."):format(#drills))
+        print(("/wsgjump for nearest, gy for uphill, agy or hgy to pick a side, gy all for all graveyard drills, 1-%d to select, off to stop."):format(#drills))
     end
 end
