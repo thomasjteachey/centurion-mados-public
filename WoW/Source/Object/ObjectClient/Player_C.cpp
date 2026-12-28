@@ -12167,7 +12167,9 @@ int32_t OnUpdateShapeshiftForm(WOWGUID guid, uint32_t offset, uint32_t count, co
                 CGGameUI::ClearInteractTarget(CGGameUI::m_interactTarget, 0);
             }
 
-            if (!CGMinimapFrame::s_trackingSpell && !CGMinimapFrame::s_trackingInfo) {
+            // On Eternity entering Cat Form must leave tracking to the player.
+            bool const manualTracking = unit->GetShapeshiftForm() == 1 && CenturionClient::Build() == CenturionClient::EternityBuild;
+            if (!manualTracking && !CGMinimapFrame::s_trackingSpell && !CGMinimapFrame::s_trackingInfo) {
                 int32_t shapeshift = unit->GetShapeshiftForm();
                 SpellRec spell;
 
