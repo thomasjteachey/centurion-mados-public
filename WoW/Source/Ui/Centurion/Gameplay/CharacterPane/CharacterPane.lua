@@ -305,11 +305,11 @@ local function CP_Server_MeleeCritFromAgiPct(effectiveAgi, classToken)
     end
 end
 
-local function CP_Server_HealthFromStam(effectiveStam)
+local function CP_Server_HealthFromStam(effectiveStam, healthPerStam)
     -- Mirrors Player::GetHealthBonusFromStamina()
     local baseStam = math.min(20, effectiveStam)
     local moreStam = effectiveStam - baseStam
-    return baseStam + (moreStam * 10.0)
+    return baseStam + (moreStam * healthPerStam)
 end
 
 local function CP_Server_ManaFromInt(effectiveInt)
@@ -370,11 +370,15 @@ local function CP_OverridePrimaryStatTooltip(statFrame, statIndex)
         table.insert(lines, format("Increases Armor by %d.", armor))
 
     elseif statIndex == 3 then
-        local hp = CP_Server_HealthFromStam(effective)
+        local healthPerStam = CENTURION_FOREVER_ITEM_STATS and 15 or 10
+        local hp = CP_Server_HealthFromStam(effective, healthPerStam)
         if GetUnitMaxHealthModifier then
             hp = hp * (GetUnitMaxHealthModifier("player") or 1)
         end
         table.insert(lines, format("Increases Health by %d.", math.floor(hp + 0.5)))
+        if CENTURION_FOREVER_ITEM_STATS then
+            table.insert(lines, format("Each point of Stamina above 20 grants %d Health before modifiers.", healthPerStam))
+        end
 
     elseif statIndex == 4 then
         if UnitHasMana and UnitHasMana("player") then
