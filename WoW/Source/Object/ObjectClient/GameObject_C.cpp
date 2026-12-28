@@ -3925,6 +3925,12 @@ int32_t CGGameObject_C_TypeBase::CheckRange() const {
     CM2Model* model = owner->m_worldModel;
     CAaBox box;
 
+    // An object whose display record is missing has no model. The mouse never gets to one, but
+    // soft interact asks every object in reach.
+    if (!model) {
+        return 0;
+    }
+
     if (!owner->m_gameObject->m_typeID) {
         M2BoneSequenceInfo info;
         model->GetBoneSequenceInfo(0xFFFFFFFF, info);

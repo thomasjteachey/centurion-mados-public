@@ -192,6 +192,36 @@ void ReadBindings() {
     }
 }
 
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+// Self-test harness: the pretend pad MadosQAPad() holds, which works without window focus.
+bool qaPad, qaOwnOnly;
+XINPUT_GAMEPAD qaPadState;
+#endif
+
+bool HasFocus(HWND window) {
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    if (qaPad) {
+        return true;
+    }
+#endif
+    return GetForegroundWindow() == window;
+}
+
+// The stick turns the unit you move towards where it points on the screen: your own character, or a
+// unit you possess (Shadow Wraith, Mind Control). Vehicles keep the stock directional controls.
+bool CanSteer(const CGUnit_C* mover) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    if (!player || !mover) {
+        return false;
+    }
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    if (qaOwnOnly) {
+        return mover == player;
+    }
+#endif
+    return mover == player || (mover == player->GetPossessedUnit() && !mover->m_vehicle);
+}
+
 bool ReadXInput(uint32_t now, XINPUT_STATE& state) {
     using GetState = DWORD (WINAPI*)(DWORD, XINPUT_STATE*);
     static const auto getState = []() -> GetState {
@@ -241,6 +271,12 @@ bool ReadXInput(uint32_t now, XINPUT_STATE& state) {
 }
 
 bool ReadPad(HWND window, uint32_t now, XINPUT_STATE& state) {
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    if (qaPad) {
+        state.Gamepad = qaPadState;
+        return true;
+    }
+#endif
 #if defined(WOWDECOMP_ARCH_64)
     // Prefer an existing XInput slot (including Steam Input or DS4Windows).
     // Stay with one source until disconnect so a physical pad cannot fire twice.
@@ -406,6 +442,51 @@ int32_t Script_GetGamePadInteract(lua_State* L) {
     lua_pushboolean(L, softUnable);
     return 5;
 }
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+// MadosQAPad(leftX, leftY, rightX, rightY) holds the pretend pad's sticks there (-1 to 1), and
+// MadosQAPad() unplugs it. MadosQAPad("own", true) steers only your own character, as before
+// possessed units were let in, to compare the two.
+int32_t Script_QaPad(lua_State* L) {
+    if (lua_type(L, 1) == LUA_TSTRING) {
+        qaOwnOnly = lua_toboolean(L, 2) != 0;
+        return 0;
+    }
+    qaPad = lua_isnumber(L, 1) != 0;
+    const auto axis = [L](int index) {
+        return static_cast<SHORT>(std::clamp(static_cast<float>(lua_tonumber(L, index)), -1.0f, 1.0f) * 32767.0f);
+    };
+    qaPadState = {};
+    qaPadState.sThumbLX = axis(1);
+    qaPadState.sThumbLY = axis(2);
+    qaPadState.sThumbRX = axis(3);
+    qaPadState.sThumbRY = axis(4);
+    return 0;
+}
+
+// MadosQAPadState() -> "own" | "possessed" | "vehicle" | "other" | "none", facing, camera yaw, x, y,
+// movement flags, whether the pad waits for its sticks to be let go
+int32_t Script_QaPadState(lua_State* L) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    CGUnit_C* mover = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPEMASK_UNIT, __FILE__, __LINE__));
+    CGCamera* camera = CGWorldFrame::GetActiveCamera();
+    if (!player || !mover || !camera) {
+        lua_pushstring(L, "none");
+        return 1;
+    }
+    const C3Vector forward = camera->Forward();
+    const C3Vector position = mover->GetPosition();
+    lua_pushstring(L, mover == player ? "own" : mover->m_vehicle ? "vehicle"
+        : mover == player->GetPossessedUnit() ? "possessed" : "other");
+    lua_pushnumber(L, mover->GetFacing());
+    lua_pushnumber(L, std::atan2(forward.y, forward.x));
+    lua_pushnumber(L, position.x);
+    lua_pushnumber(L, position.y);
+    lua_pushnumber(L, mover->m_movement->m_flags);
+    lua_pushboolean(L, needNeutral);
+    return 7;
+}
+#endif
 
 void ReleaseButton(size_t button, bool dispatch);
 
@@ -681,10 +762,18 @@ void UpdateIdleCursor(uint32_t now) {
 
 void GamePad::RegisterScriptFunctions() {
     FrameScript_RegisterFunction("GetGamePadInteract", &Script_GetGamePadInteract);
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_RegisterFunction("MadosQAPad", &Script_QaPad);
+    FrameScript_RegisterFunction("MadosQAPadState", &Script_QaPadState);
+#endif
 }
 
 void GamePad::UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("GetGamePadInteract");
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_UnregisterFunction("MadosQAPad");
+    FrameScript_UnregisterFunction("MadosQAPadState");
+#endif
 }
 
 void GamePad::RegisterCVars() {
@@ -774,11 +863,11 @@ void GamePad::Update(CGInputControl& input, CGUnit_C* mover, float elapsed) {
     const uint32_t now = OsGetAsyncTimeMs();
     XINPUT_STATE state = {};
     if (!mover || !enabled->m_intValue || GetJoystick() != 0xFFFFFFFF || s_cvCinematicJoystick->m_intValue
-        || !window || GetForegroundWindow() != window) {
+        || !window || !HasFocus(window)) {
 #if defined(WOWDECOMP_ARCH_64)
         DualSense::Stop();
 #endif
-        GamePad::Reset(input, mover && window && GetForegroundWindow() == window);
+        GamePad::Reset(input, mover && window && HasFocus(window));
         return;
     }
     if (!ReadPad(window, now, state)) {
@@ -814,7 +903,7 @@ void GamePad::Update(CGInputControl& input, CGUnit_C* mover, float elapsed) {
     auto* camera = CGWorldFrame::GetActiveCamera();
     const bool otherInput = (input.m_flags & otherSteering) || input.m_bindingMovement;
     const bool allowMovement = !CSimpleEditBox::s_currentFocus && CGGameUI::CanPerformAction(0);
-    const bool canFace = allowMovement && camera && !otherInput && mover == ClntObjMgrGetActivePlayerObj()
+    const bool canFace = allowMovement && camera && !otherInput && CanSteer(mover)
         && CGInputControl::CanTurn(mover) && CGInputControl::CanMove(mover) && input.CameraCanTurnPlayer(true);
     const bool faceStick = canFace && faceMovement->m_intValue && (left.x || left.y);
     SetFacingCamera(faceStick ? camera : nullptr);

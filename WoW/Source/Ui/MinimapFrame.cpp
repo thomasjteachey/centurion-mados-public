@@ -931,9 +931,9 @@ void MinimapSetSpiritHealerPOI(float x, float y) {
 
 // VERIFY: 0eda32e5 manual
 // OFFSET: 0x007F6540
-static void LoadMD5Names() {
+static void LoadMD5NameFile(const char* name, bool replace) {
     char path[260];
-    SStrPrintf(path, sizeof(path), "%s\\md5translate.trs", s_minimapTexturePath);
+    SStrPrintf(path, sizeof(path), "%s\\%s", s_minimapTexturePath, name);
     void* data;
 
     if (!SFile::LoadFile(path, &data, nullptr, 1, nullptr)) {
@@ -966,12 +966,21 @@ static void LoadMD5Names() {
 
         if (!entry) {
             entry = s_md5Names.New(line, 0, 0);
+        } else if (!replace) {
+            continue;
         }
 
         SStrCopy(entry->m_md5Name, tab + 1, sizeof(entry->m_md5Name));
     } while (line[0] && *cursor);
 
     SFile::Unload(data);
+}
+
+static void LoadMD5Names() {
+    LoadMD5NameFile("md5translate.trs", true);
+    // Centurion: the maps we add list their tiles here, so that a new map does not need a new copy of the whole index,
+    // which sits in the 1.4 GB patch-X. The index itself (Eternity's pack has its own) keeps the last word.
+    LoadMD5NameFile("md5translate_centurion.trs", false);
 }
 
 // VERIFY: 446a7368 auto
