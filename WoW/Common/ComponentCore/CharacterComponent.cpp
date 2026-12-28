@@ -23,6 +23,8 @@
 #include "Engine/Source/Gx/CGxTexFlags.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Shared.h"
+#include "EyeIris.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Soft.h"
 #include "Engine/Source/Os/Path.h"
@@ -1728,7 +1730,13 @@ void CCharacterComponent::ReplaceExtraSkinTexture(const char* debug) {
         return;
     }
 
-    const char* textureName = CCharacterComponent::s_chrVarArray[this->m_data.m_preferences.m_raceID * 2 + this->m_data.m_preferences.m_sexID].m_variation[VARIATION_SKIN].m_variation[0].m_color[this->m_data.m_preferences.m_skinID]->m_textureName[1];
+    auto const& p = m_data.m_preferences;
+    uint32_t extra = p.m_skinID;
+    if (EyeColors::Skyborne(p.m_raceID) && p.m_eyeColor && p.m_eyeColor <= EyeColors::For(p.m_raceID).count) {
+        extra = (p.m_eyeColor - 1) * EyeColors::SkinCount + p.m_skinID % EyeColors::SkinCount;
+        if (!ComponentValidateBase(s_chrVarArray, p.m_raceID, p.m_sexID, VARIATION_SKIN, 0, extra)) return;
+    }
+    const char* textureName = s_chrVarArray[p.m_raceID * 2 + p.m_sexID].m_variation[VARIATION_SKIN].m_variation[0].m_color[extra]->m_textureName[1];
 
     if (!*textureName) {
         return;
@@ -2238,6 +2246,13 @@ void CCharacterComponent::RemoveHandItem(CM2Model* model, INVENTORY_SLOTS invSlo
 // VERIFY: cdfacfc2 manual
 // OFFSET: 0x004EB150
 bool CCharacterComponent::SetNextSkin(COMPONENT_CONTEXT context) {
+    if (EyeColors::Skyborne(m_data.m_preferences.m_raceID) && EyeColorCount()) {
+        // Stay inside the original eye group when cycling skin tones.
+        uint32_t const skin = m_data.m_preferences.m_skinID;
+        uint32_t const n = EyeColors::SkinCount;
+        SetSkinColor(skin / n * n + (skin + 1) % n, true, true, nullptr);
+        return true;
+    }
     COMPONENT_SELECTION selection = GetSelectionFromContext(context, this->m_data.m_preferences.m_classId);
     int32_t numColors = ComponentGetNumColors(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, VARIATION_SKIN, 0);
 
@@ -2283,6 +2298,13 @@ bool CCharacterComponent::SetNextSkin(COMPONENT_CONTEXT context) {
 // VERIFY: 249fa1e9 manual
 // OFFSET: 0x004EB290
 bool CCharacterComponent::SetPrevSkin(COMPONENT_CONTEXT context) {
+    if (EyeColors::Skyborne(m_data.m_preferences.m_raceID) && EyeColorCount()) {
+        // Stay inside the original eye group when cycling skin tones.
+        uint32_t const skin = m_data.m_preferences.m_skinID;
+        uint32_t const n = EyeColors::SkinCount;
+        SetSkinColor(skin / n * n + (skin + n - 1) % n, true, true, nullptr);
+        return true;
+    }
     COMPONENT_SELECTION selection = GetSelectionFromContext(context, this->m_data.m_preferences.m_classId);
     int32_t numColors = ComponentGetNumColors(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, VARIATION_SKIN, 0);
 
@@ -3429,6 +3451,58 @@ static bool __stdcall ItemDisplayHasGeosetGroup(uint32_t displayID, int32_t grou
     return g_itemDisplayInfoDB.GetRecord(displayID, &rec) && rec.m_geosetGroup[group];
 }
 
+static bool HasHdEyes(const CCharacterComponent& component) {
+    auto const& data = component.m_data;
+    return data.m_model && data.m_model->m_shared && HdPlayerEyes::Matches(
+        data.m_model->m_shared->m_fileName, data.m_preferences.m_raceID, data.m_preferences.m_sexID);
+}
+
+uint32_t CCharacterComponent::EyeColorCount() const {
+    auto const& p = m_data.m_preferences;
+    if ((m_data.m_flags & 1) || !m_data.m_model) return 0;
+    if (EyeColors::Skyborne(p.m_raceID)) {
+        int const rows = ComponentGetNumColors(s_chrVarArray, p.m_raceID, p.m_sexID, VARIATION_SKIN, 0);
+        return rows == 81 && p.m_skinID < 81 ? EyeColors::For(p.m_raceID).count : 0;
+    }
+    if (p.m_classId == 6 || !HasHdEyes(*this)) return 0;
+    auto const* face = ComponentGetSectionsRecord(s_chrVarArray, p.m_raceID, p.m_sexID, VARIATION_FACE, p.m_faceId, p.m_skinID, nullptr);
+    if (!face || (face->m_flags & 4)) return 0;
+    return EyeColors::For(p.m_raceID).count;
+}
+
+uint32_t CCharacterComponent::EffectiveEyeColor() const {
+    auto const& p = m_data.m_preferences;
+    uint32_t const count = EyeColorCount();
+    if (!count) return 0;
+    if (p.m_eyeColor && p.m_eyeColor <= count) return p.m_eyeColor;
+    return EyeColors::Default(p.m_raceID, p.m_sexID, p.m_skinID, p.m_faceId);
+}
+
+void CCharacterComponent::SetEyeColor(uint32_t color) {
+    if (color > EyeColors::For(m_data.m_preferences.m_raceID).count) color = 0;
+    if (m_data.m_preferences.m_eyeColor == color) return;
+    m_data.m_preferences.m_eyeColor = color;
+    if (EyeColors::Skyborne(m_data.m_preferences.m_raceID)) {
+        if (m_data.m_model) ReplaceExtraSkinTexture(nullptr);
+        return;
+    }
+    SetDirtySections(0x300);
+    m_flags |= 0x4;
+}
+
+void CCharacterComponent::CycleEyeColor(bool backward) {
+    uint32_t const count = EyeColorCount();
+    if (!count) return;
+    uint32_t const color = EffectiveEyeColor();
+    SetEyeColor(backward ? (color > 1 ? color - 1 : count) : (color < count ? color + 1 : 1));
+}
+
+static uint32_t EyeRace(const CCharacterComponent& component, bool upper) {
+    auto const& p = component.m_data.m_preferences;
+    if ((p.m_raceID == 6) != upper || !HasHdEyes(component)) return 0;
+    return p.m_raceID;
+}
+
 // VERIFY: 197cf0f7 manual
 // OFFSET: 0x004ED900
 void CCharacterComponent::GeosRenderPrep() {
@@ -3449,6 +3523,10 @@ void CCharacterComponent::GeosRenderPrep() {
     model->SetGeometryVisible(0, 0, 1);
 
     for (int32_t i = 0; i < 19; i++) {
+        // A fixed green overlay would hide the selected blood elf color.
+        if (i == 17 && !eyeGlow && m_data.m_preferences.m_raceID == 10 && EffectiveEyeColor()) {
+            continue;
+        }
         if (i == 17 && eyeGlow) {
             this->m_data.m_model->SetGeometryVisible(1703, 1703, 1);
         } else {
@@ -4821,6 +4899,9 @@ void CCharacterComponent::RenderPrepHU() {
     if (this->m_baseVariation[VARIATION_HAIR].m_texture[2]) {
         CCharacterComponent::PasteToSection(SECTION_HEAD_UPPER, this->m_baseVariation[VARIATION_HAIR].m_texture[2], CCharacterComponent::s_textureBuffer);
     }
+    if (uint32_t race = EyeRace(*this, true)) {
+        EyeColors::Paint(s_textureBuffer, s_textureSize, race, m_data.m_preferences.m_sexID, EffectiveEyeColor());
+    }
 }
 
 // VERIFY: 617f148e auto
@@ -4842,6 +4923,9 @@ void CCharacterComponent::RenderPrepHL() {
 
     if (this->m_baseVariation[VARIATION_HAIR].m_texture[1]) {
         CCharacterComponent::PasteToSection(SECTION_HEAD_LOWER, this->m_baseVariation[VARIATION_HAIR].m_texture[1], CCharacterComponent::s_textureBuffer);
+    }
+    if (uint32_t race = EyeRace(*this, false)) {
+        EyeColors::Paint(s_textureBuffer, s_textureSize, race, m_data.m_preferences.m_sexID, EffectiveEyeColor());
     }
 }
 
@@ -4956,6 +5040,7 @@ void CCharacterComponent::ProcessComponentRequest(CComponentRequest* request) {
         CCharacterComponent::PasteToSection(static_cast<COMPONENT_SECTIONS>(request->m_layerSections[i]), request->m_layerTextures[i], dstMips);
     }
 
+    EyeColors::Paint(dstMips, s_textureSize, request->m_eyeRace, request->m_eyeSex, request->m_eyeColor);
     if (request->m_format == GxTex_Dxt1) {
         ComputeMipLevels(dstMips, request->m_mipBits->m_mipBits);
     }
@@ -5194,6 +5279,11 @@ int32_t CCharacterComponent::ThreadInitialize() {
 void CCharacterComponent::CreateComponentRequest() {
     this->m_request = CCharacterComponent::AllocComponentRequest();
     this->m_request->m_format = this->m_gxTexFormat;
+    bool const upper = m_data.m_preferences.m_raceID == 6;
+    uint32_t const head = upper ? SECTION_HEAD_UPPER : SECTION_HEAD_LOWER;
+    m_request->m_eyeRace = (m_dirtySections & (1u << head)) ? EyeRace(*this, upper) : 0;
+    m_request->m_eyeSex = m_data.m_preferences.m_sexID;
+    m_request->m_eyeColor = m_request->m_eyeRace ? EffectiveEyeColor() : 0;
 
     for (int32_t section = 0; section < NUM_COMPONENT_SECTIONS; section++) {
         if ((1 << section) & this->m_dirtySections) {

@@ -236,7 +236,7 @@ int32_t Packet_SMSG_ENABLE_BARBER_SHOP(void* param, NETMESSAGE msgId, uint32_t t
 
 // VERIFY: 09bc12d2 manual
 // OFFSET: 0x0052FC80
-void CGBarberShop::SetNextBarberShopStyle(int32_t type, bool backward) {
+void CGBarberShop::SetNextBarberShopStyle(int32_t type, bool backward, uint32_t eyeChoice) {
     if (!CGBarberShop::m_barberShopEnabled) {
         return;
     }
@@ -288,6 +288,12 @@ void CGBarberShop::SetNextBarberShopStyle(int32_t type, bool backward) {
             }
 
             CGBarberShop::m_currentSkinColor = CGBarberShop::GetStyle(3, player->m_unit->m_unitFieldBytes0[0], player->m_unit->m_unitFieldBytes0[2], component->m_data.m_preferences.m_skinID);
+            break;
+        case 4:
+            if (!eyeChoice)
+                component->CycleEyeColor(backward);
+            else if (eyeChoice <= component->EyeColorCount())
+                component->SetEyeColor(eyeChoice);
             break;
         default:
             break;
@@ -375,6 +381,7 @@ void CGBarberShop::ResetAppearance() {
         return;
     }
 
+    component->SetEyeColor(player->m_player->m_playerBytes2[1] >> 3);
     component->SetHairStyle(player->m_player->m_playerBytes[2], nullptr);
     component->SetHairColor(player->m_player->m_playerBytes[3], true, nullptr);
     component->SetBeardStyle(player->m_player->m_playerBytes2[0], true, nullptr);
@@ -401,6 +408,8 @@ bool CGBarberShop::IsCurrentStyle(int32_t type) {
             return player->m_player->m_playerBytes2[0] == CGBarberShop::m_currentFacialHair->m_rec->m_data;
         case 3:
             return player->m_player->m_playerBytes[0] == component->m_data.m_preferences.m_skinID;
+        case 4:
+            return (player->m_player->m_playerBytes2[1] >> 3) == component->m_data.m_preferences.m_eyeColor;
         default:
             return false;
     }
@@ -530,7 +539,7 @@ void CGBarberShop::ApplyAppearanceChange() {
         return;
     }
 
-    if (player->m_player->m_playerBytes[3] == component->m_data.m_preferences.m_hairColorId && player->m_player->m_playerBytes[2] == CGBarberShop::m_currentHairStyle->m_rec->m_data && player->m_player->m_playerBytes2[0] == CGBarberShop::m_currentFacialHair->m_rec->m_data && (!CGBarberShop::m_currentSkinColor || player->m_player->m_playerBytes[0] == CGBarberShop::m_currentSkinColor->m_rec->m_data)) {
+    if (CGBarberShop::IsCurrentStyle(4) && player->m_player->m_playerBytes[3] == component->m_data.m_preferences.m_hairColorId && player->m_player->m_playerBytes[2] == CGBarberShop::m_currentHairStyle->m_rec->m_data && player->m_player->m_playerBytes2[0] == CGBarberShop::m_currentFacialHair->m_rec->m_data && (!CGBarberShop::m_currentSkinColor || player->m_player->m_playerBytes[0] == CGBarberShop::m_currentSkinColor->m_rec->m_data)) {
         return;
     }
 
@@ -553,6 +562,7 @@ void CGBarberShop::ApplyAppearanceChange() {
         msg.Put(static_cast<uint32_t>(0));
     }
 
+    msg.Put(static_cast<uint8_t>(component->m_data.m_preferences.m_eyeColor));
     msg.Finalize();
     ClientServices::SendPacket(&msg);
 }
