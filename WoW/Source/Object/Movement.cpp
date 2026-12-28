@@ -1,4 +1,5 @@
 #include "Movement.h"
+#include "WoW/Common/CenturionClient.h"
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -6404,7 +6405,11 @@ int32_t CMovement_C::OnStrafeStart(uint32_t time, const CMovementStatus& status,
 }
 
 bool CMovement_C::JumpFromInput() {
-    if (this->m_unit->IsActivePlayer() && this->m_unit->HasAuraBySpellId(CenturionMovement::BurrowAura)) {
+    // 17330 is Lord Cobrahn's poison outside Eternity. Cover both ground and air jumps.
+    if (this->m_unit->IsActivePlayer() &&
+        (this->m_unit->HasAuraBySpellId(CenturionMovement::BurrowAura) ||
+         (CenturionClient::Build() == CenturionClient::EternityBuild &&
+          this->m_unit->HasAuraBySpellId(CenturionMovement::HangingThreadAura)))) {
         return false;
     }
 
