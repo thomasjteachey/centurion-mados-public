@@ -1,11 +1,13 @@
--- CENTURION_TanarisWarBase: building, training and research in the console of the War for Tanaris:
--- the lower half of the card, the pages behind it, and the check of where a building may stand.
+-- CENTURION_TanarisWarBase: the base in the console of the War for Tanaris: the lower half of the
+-- card, the pages behind it, and the check of where a building may stand.
 -- The console itself, and what the server and the client say to each other: CENTURION_TanarisWar.lua,
 -- loaded before this.
 --
--- The first version's war has one workshop, a cannon and three soldiers, all on the card at once. With
--- the tech tree the lower half is the base: a button each for Build, the Core and every kind of building.
--- Build shows what can be put up; the others open that building's page, as does targeting one.
+-- The first version's war has a workshop and a cannon to build. With the tech tree the lower half is the
+-- whole base: the Core and every kind of building, each a click away from standing on the field.
+-- Soldiers are not hired here: a building that trains is climbed into, and its own bar hires. While you
+-- sit in one, or have it targeted, the console shows who waits there. The Core, and a building that
+-- studies, open a page of what there is to learn.
 -- Nothing here knows a building, a soldier or a price: the server sends its tables (T, H, R).
 
 local War = CenturionTanarisWar;
@@ -20,7 +22,7 @@ local types, soldiers, techs = {}, {}, {};
 local owned = {};                        -- [building type] = its buildings
 local placed, work = "", {};             -- the server's last word on them: where, and [id] = what goes on
 local tier, known, core = 1, 0, nil;     -- the Core's tier, the techs had (a mask), the Core as a building
-local page, shownId;                     -- nil: the main page, "build", or a building type; and which one of them
+local page, shownId;                     -- nil: the main page, or a building type; and which one of them
 
 local function Click()
 	PlaySound("igMainMenuOptionCheckBoxOn");
@@ -34,28 +36,15 @@ local function Place(id)
 	end
 end
 
--- ---------------------------------------------------- the first version's two rows
+-- ---------------------------------------------------- the first version's row
 
 local first = {};
-local hire = {};
-for kind, info in ipairs(War.UNITS) do
-	local button = CommandButton(kind, 3, info.icon);
-	button:SetScript("OnClick", function()
-		Send("TRAIN:"..(kind - 1));
-		Click();
-	end);
-	button:SetScript("OnEnter", function()
-		Tooltip("Hire a "..string.lower(info.name), info.about..(War.workshops == 0 and "\n\n|cffff4030You need a Goblin Workshop first.|r" or ""), costs and costs[kind]);
-	end);
-	hire[kind] = button;
-	table.insert(first, button);
-end
-local workshop = CommandButton(1, 4, "INV_Misc_Gear_01");
+local workshop = CommandButton(1, 3, "INV_Misc_Gear_01");
 workshop:SetScript("OnClick", function() Place(workshopSpell); end);
 workshop:SetScript("OnEnter", function()
-	Tooltip("Goblin Workshop", "Your soldiers are hired here. Click, then click the ground where it should stand: its gate opens toward you. A workshop near the front saves your army the walk.", costs and costs.workshop);
+	Tooltip("Goblin Workshop", "Click, then click the ground where it should stand: its gate opens toward you. Right-click it to climb in and hire soldiers from its bar. A workshop near the front saves your army the walk.", costs and costs.workshop);
 end);
-local cannon = CommandButton(2, 4, "Ability_Vehicle_SiegeEngineCannon");
+local cannon = CommandButton(2, 3, "Ability_Vehicle_SiegeEngineCannon");
 cannon:SetScript("OnClick", function()
 	Send("CANNON");
 	Click();
@@ -148,16 +137,6 @@ local function BuildLock(info)
 		return info.cap == 1 and "Your side has one already." or "Your side can have no more than "..info.cap..".";
 	end
 	return NeedsTier(info.tier);
-end
-
-local function TrainLock(info, building)
-	if ( not building ) then
-		return "You need a "..info.name.." first.";
-	elseif ( building.built < 100 ) then
-		return "It is still being built.";
-	elseif ( #building.queue >= 5 ) then
-		return "Five are waiting here already.";
-	end
 end
 
 local function Has(tech)
@@ -271,7 +250,19 @@ local function Idlest(list)
 	return best;
 end
 
+-- Who can be trained in it.
+local function Trainees(info)
+	local names = {};
+	for id = 0, 23 do
+		if ( soldiers[id] and math.floor(info.trains / 2 ^ id) % 2 == 1 ) then
+			table.insert(names, soldiers[id].name);
+		end
+	end
+	return #names > 0 and "\n\n|cffffffffTrains: "..table.concat(names, ", ")..".|r Right-click it to climb in and hire them from its bar." or "";
+end
+
 local function BuildButton(button, info)
+	local list = owned[info.type] or {};
 	local lock = BuildLock(info);
 	Fill(button, info.icon, info.cost, not lock, function()
 		if ( BuildLock(info) ) then
@@ -282,58 +273,54 @@ local function BuildButton(button, info)
 			Send("CANNON");
 		end
 	end, function()
-		local how = info.spell > 0 and " Click, then click the ground where it should stand: its door opens toward you." or "";
-		Tooltip(info.name, info.about..how..Seconds(info.seconds)..Red(BuildLock(info)), info.cost);
+		local how = info.spell > 0 and "\n\nClick, then click the ground where it should stand: its door opens toward you." or "";
+		Tooltip(info.name, info.about..Trainees(info)..how..Seconds(info.seconds)..Red(BuildLock(info)), info.cost);
 	end);
+	button.count:SetText(#list > 0 and #list or "");
 	return button;
 end
 
+-- How far the work nearest its end is.
+local function Furthest(list)
+	local furthest;
+	for _, building in ipairs(list) do
+		local _, percent = Work(building);
+		if ( percent and percent > (furthest or -1) ) then
+			furthest = percent;
+		end
+	end
+	return furthest;
+end
+
 local function DrawMain()
-	Fill(CellAt(1, 3), "Trade_Engineering", nil, true, function() Open("build"); end, function()
-		Tooltip("Build", "Shows everything your side can put up, and what each costs.");
+	local at = 8;
+	local function Next()
+		at = at + 1;
+		return cells[at];
+	end
+	local button = Fill(Next(), War.CORE.icon, nil, true, function() Open(CORE, core.id); end, function()
+		Tooltip(War.CORE.name, War.CORE.about.."\n\nClick to see what it can grow into.");
 	end);
-	local at = 0;
-	for type = CORE, 15 do
-		local info = type == CORE and War.CORE or types[type];
-		-- a building nobody works in (the cannon) has no page
-		if ( info and (type == CORE or info.trains > 0 or info.studies) and at < 7 ) then
-			at = at + 1;
-			local list = type == CORE and { core } or owned[type] or {};
-			local lock = #list == 0 and type ~= CORE and NeedsTier(info.tier);
-			local button = Fill(CellAt(at % 4 + 1, 3 + math.floor(at / 4)), info.icon, nil, #list > 0,
-				function() Open(type, list[1] and Idlest(list).id); end,
-				function()
-					local has = #list == 0 and "\n\nYour side has none yet." or type ~= CORE and "\n\nYour side has "..#list.."." or "";
-					Tooltip(info.name, info.about..has..Red(lock or nil));
+	button.count:SetText(tier);
+	Progress(button, Furthest({ core }));
+	for type = 1, 15 do
+		local info, list = types[type], owned[type] or {};
+		if ( info and at < #cells ) then
+			if ( info.studies and list[1] ) then
+				button = Fill(Next(), info.icon, nil, true, function() Open(type, Idlest(list).id); end, function()
+					Tooltip(info.name, info.about.."\n\nClick to see what it can teach your army.");
 				end);
-			button.count:SetText(type == CORE and tier or #list > 0 and #list or "");
-			-- the work nearest its end
-			local furthest;
-			for _, building in ipairs(list) do
-				local _, percent = Work(building);
-				if ( percent and percent > (furthest or -1) ) then
-					furthest = percent;
-				end
+				button.count:SetText(#list);
+			else
+				button = BuildButton(Next(), info);
 			end
-			Progress(button, furthest);
+			Progress(button, Furthest(list));
 		end
 	end
 end
 
 local function BackButton()
 	Fill(CellAt(4, 4), "Spell_ChargeNegative", nil, true, function() Open(nil); end, function() Tooltip("Back", "To your army."); end);
-end
-
-local function DrawBuild()
-	local at = 0;
-	for type = 1, 15 do
-		if ( types[type] ) then
-			local button = BuildButton(cells[at + 1], types[type]);
-			button.count:SetText("");
-			at = at + 1;
-		end
-	end
-	BackButton();
 end
 
 local function DrawPage(type)
@@ -350,32 +337,19 @@ local function DrawPage(type)
 		shownId = building.id;
 	end
 
-	local self = Fill(CellAt(1, 1), info.icon, nil, building ~= nil, function()
+	-- where soldiers are trained the orders stay in reach: you may sit there and lead
+	local trains = info.trains > 0;
+	local self = Fill(CellAt(1, trains and 4 or 1), info.icon, nil, building ~= nil, function()
 		if ( #list > 1 ) then
 			Open(type, list[number % #list + 1].id);
 		end
 	end, function()
-		Tooltip(info.name, info.about..(#list > 1 and "\n\nClick for the next one." or ""));
+		Tooltip(info.name, info.about..Trainees(info)..(#list > 1 and "\n\nClick for the next one." or ""));
 	end);
 	self.count:SetText(type == CORE and tier or "");
 	Light(self, building ~= nil);
 
-	local at = 1;
-	for id = 0, 23 do
-		local soldier = soldiers[id];
-		if ( soldier and math.floor(info.trains / 2 ^ id) % 2 == 1 ) then
-			at = at + 1;
-			Fill(cells[at], soldier.icon, soldier.cost, not TrainLock(info, building), function()
-				if ( TrainLock(info, building) ) then
-					UIErrorsFrame:AddMessage(TrainLock(info, building), 1.0, 0.1, 0.1, 1.0);
-				else
-					Send("TRAIN:"..id..":"..building.id);
-				end
-			end, function()
-				Tooltip("Train a "..string.lower(soldier.name), soldier.about..Seconds(soldier.seconds)..Red(TrainLock(info, building)), soldier.cost);
-			end);
-		end
-	end
+	local at = trains and 13 or 1;
 	for id = 0, 31 do
 		local tech = techs[id];
 		if ( tech and tech.at == type ) then
@@ -410,7 +384,7 @@ local function DrawPage(type)
 		end
 	end
 	if ( type ~= CORE ) then
-		BuildButton(CellAt(1, 4), info);
+		BuildButton(CellAt(trains and 2 or 1, 4), info);
 	end
 	BackButton();
 end
@@ -427,9 +401,6 @@ function War.DrawBase()
 		if ( costs ) then
 			Price(workshop, costs.workshop, true);
 			Price(cannon, costs.cannon, true);
-			for kind, button in ipairs(hire) do
-				Price(button, costs[kind], War.workshops > 0);
-			end
 		end
 	else
 		for _, button in ipairs(first) do
@@ -442,8 +413,6 @@ function War.DrawBase()
 		strip:Hide();
 		if ( not page ) then
 			DrawMain();
-		elseif ( page == "build" ) then
-			DrawBuild();
 		else
 			DrawPage(page);
 		end
@@ -454,7 +423,7 @@ function War.DrawBase()
 	end
 	-- the squads and the orders are the main page's
 	for _, button in ipairs(War.orderButtons) do
-		if ( tree and page ) then
+		if ( tree and page and (page == CORE or types[page].trains == 0) ) then
 			button:Hide();
 		else
 			button:Show();
@@ -472,12 +441,12 @@ end
 -- ------------------------------------------------------------- what the server says
 
 function War.StartBase(line, again)
-	local _, id, workshopCost, cannonCost, melee, ranged, healer, techTree = strsplit(":", line);
+	local _, id, workshopCost, cannonCost, _, _, _, techTree = strsplit(":", line);
 	workshopSpell = tonumber(id);
-	costs = { workshop = tonumber(workshopCost), cannon = tonumber(cannonCost), tonumber(melee), tonumber(ranged), tonumber(healer) };
+	costs = { workshop = tonumber(workshopCost), cannon = tonumber(cannonCost) };
 	tree = techTree == "1";
-	types, soldiers, techs = {}, {}, {};
 	if ( not again ) then
+		types, soldiers, techs = {}, {}, {};
 		page, shownId = nil, nil;
 		owned, placed, work, core, tier, known = {}, "", {}, nil, 1, 0;
 	end
@@ -613,25 +582,47 @@ end
 
 -- ------------------------------------------------------------------- the game's own
 
-local events = CreateFrame("Frame");
-events:RegisterEvent("PLAYER_TARGET_CHANGED");
-events:SetScript("OnEvent", function(self, event)
-	-- One of your side's buildings was targeted: its page opens.
-	local guid = War.side and tree and event == "PLAYER_TARGET_CHANGED" and UnitGUID("target");
+-- Which of your side's buildings a guid is, and its kind.
+local function BuildingOf(guid)
 	local id = guid and tonumber(string.sub(guid, -6), 16);
-	if ( not id or UnitIsPlayer("target") or not UnitIsFriend("player", "target") ) then
-		return;
-	end
-	if ( core and core.id == id ) then
-		Open(CORE, id);
-		return;
+	if ( id and core and core.id == id ) then
+		return CORE, id;
 	end
 	for type, list in pairs(owned) do
 		for _, building in ipairs(list) do
-			if ( building.id == id and (types[type].trains > 0 or types[type].studies) ) then
-				Open(type, id);
+			if ( building.id == id ) then
+				return type, id;
 			end
 		end
+	end
+end
+
+local events = CreateFrame("Frame");
+events:RegisterEvent("PLAYER_TARGET_CHANGED");
+events:RegisterEvent("UNIT_ENTERED_VEHICLE");
+events:RegisterEvent("UNIT_EXITED_VEHICLE");
+events:SetScript("OnEvent", function(self, event, unit)
+	if ( not War.side or not tree ) then
+		return;
+	end
+	if ( event == "UNIT_EXITED_VEHICLE" ) then
+		if ( unit == "player" and page and page ~= CORE and types[page].trains > 0 ) then
+			Open(nil);
+		end
+		return;
+	end
+	-- You climbed into one of them, or targeted it: its page opens.
+	local type, id;
+	if ( event == "UNIT_ENTERED_VEHICLE" ) then
+		if ( unit ~= "player" ) then
+			return;
+		end
+		type, id = BuildingOf(UnitGUID("vehicle"));
+	elseif ( event == "PLAYER_TARGET_CHANGED" and UnitExists("target") and not UnitIsPlayer("target") and UnitIsFriend("player", "target") ) then
+		type, id = BuildingOf(UnitGUID("target"));
+	end
+	if ( type and (type == CORE or types[type].trains > 0 or types[type].studies) ) then
+		Open(type, id);
 	end
 end);
 

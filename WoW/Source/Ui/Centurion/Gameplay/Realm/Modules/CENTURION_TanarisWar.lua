@@ -18,7 +18,7 @@
 --     RTS:P:<why the building cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
 --     RTS:CHECK:<x>:<y>[:<building type>]   where the preview is, in tenths of a yard; no type: the workshop
---     RTS:SYNC   RTS:TRAIN:<soldier>[:<building id>]   RTS:TECH:<tech>   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
+--     RTS:SYNC   RTS:TECH:<tech>   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
 -- Objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells.
 --
 -- It lies along the bottom like a strategy game's: the battlefield on the left of the action
@@ -48,12 +48,12 @@ local OWN, ENEMY, NOBODY = { 0.25, 1.0, 0.25 }, { 1.0, 0.25, 0.2 }, { 1.0, 0.85,
 -- What the console's files share.
 local War = {};
 CenturionTanarisWar = War;
-War.ICON, War.UNITS = ICON, UNITS;
+War.ICON = ICON;
 War.ART, War.HOLE, War.OWN, War.ENEMY, War.NOBODY = ART, HOLE, OWN, ENEMY, NOBODY;
 War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
 War.lastRow = nil;                       -- the mark the last order points at
 War.targeting = nil;                     -- Attack was pressed: the next mark clicked is the target
-War.supplies, War.workshops = 0, 0;      -- to spend; places where soldiers are trained
+War.supplies = 0;                        -- to spend
 War.on = {};                             -- [letters] = function(rest): one for each line of the server's a file reads
 War.sockets = {};                        -- [row][column] of the card
 War.orderButtons = {};                   -- the main page's own, hidden while another page is open
@@ -486,7 +486,6 @@ local function DrawState(line)
 		return;
 	end
 	War.supplies = tonumber(field[1]) or 0;
-	War.workshops = tonumber(field[7]) or 0;
 	supplyField.text:SetText(string.format("%d |cff40ff40+%s|r", War.supplies, field[2]));
 	local training = tonumber(field[6]) or 0;
 	armySize = 0;
