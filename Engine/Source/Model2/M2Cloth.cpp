@@ -31,8 +31,10 @@ constexpr float kMaxLag = 7.0f;             // rad/s: and turning faster than th
 constexpr float kMaxSpeed = 45.0f;
 constexpr float kFadeSpeed = 3.5f;          // 1/s
 constexpr float kBefore = 0.02f;            // in body sizes: hair this little behind the chest's front hangs before it
-constexpr float kSpare = 0.010f;            // it stops this far before the chest: between the nodes it is not looked at
-constexpr float kOut = 0.12f, kPast = 0.02f;    // and how deep in it may be to be brought out: what hangs before it, the rest
+constexpr float kSpare = 0.010f;            // it stops this far before the chest at least: between the nodes it is not looked at
+constexpr float kThick = 0.06f;             // and this far at most, a thick braid's middle
+constexpr float kWide = 0.025f;             // a strand is this wide to either side of its nodes
+constexpr float kOut = 0.20f, kPast = 0.02f;    // how deep in it may be to be brought out: what hangs before it, the rest
 
 struct Stuff {
     float stiffness;        // of the pull back to its place, 1: a hanging sheet
@@ -691,14 +693,22 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
                 const M2SoftRig& soft = this->m_rig->m_soft;
                 const float push = node.push * M2SoftRig::kPush * soft.m_size * this->m_grown;
                 const C3Vector q = Move(p, this->m_chestInv);
-                float front, own;
+                float front = -1.0e9f, own, here;
 
-                if (soft.Front(q, this->m_grown, front) && q.x + push < front + kSpare * soft.m_size) {
+                for (const float aside : {0.0f, -kWide, kWide}) {
+                    if (soft.Front(C3Vector(q.x, q.y + aside * soft.m_size, q.z), this->m_grown, here)) {
+                        front = std::max(front, here);
+                    }
+                }
+
+                if (q.x + push < front + kThick * soft.m_size) {
+                    // As far before it as the animation holds it before the chest it was made for: a braid is thick.
                     const C3Vector t = Move(target, this->m_chestInv);
-                    const bool before = soft.Front(t, this->m_grown, own) && t.x + push > own - kBefore * soft.m_size;
-                    const float in = front + kSpare * soft.m_size - q.x - push;
+                    const float clear = soft.Front(t, 0.0f, own) ? t.x - own : -1.0f;
+                    const bool before = clear > -kBefore * soft.m_size;
+                    const float in = front + std::min(std::max(clear, kSpare * soft.m_size), kThick * soft.m_size) - q.x - push;
 
-                    if (in < (before ? kOut : kPast) * soft.m_size) {
+                    if (in > 0.0f && in < (before ? kOut : kPast) * soft.m_size) {
                         p = Add(p, Turn(C3Vector(in, 0.0f, 0.0f), this->m_chest));
                     }
                 }
