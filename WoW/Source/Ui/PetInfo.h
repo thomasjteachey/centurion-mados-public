@@ -78,6 +78,11 @@ class CGPetInfo {
     static bool StopMoveToTargeting();
     static bool CanMoveToPoint(const C3Vector& point);
     static bool HandleMoveToTerrainClick(const CTerrainClickEvent& evt);
+    // The same reticle for an order that is not the pet's (the War for Tanaris'
+    // console): anywhere in sight, and the click is kept for the UI to fetch.
+    static void StartGroundOrder();
+    static bool IsGroundOrder();
+    static bool TakeGroundClick(C3Vector& point);
     // Self-test harness (QA builds): a ground point the Move To reticle tracks in place of the mouse.
     static void QaSetHover(const C3Vector* point);
     static bool QaGetHover(C3Vector& point);

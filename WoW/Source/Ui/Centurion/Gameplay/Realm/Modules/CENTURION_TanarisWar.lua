@@ -6,18 +6,29 @@
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<workshops>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
---     RTS:B:<W workshop | C cannon>,<x>,<y>;...   what your side has built
+--     RTS:B:<W workshop | C cannon>,<x>,<y>,<id>[,<rally x>,<rally y>];...   what your side has built
+--     RTS:G:<likewise>;...   the enemy's buildings your side sees, without rally points
+--     RTS:U:<part><parts>:<soldier>...   your soldiers, 9 letters each, all numbers in digits of 36:
+--          id (2), x and y (2 each, steps of 2 yards from -9600 -4700), kind 0-2 * 12 + class (1),
+--          health in 35ths (1), order (1: H F A M T S P, see CMD; small while it fights)
+--     RTS:V:<likewise>  RTS:E:<likewise>   your side's others, and the enemies it sees; 8 letters, no order
 --     RTS:P:<why the workshop cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
 --     RTS:CHECK:<x>:<y>   where the workshop's preview is, in tenths of a yard
---     RTS:SYNC   RTS:TRAIN:<kind 0-2>   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
--- Objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells.
+--     RTS:SYNC   RTS:TRAIN:<kind 0-2>   RTS:CANNON
+--     RTS:CMD:<order>:<1 after what they do now | 0>:<x>:<y>:<target>:<soldiers' ids>
+--          orders: M move, A attack-move, T attack the target, H hold, S stop, P patrol, F follow
+--          targets: e<id of a soldier or player>, b<id of a building>, k the enemy Core, - none
+--     RTS:RALLY:<building's id>[:<x>:<y>]   where its new soldiers go; without a place: to you
+--     RTS:ORDER:<kind mask>:<H|F|A>:<objective>   a standing order per kind; the console no longer uses it
+--          objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells
 --
 -- It lies along the bottom like a strategy game's: the battlefield on the left of the action
 -- bar, the squads and the command buttons on the right, supplies at the top of the screen. It
 -- is there only while the server says the match is. The art is Interface\Centurion\TanarisWar
 -- (patch-R), made by tc-lplus tools/tanaris/build_war_console_art.py; the sizes here are its.
--- The map block is CENTURION_TanarisWarMap.lua, loaded after this file.
+-- Loaded after this file: CENTURION_TanarisWarOrders.lua (soldiers, selection, order buttons,
+-- portraits) and CENTURION_TanarisWarMap.lua (the map block).
 
 local ART = "Interface\\Centurion\\TanarisWar\\";
 local ICON = "Interface\\Icons\\";
@@ -41,14 +52,10 @@ local War = {};
 CenturionTanarisWar = War;
 War.ART, War.HOLE, War.OWN, War.ENEMY, War.NOBODY = ART, HOLE, OWN, ENEMY, NOBODY;
 War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
-War.lastRow = nil;                       -- the mark the last order points at
-War.targeting = nil;                     -- Attack was pressed: the next mark clicked is the target
+War.on = {};                             -- [letters] = function(rest): one for each line of the server's a file reads
 
 local spell, costs;
 local supplies, workshops, armySize = 0, 0, 0;
-local selected = { true, true, true };   -- the squads that take orders
-local counts = { 0, 0, 0 };
-local lastOrder;                         -- the button lit
 local Refresh;
 
 local function Send(request)
@@ -109,7 +116,7 @@ local function Tooltip(title, body, cost, beside)
 	else
 		GameTooltip:SetOwner(card, "ANCHOR_NONE");
 		GameTooltip:ClearAllPoints();
-		GameTooltip:SetPoint("BOTTOMRIGHT", card, "TOPRIGHT", 0, 4);
+		GameTooltip:SetPoint("BOTTOMRIGHT", War.squad:IsShown() and War.squad or card, "TOPRIGHT", 0, 4);
 	end
 	GameTooltip:SetText(title, 1, 0.82, 0);
 	if ( cost ) then
@@ -222,6 +229,7 @@ local function CommandButton(column, row, icon)
 	button:SetScript("OnLeave", GameTooltip_Hide);
 	return button;
 end
+War.CommandButton = CommandButton;
 
 for row = 1, 4 do
 	for column = 1, 4 do
@@ -234,85 +242,7 @@ for row = 1, 4 do
 	end
 end
 
-local function Order(source, letter, row)
-	local mask = 0;
-	for kind = 1, 3 do
-		if ( selected[kind] ) then
-			mask = mask + 2 ^ (kind - 1);
-		end
-	end
-	local objective = 0;
-	if ( row == 1 ) then
-		objective = War.side;            -- own Core
-	elseif ( row == 2 ) then
-		objective = 1 - War.side;        -- enemy Core
-	elseif ( row ) then
-		objective = row - 1;
-	end
-	Send(string.format("ORDER:%d:%s:%d", mask, letter, objective));
-	PlaySound("igMainMenuOptionCheckBoxOn");
-	lastOrder, War.lastRow, War.targeting = source, row, nil;
-	Refresh();
-end
-
--- First row: the squads. Those lit take the orders.
-local squads = {};
-for kind, info in ipairs(UNITS) do
-	local button = CommandButton(kind, 1, info.icon);
-	button:SetScript("OnClick", function()
-		if ( IsShiftKeyDown() ) then
-			selected[kind] = not selected[kind];
-			if ( not (selected[1] or selected[2] or selected[3]) ) then
-				selected[kind] = true;
-			end
-		else
-			for other = 1, 3 do
-				selected[other] = other == kind;
-			end
-		end
-		PlaySound("igMainMenuOptionCheckBoxOn");
-		Refresh();
-	end);
-	button:SetScript("OnEnter", function()
-		Tooltip(info.plural..": "..counts[kind], "Click to give orders to these alone, Shift-click to add them or leave them out. New ones join in by themselves.");
-	end);
-	squads[kind] = button;
-end
-local everyone = CommandButton(4, 1, "INV_Misc_GroupLooking");
-everyone:SetScript("OnClick", function()
-	selected[1], selected[2], selected[3] = true, true, true;
-	PlaySound("igMainMenuOptionCheckBoxOn");
-	Refresh();
-end);
-everyone:SetScript("OnEnter", function() Tooltip("The whole army", "Click to give orders to all your soldiers."); end);
-
--- Second row: orders.
-local follow = CommandButton(1, 2, "Ability_Rogue_Sprint");
-follow:SetScript("OnClick", function(self) Order(self, "F"); end);
-follow:SetScript("OnEnter", function() Tooltip("Follow me", "Your soldiers come to you, stay with you and fight what you fight."); end);
-local hold = CommandButton(2, 2, "INV_Shield_06");
-hold:SetScript("OnClick", function(self) Order(self, "H"); end);
-hold:SetScript("OnEnter", function() Tooltip("Hold here", "Your soldiers stop where they are and guard the spot."); end);
-local attack = CommandButton(3, 2, "Ability_DualWield");
-attack:SetScript("OnClick", function()
-	War.targeting = not War.targeting;
-	PlaySound("igMainMenuOptionCheckBoxOn");
-	if ( War.targeting ) then
-		UIErrorsFrame:AddMessage("Choose a well or a Core on the map.", 1.0, 0.82, 0.0, 1.0);
-	end
-	Refresh();
-end);
-attack:SetScript("OnEnter", function()
-	Tooltip("Attack", "Click, then click a well or the enemy Core on the map. Your soldiers march there, fight what they meet and hold it. You can also click the map straight away.");
-end);
-local defend = CommandButton(4, 2, "Ability_Warrior_DefensiveStance");
-defend:SetScript("OnClick", function(self) Order(self, "A", 1); end);
-defend:SetScript("OnEnter", function() Tooltip("Defend your Core", "Your soldiers go home and fight whatever is there. If the Core falls, you lose."); end);
-
--- A mark on the map was clicked: the squads march there.
-function War.AttackRow(row)
-	Order(row == 1 and defend or attack, "A", row);
-end
+-- The first two rows are the orders: CENTURION_TanarisWarOrders.lua.
 
 -- Third row: hire. Each soldier is a playerbot.
 local hire = {};
@@ -462,7 +392,7 @@ local function Price(button, cost, ready)
 	button.icon:SetDesaturated(not (can and ready));
 end
 
-local function Light(button, on)
+function War.Light(button, on)
 	if ( on ) then
 		button.lit:Show();
 	else
@@ -471,19 +401,7 @@ local function Light(button, on)
 end
 
 function Refresh()
-	for kind, button in ipairs(squads) do
-		button.count:SetText(counts[kind]);
-		button.icon:SetDesaturated(counts[kind] == 0);
-		Light(button, selected[kind]);
-	end
-	Light(everyone, selected[1] and selected[2] and selected[3]);
-	for _, button in ipairs({ follow, hold, attack, defend }) do
-		Light(button, button == lastOrder and not War.targeting);
-	end
-	attack.lit:SetVertexColor(War.targeting and 1.0 or 0.2, War.targeting and 0.8 or 1.0, 0.2);
-	if ( War.targeting ) then
-		attack.lit:Show();
-	end
+	War.RefreshOrders();
 	if ( costs ) then
 		Price(workshop, costs.workshop, true);
 		Price(cannon, costs.cannon, true);
@@ -492,6 +410,7 @@ function Refresh()
 		end
 	end
 end
+War.Refresh = Refresh;
 
 local function DrawCore(field, row, percent, color)
 	field.bar:SetValue(percent);
@@ -510,8 +429,7 @@ local function DrawState(line)
 	local training = tonumber(field[6]) or 0;
 	armySize = 0;
 	for kind = 1, 3 do
-		counts[kind] = tonumber(field[2 + kind]) or 0;
-		armySize = armySize + counts[kind];
+		armySize = armySize + (tonumber(field[2 + kind]) or 0);
 	end
 	armyField.text:SetText(string.format("%d/%s%s", armySize, field[8], training > 0 and string.format(" |cffffd100(+%d)|r", training) or ""));
 	DrawCore(ownCore, 1, tonumber(field[9]) or 0, OWN);
@@ -572,6 +490,7 @@ console:SetScript("OnUpdate", function(self, elapsed)
 		sinceLayout = 0;
 		Layout();
 	end
+	War.UpdateOrders(elapsed);
 	War.UpdateMap(elapsed);
 end);
 
@@ -613,10 +532,8 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 	if ( what == "ON" ) then
 		local team, id, workshopCost, cannonCost, melee, ranged, healer = strsplit(":", rest);
 		if ( not War.side ) then
-			-- a new war: everybody follows, which is what the server has them do to begin with
-			lastOrder, War.lastRow, War.targeting = follow, nil, nil;
-			selected[1], selected[2], selected[3] = true, true, true;
-			War.DrawBuildings("");
+			War.ResetOrders();
+			War.ResetMap();
 		end
 		War.side = tonumber(team);
 		spell = tonumber(id);
@@ -635,9 +552,7 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 	elseif ( what == "P" ) then
 		waiting = nil;
 		refusal = rest ~= "" and rest or nil;
-	elseif ( what == "B" and War.side ) then
-		War.DrawBuildings(rest);
-	elseif ( what == "D" and War.side ) then
-		War.SetDistances(rest);
+	elseif ( what and War.on[what] and War.side ) then
+		War.on[what](rest);
 	end
 end);

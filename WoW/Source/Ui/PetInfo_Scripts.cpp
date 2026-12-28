@@ -527,6 +527,32 @@ static int32_t Script_PetFollow(lua_State* L) {
     return 0;
 }
 
+// Centurion: active, x, y = CenturionGroundOrder(). CenturionGroundOrder(true) puts
+// the Move To reticle on the ground for an order of the UI's own; it is active until
+// the click, whose place is told once, or until Escape or CenturionGroundOrder(false).
+static int32_t Script_CenturionGroundOrder(lua_State* L) {
+    if (lua_gettop(L) > 0) {
+        if (lua_toboolean(L, 1)) {
+            CGPetInfo::StartGroundOrder();
+        } else if (CGPetInfo::IsGroundOrder()) {
+            CGPetInfo::StopMoveToTargeting();
+        }
+
+        return 0;
+    }
+
+    lua_pushboolean(L, CGPetInfo::IsGroundOrder());
+    C3Vector point;
+
+    if (!CGPetInfo::TakeGroundClick(point)) {
+        return 1;
+    }
+
+    lua_pushnumber(L, point.x);
+    lua_pushnumber(L, point.y);
+    return 3;
+}
+
 // Centurion: PetMoveTo() puts the Move To reticle on the ground, like pressing
 // the pet bar button.
 static int32_t Script_PetMoveTo(lua_State* L) {
@@ -836,6 +862,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "PetWait", &Script_PetWait },
     { "PetFollow", &Script_PetFollow },
     { "PetMoveTo", &Script_PetMoveTo },
+    { "CenturionGroundOrder", &Script_CenturionGroundOrder },
     { "PetAttack", &Script_PetAttack },
     { "PetStopAttack", &Script_PetStopAttack },
     { "PetAbandon", &Script_PetAbandon },

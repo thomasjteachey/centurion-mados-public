@@ -177,6 +177,31 @@ bool CGPetInfo::IsMoveToTargeting() {
     return s_moveToTargeting;
 }
 
+static bool s_groundOrder;
+static bool s_groundClicked;
+static C3Vector s_groundClick;
+
+void CGPetInfo::StartGroundOrder() {
+    CGPetInfo::StopMoveToTargeting();
+    CGPetInfo::StartMoveToTargeting();
+    s_groundOrder = true;
+    s_groundClicked = false;
+}
+
+bool CGPetInfo::IsGroundOrder() {
+    return s_moveToTargeting && s_groundOrder;
+}
+
+bool CGPetInfo::TakeGroundClick(C3Vector& point) {
+    if (!s_groundClicked) {
+        return false;
+    }
+
+    s_groundClicked = false;
+    point = s_groundClick;
+    return true;
+}
+
 void CGPetInfo::StartMoveToTargeting() {
     // One reticle at a time: a spell that is waiting for its target gives way.
     Spell_C_StopTargeting();
@@ -200,6 +225,7 @@ bool CGPetInfo::StopMoveToTargeting() {
     }
 
     s_moveToTargeting = false;
+    s_groundOrder = false;
     CursorSetResetMode(1);
     CursorSetMode(1);
     CGInputControl* input = CGInputControl::GetActive();
@@ -228,6 +254,10 @@ bool CGPetInfo::QaGetHover(C3Vector& point) {
 }
 
 bool CGPetInfo::CanMoveToPoint(const C3Vector& point) {
+    if (s_groundOrder) {
+        return true;
+    }
+
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
     if (!player) {
@@ -243,7 +273,7 @@ bool CGPetInfo::HandleMoveToTerrainClick(const CTerrainClickEvent& evt) {
         return false;
     }
 
-    if (!CGGameUI::CanPerformAction(2) || !CGPetInfo::PetActionsUsable(false)) {
+    if (!s_groundOrder && (!CGGameUI::CanPerformAction(2) || !CGPetInfo::PetActionsUsable(false))) {
         CGPetInfo::StopMoveToTargeting();
         return true;
     }
@@ -257,6 +287,13 @@ bool CGPetInfo::HandleMoveToTerrainClick(const CTerrainClickEvent& evt) {
         if (transport) {
             point *= transport->GetMatrix();
         }
+    }
+
+    if (s_groundOrder) {
+        s_groundClick = point;
+        s_groundClicked = true;
+        CGPetInfo::StopMoveToTargeting();
+        return true;
     }
 
     if (!CGPetInfo::CanMoveToPoint(point)) {
