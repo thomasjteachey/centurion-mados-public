@@ -60,6 +60,7 @@
 #include "WoW/Source/Object/ObjectClient/Movement_C.h"
 #include "WoW/Source/Object/ObjectClient/ObjectEffect.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
+#include "WoW/Source/Object/ObjectClient/SwingGuard.h"
 #include "WoW/Source/Object/ObjectClient/UnitMissileTrajectory_C.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
 #include "WoW/Source/Object/ObjectClient/VehicleCamera_C.h"
@@ -9346,6 +9347,11 @@ void CGUnit_C::SetKeyBoneSequence(CM2Model* model, uint32_t boneId, uint32_t seq
 
     if (this->m_animationState & 0x8000000) {
         blend = 0;
+    }
+
+    // Centurion: a spell does not wipe out the swing it came with, and a swing is not shown twice.
+    if (model == this->m_worldModel && SwingGuard::Drop(model, boneId, this->m_torsoKeyBone, sequenceId)) {
+        return;
     }
 
     model->SetBoneSequence(boneId, sequenceId, variation, time, speed, blend, primary);

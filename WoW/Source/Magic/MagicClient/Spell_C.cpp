@@ -413,7 +413,8 @@ bool Spell_C_GetSkillshotTargeting(SkillshotTargeting& targeting) {
 
     const auto& data = s_targetingSpell->m_data;
     bool isSniperShot = data.m_spellId >= 81542 && data.m_spellId <= 81545;
-    if (!isSniperShot && data.m_spellId != 81600) {
+    // Snowball (81600) and Tidal Wave (81803) roll 30 yd from the caster along the arrow.
+    if (!isSniperShot && data.m_spellId != 81600 && data.m_spellId != 81803) {
         return false;
     }
 

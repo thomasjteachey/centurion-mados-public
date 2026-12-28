@@ -208,6 +208,10 @@ static int32_t s_areaTriggerStart;
 // STATIC: 0x00C9D330
 static AreaTriggerRec* s_currentAreaTrigger;
 
+// Centurion, from the old launcher's Wow.exe patches: the original looks every 100 ms, which a fast
+// player can cross a small trigger in.
+static constexpr uint32_t AREA_TRIGGER_CHECK_MS = 50;
+
 // STATIC: 0x00C9D334
 static uint32_t s_areaTriggerTimer;
 
@@ -4869,13 +4873,9 @@ int32_t GetModalNextSpell() {
 // VERIFY: 3f2316b1 manual
 // OFFSET: 0x006DE840
 int32_t CGPlayer_C::IsXRayVisionActive() {
-    CGUnit_C* player = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
-
-    if (!player) {
-        return 0;
-    }
-
-    return (player->m_auraEffectMask[0x22] >> 1) & 1;
+    // Centurion, from the old launcher's Wow.exe patches ("naked character issue"): the original
+    // answers whether the player has an X-ray aura (273), and then draws people without their gear.
+    return 0;
 }
 
 
@@ -11000,13 +11000,13 @@ void AreaTriggersInitialize(uint32_t mapId) {
 
     s_areaTriggerStart = start;
     s_areaTriggerEnd = i;
-    s_areaTriggerTimer = ClientSetTimer(100, AreaTriggerCheck, nullptr);
+    s_areaTriggerTimer = ClientSetTimer(AREA_TRIGGER_CHECK_MS, AreaTriggerCheck, nullptr);
 }
 
 // VERIFY: f1281917 manual
 // OFFSET: 0x006DBE30
 int32_t AreaTriggerCheck(const void* data, void* param) {
-    s_areaTriggerTimer = ClientSetTimer(100, AreaTriggerCheck, nullptr);
+    s_areaTriggerTimer = ClientSetTimer(AREA_TRIGGER_CHECK_MS, AreaTriggerCheck, nullptr);
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
 
     if (!player || player->m_unit->m_unitFieldHealth <= 0) {
