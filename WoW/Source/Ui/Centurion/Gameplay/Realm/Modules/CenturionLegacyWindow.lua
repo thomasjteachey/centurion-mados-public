@@ -463,7 +463,7 @@ end
 frame:SetScript("OnShow", function()
 	PlaySound("igCharacterInfoOpen");
 	UI.RaiseChrome();
-	UI.SelectPage(frame.page or UI.PAGE_TRACK);
+	UI.SelectPage(frame.page or (Legacy.HasTournamentPoints() and UI.PAGE_TREES or UI.PAGE_TRACK));
 	UpdateMicroButtons();
 end);
 frame:SetScript("OnHide", function()
@@ -753,7 +753,7 @@ function UI.RefusalText(code)
 end
 
 Legacy.Listen(function(event, what, code)
-	if ( event == "OFF" ) then
+	if ( event == "OFF" or (event == "STATE" and not Legacy.IsUnlocked()) ) then
 		if ( frame:IsShown() ) then
 			HideUIPanel(frame);
 		end
