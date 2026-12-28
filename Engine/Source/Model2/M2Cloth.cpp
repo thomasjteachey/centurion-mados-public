@@ -33,7 +33,7 @@ constexpr float kFadeSpeed = 3.5f;          // 1/s
 constexpr float kBefore = 0.02f;            // in body sizes: hair this little behind the chest's front hangs before it
 constexpr float kSpare = 0.010f;            // it stops this far before the chest at least: between the nodes it is not looked at
 constexpr float kThick = 0.06f;             // and this far at most, a thick braid's middle
-constexpr float kWide = 0.025f;             // a strand is this wide to either side of its nodes
+constexpr float kWide = 0.040f;             // a strand is this wide to either side of its nodes
 constexpr float kOut = 0.20f, kPast = 0.02f;    // how deep in it may be to be brought out: what hangs before it, the rest
 
 struct Stuff {
@@ -385,10 +385,10 @@ void CM2Cloth::Apply(C44Matrix* bones, const C44Matrix& root, const C44Matrix& v
         this->m_limbsBefore = this->m_limbs;
     }
 
-    // Claude SOFT: a chest the character was made with is in the way of her hair.
-    this->m_grown = this->m_rig->m_soft.m_push.empty() ? 0.0f : this->m_model->m_bodyShape.load(std::memory_order_relaxed);
+    // Claude SOFT: the chest is in the way of her hair, whatever size the character was made with.
+    this->m_grown = this->m_rig->m_soft.m_push.empty() ? -1.0f : this->m_model->m_bodyShape.load(std::memory_order_relaxed);
 
-    if (this->m_grown > 0.0f) {
+    if (this->m_grown >= 0.0f) {
         const C44Matrix chest = this->m_rig->m_soft.ChestBone(bones);
         const C3Vector a = Turn(C3Vector(chest.a0, chest.a1, chest.a2), viewInv), b = Turn(C3Vector(chest.b0, chest.b1, chest.b2), viewInv);
         const C3Vector c = Turn(C3Vector(chest.c0, chest.c1, chest.c2), viewInv), d = Turn(Sub(C3Vector(chest.d0, chest.d1, chest.d2), home), viewInv);
@@ -398,9 +398,9 @@ void CM2Cloth::Apply(C44Matrix* bones, const C44Matrix& root, const C44Matrix& v
         m.c0 = c.x; m.c1 = c.y; m.c2 = c.z; m.c3 = 0.0f;
         m.d0 = d.x; m.d1 = d.y; m.d2 = d.z; m.d3 = 1.0f;
         const float size = m.Determinant();
-        this->m_grown = fabsf(size) > 1.0e-9f ? this->m_grown : 0.0f;
+        this->m_grown = fabsf(size) > 1.0e-9f ? this->m_grown : -1.0f;
 
-        if (this->m_grown > 0.0f) {
+        if (this->m_grown >= 0.0f) {
             this->m_chestInv = m.Inverse(size);
         }
     }
@@ -689,7 +689,7 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
             }
 
             // In front of the chest, not in it. What it gives way anyhow comes on top of where the node is (M2SoftRig::Drape).
-            if (this->m_grown > 0.0f && piece.kind == M2ClothRig::Hair) {
+            if (this->m_grown >= 0.0f && piece.kind == M2ClothRig::Hair) {
                 const M2SoftRig& soft = this->m_rig->m_soft;
                 const float push = node.push * M2SoftRig::kPush * soft.m_size * this->m_grown;
                 const C3Vector q = Move(p, this->m_chestInv);

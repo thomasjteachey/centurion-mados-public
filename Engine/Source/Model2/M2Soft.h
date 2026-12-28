@@ -65,6 +65,9 @@ class M2SoftRig {
     static Kind KindOf(const char* fileName);
     // Finds the parts. false: this model has none.
     bool Find(Kind kind, const M2Data& data, const M2SkinProfile& skin);
+    // Lays hair that hangs down the front onto the chest: the models hold it a hand's breadth in front of it. Moves the
+    // vertices themselves, so it is the same at every size; before anything else looks at them.
+    void Settle(M2Data& data, const M2SkinProfile& skin, const std::vector<std::vector<C44Matrix>>& poses) const;
     // Works out what gives way to a chest, and by how much: where it lies in any of the poses (bind pose -> model, a matrix a
     // bone), the first of which is how the character stands. Models are not always made the way they stand: hair that hangs
     // down the front of one that does can be far from it in the bind pose.

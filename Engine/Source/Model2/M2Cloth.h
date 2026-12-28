@@ -160,7 +160,7 @@ class CM2Cloth {
     std::vector<C3Vector> m_limbsBefore;
     C44Matrix m_chest;                      // Claude SOFT: the chest's bind pose -> seen from the root, this frame
     C44Matrix m_chestInv;
-    float m_grown = 0.0f;                   // the chest's size; 0: nothing gives way to it
+    float m_grown = -1.0f;                  // the chest's size; less than 0: no hair of this model hangs before it
     C3Vector m_place;                       // the root in the world, last frame
     C3Vector m_velocity;
     float m_facing = 0.0f;

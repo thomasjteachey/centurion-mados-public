@@ -55,6 +55,15 @@ constexpr float kClear = 0.005f;            // by how much at least it stays in 
 constexpr uint32_t kClearPasses = 8;
 constexpr float kMost = 1.10f;              // of what the foremost place of the chest comes forward: under it is only the belly
 constexpr float kNowhere = -1.0e9f;
+
+// How hair settles on a chest, in body sizes.
+constexpr float kRest = 0.008f;             // its back comes this close to the skin
+constexpr float kBend = 0.5f;               // how fast that changes along the hair, up and to the side
+constexpr float kHang = 0.1f;               // and down: from the chest on it hangs, and does not follow the belly
+constexpr float kInside = 0.03f;            // what is this far behind the skin is hair of the back
+constexpr float kHeld = 0.22f;              // from this far above the chest on it stays as it is
+constexpr uint32_t kLeastOver = 60;         // cells of the grid: less of it before the chest is no hair that hangs there
+constexpr float kStride = 0.03f;            // how it stands counts for most: a step may take it this much farther in
 const Feel kFeel[] = {
     {},
     // Mostly moved forward as a whole: to stretch it takes the foremost place farthest, and it comes to a point. Not far,
@@ -179,6 +188,11 @@ bool Shaped(M2SoftRig::Kind kind, uint32_t geoset) {
 // What can hang in front of a chest: hair, braids, horns and jewels, a cape's clasp.
 bool Hangs(uint32_t geoset) {
     return (geoset > 0 && geoset < 400) || (geoset > 1501 && geoset < 1600);
+}
+
+// What of it lies on a chest where it can. Horns do not bend.
+bool Lies(uint32_t geoset) {
+    return geoset > 0 && geoset < 100;
 }
 
 // The bones a part hangs on, as one matrix.
@@ -776,6 +790,311 @@ bool M2SoftRig::Front(const C3Vector& place, float grown, float& x) const {
 
     x = sum > 0.0f ? x / sum : 0.0f;
     return sum > 0.0f;
+}
+
+void M2SoftRig::Settle(M2Data& data, const M2SkinProfile& skin, const std::vector<std::vector<C44Matrix>>& poses) const {
+    const uint32_t bones = data.m_bones.m_count, vertexCount = data.m_vertices.m_count;
+
+    if (this->m_kind != Chest || !this->m_count) {
+        return;
+    }
+
+    auto usable = [&](const M2SkinSection& section) {
+        return uint32_t(section.m_vertexStart) + section.m_vertexCount <= skin.m_vertices.m_count
+            && uint32_t(section.IndexStart()) + section.m_indexCount <= skin.m_indices.m_count;
+    };
+
+    // One pose, seen from the chest: every vertex where the pose has it, in the chest's bind pose, and the skin from the front.
+    struct View {
+        C44Matrix chest;
+        std::vector<C3Vector> at;
+        std::vector<float> body;
+        float spare;                        // how much less it keeps from the skin than standing
+    };
+
+    const float size = this->m_size, middle = this->m_parts[0].tip.z;
+    std::vector<View> views;
+
+    for (const std::vector<C44Matrix>& pose : poses) {
+        if (pose.size() != bones) {
+            continue;
+        }
+
+        View view;
+        view.chest = this->ChestBone(pose.data());
+        const C44Matrix home = view.chest.Inverse(view.chest.Determinant());
+        view.at.resize(vertexCount);
+        view.spare = views.empty() ? 0.0f : kStride * size;
+
+        for (uint32_t v = 0; v < vertexCount; v++) {
+            const M2Vertex& vertex = data.m_vertices[v];
+            C3Vector p;
+
+            for (uint32_t k = 0; k < 4; k++) {
+                if (vertex.m_weights.b[k] && vertex.m_indices.b[k] < bones) {
+                    p = Add(p, Mul(Move(vertex.m_position, pose[vertex.m_indices.b[k]]), vertex.m_weights.b[k] / 255.0f));
+                }
+            }
+
+            view.at[v] = Move(p, home);
+        }
+
+        Relief relief(middle, size);
+
+        for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+            const M2SkinSection& section = skin.m_skinSections[i];
+
+            for (uint32_t t = section.IndexStart(); !section.m_skinSectionId && usable(section) && t + 2 < uint32_t(section.IndexStart()) + section.m_indexCount; t += 3) {
+                const uint32_t a = skin.m_vertices[skin.m_indices[t]], b = skin.m_vertices[skin.m_indices[t + 1]], c = skin.m_vertices[skin.m_indices[t + 2]];
+
+                if (a < vertexCount && b < vertexCount && c < vertexCount) {
+                    relief.Add(view.at[a], view.at[b], view.at[c]);
+                }
+            }
+        }
+
+        view.body = std::move(relief.x);
+        views.push_back(std::move(view));
+    }
+
+    if (views.empty()) {
+        return;
+    }
+
+    // The part that grows, standing.
+    const std::vector<float> even = EvenShares(*this, data, skin);
+    Relief chest(middle, size);
+
+    for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+        const M2SkinSection& section = skin.m_skinSections[i];
+
+        for (uint32_t t = section.IndexStart(); Shaped(Chest, section.m_skinSectionId) && usable(section) && t + 2 < uint32_t(section.IndexStart()) + section.m_indexCount; t += 3) {
+            const uint32_t a = skin.m_vertices[skin.m_indices[t]], b = skin.m_vertices[skin.m_indices[t + 1]], c = skin.m_vertices[skin.m_indices[t + 2]];
+
+            if (std::max(std::max(a, b), c) < vertexCount && std::max(std::max(even[a], even[b]), even[c]) >= kLeastWeight) {
+                chest.Add(views[0].at[a], views[0].at[b], views[0].at[c]);
+            }
+        }
+    }
+
+    std::vector<uint32_t> looks;            // a hairdo each
+
+    for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+        const uint32_t look = skin.m_skinSections[i].m_skinSectionId;
+
+        if (Lies(look) && usable(skin.m_skinSections[i]) && std::find(looks.begin(), looks.end(), look) == looks.end()) {
+            looks.push_back(look);
+        }
+    }
+
+    std::vector<uint8_t> done(vertexCount, 0);
+    const Relief grid(middle, size);
+
+    for (const uint32_t look : looks) {
+        // How far each place of it can go back: to where the hindmost of what hangs there comes to the skin.
+        constexpr float kFree = 1.0e9f;
+        std::vector<float> room(kCells * kCells, kFree);
+        uint32_t over = 0;
+
+        for (const View& view : views) {
+            Relief back(middle, size);      // the hindmost, so with its sign turned
+
+            for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+                const M2SkinSection& section = skin.m_skinSections[i];
+
+                for (uint32_t t = section.IndexStart(); section.m_skinSectionId == look && usable(section) && t + 2 < uint32_t(section.IndexStart()) + section.m_indexCount; t += 3) {
+                    C3Vector p[3];
+                    bool front = false;
+
+                    for (uint32_t k = 0; k < 3; k++) {
+                        const uint32_t v = skin.m_vertices[skin.m_indices[t + k]];
+                        uint32_t at[4];
+                        float share[4];
+
+                        if (v < vertexCount) {
+                            p[k] = view.at[v];
+                        }
+
+                        for (uint32_t c = 0; c < 4 && !front && grid.Around(p[k].y, p[k].z, at, share); c++) {
+                            front = view.body[at[c]] > kNowhere && p[k].x > view.body[at[c]] - kInside * size;
+                        }
+
+                        p[k].x = -p[k].x;
+                    }
+
+                    if (front) {
+                        back.Add(p[0], p[1], p[2]);
+                    }
+                }
+            }
+
+            for (size_t at = 0; at < room.size(); at++) {
+                if (back.x[at] > kNowhere && view.body[at] > kNowhere) {
+                    over += &view == &views[0] && chest.x[at] > kNowhere && -back.x[at] > chest.x[at];
+                    room[at] = std::min(room[at], std::max(-back.x[at] - view.body[at] - kRest * size + view.spare, 0.0f));
+                }
+            }
+        }
+
+        if (over < kLeastOver) {
+            continue;
+        }
+
+        // It is held at the shoulders, and bends only so much from there on.
+        std::fill(room.begin() + (kCells / 2 + static_cast<int32_t>(kHeld / kCell)) * kCells, room.end(), 0.0f);
+        const float cell = kCell * size;
+
+        auto spread = [&](int32_t row, int32_t column, int32_t fromRow, int32_t fromColumn) {
+            if (fromRow >= 0 && fromColumn >= 0 && fromRow < kCells && fromColumn < kCells) {
+                const float length = (fromRow != row && fromColumn != column ? 1.4142f : 1.0f) * cell;
+                float& here = room[row * kCells + column];
+                here = std::min(here, room[fromRow * kCells + fromColumn] + length * (fromRow > row && row < kCells / 2 ? kHang : kBend));
+            }
+        };
+
+        for (uint32_t pass = 0; pass < 2; pass++) {
+            for (int32_t row = 0; row < kCells; row++) {
+                for (int32_t column = 0; column < kCells; column++) {
+                    spread(row, column, row, column - 1);
+                    spread(row, column, row - 1, column - 1);
+                    spread(row, column, row - 1, column);
+                    spread(row, column, row - 1, column + 1);
+                }
+            }
+
+            for (int32_t row = kCells; row-- > 0;) {
+                for (int32_t column = kCells; column-- > 0;) {
+                    spread(row, column, row, column + 1);
+                    spread(row, column, row + 1, column + 1);
+                    spread(row, column, row + 1, column);
+                    spread(row, column, row + 1, column - 1);
+                }
+            }
+        }
+
+        const View& stood = views[0];
+        std::vector<float> far(vertexCount, 0.0f);
+        std::map<std::array<float, 3>, uint32_t> places;    // vertices in the same place are one, or strands would open
+        std::vector<uint32_t> same(vertexCount, UINT32_MAX);
+
+        for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+            const M2SkinSection& section = skin.m_skinSections[i];
+
+            for (uint32_t j = section.m_vertexStart; section.m_skinSectionId == look && usable(section) && j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++) {
+                const uint32_t v = skin.m_vertices[j];
+                uint32_t at[4];
+                float share[4], surface = 0.0f, sum = 0.0f;
+
+                if (v >= vertexCount || done[v] || same[v] != UINT32_MAX) {
+                    continue;
+                }
+
+                const C3Vector& bind = data.m_vertices[v].m_position;
+                same[v] = places.insert({{bind.x, bind.y, bind.z}, v}).first->second;
+                const C3Vector& p = stood.at[v];
+
+                if (same[v] != v || p.z >= grid.bottom + (kCells - 1) * cell || !grid.Around(p.y, std::max(p.z, grid.bottom + cell), at, share)) {
+                    continue;
+                }
+
+                for (uint32_t k = 0; k < 4; k++) {
+                    far[v] += share[k] * room[at[k]];
+
+                    if (stood.body[at[k]] > kNowhere) {
+                        surface += share[k] * stood.body[at[k]];
+                        sum += share[k];
+                    }
+                }
+
+                const float ahead = sum > 0.0f ? (p.x - surface / sum) / size : 1.0f;
+                far[v] = far[v] < kFree ? far[v] * std::min(std::max(1.0f + ahead / kInside, 0.0f), 1.0f) : 0.0f;
+            }
+        }
+
+        // Between the corners of a triangle the skin can still come through: not so far back where it would.
+        bool missed = true;
+
+        for (uint32_t pass = 0; missed && pass < kClearPasses; pass++) {
+            missed = false;
+
+            for (uint32_t i = 0; i < skin.m_skinSections.m_count; i++) {
+                const M2SkinSection& section = skin.m_skinSections[i];
+
+                for (uint32_t t = section.IndexStart(); section.m_skinSectionId == look && usable(section) && t + 2 < uint32_t(section.IndexStart()) + section.m_indexCount; t += 3) {
+                    const uint32_t v[3] = {skin.m_vertices[skin.m_indices[t]], skin.m_vertices[skin.m_indices[t + 1]], skin.m_vertices[skin.m_indices[t + 2]]};
+
+                    if (std::max(std::max(v[0], v[1]), v[2]) >= vertexCount || same[v[0]] == UINT32_MAX || same[v[1]] == UINT32_MAX || same[v[2]] == UINT32_MAX) {
+                        continue;
+                    }
+
+                    float* const back[3] = {&far[same[v[0]]], &far[same[v[1]]], &far[same[v[2]]]};
+
+                    for (const View& view : views) {
+                        constexpr int32_t parts = 6;
+
+                        for (int32_t a = 0; a <= parts && *back[0] + *back[1] + *back[2] > 0.0f; a++) {
+                            for (int32_t b = 0; a + b <= parts; b++) {
+                                const float w[3] = {a / float(parts), b / float(parts), (parts - a - b) / float(parts)};
+                                const C3Vector p = Add(Add(Mul(view.at[v[0]], w[0]), Mul(view.at[v[1]], w[1])), Mul(view.at[v[2]], w[2]));
+                                uint32_t at[4];
+                                float share[4], body = kNowhere;
+
+                                if (!grid.Around(p.y, p.z, at, share)) {
+                                    continue;
+                                }
+
+                                for (uint32_t k : at) {
+                                    body = std::max(body, view.body[k]);
+                                }
+
+                                const float gone = w[0] * *back[0] + w[1] * *back[1] + w[2] * *back[2];
+                                const float missing = std::min(gone, body + 0.5f * kRest * size - view.spare - p.x + gone);
+
+                                if (p.x > body && missing > 0.0001f * size) {
+                                    const float whole = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+                                    missed = true;
+
+                                    for (uint32_t k = 0; k < 3; k++) {
+                                        *back[k] = std::max(*back[k] - missing * w[k] / whole, 0.0f);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        const std::vector<C44Matrix>& pose = *std::find_if(poses.begin(), poses.end(), [&](const std::vector<C44Matrix>& p) { return p.size() == bones; });
+
+        for (uint32_t v = 0; v < vertexCount; v++) {
+            if (same[v] == UINT32_MAX) {
+                continue;
+            }
+
+            done[v] = 1;
+
+            // From the chest to where the vertex is in its own bind pose.
+            M2Vertex& vertex = data.m_vertices[v];
+            C44Matrix blend;
+
+            for (uint32_t n = 0; n < 16; n++) {
+                (&blend.a0)[n] = 0.0f;
+
+                for (uint32_t k = 0; k < 4; k++) {
+                    if (vertex.m_weights.b[k] && vertex.m_indices.b[k] < bones) {
+                        (&blend.a0)[n] += (&pose[vertex.m_indices.b[k]].a0)[n] * (vertex.m_weights.b[k] / 255.0f);
+                    }
+                }
+            }
+
+            const float volume = blend.Determinant();
+
+            if (far[same[v]] > 0.0f && fabsf(volume) > 0.1f) {
+                vertex.m_position = Add(vertex.m_position, Turn(Turn(C3Vector(-far[same[v]], 0.0f, 0.0f), stood.chest), blend.Inverse(volume)));
+            }
+        }
+    }
 }
 
 void M2SoftRig::Drape(const M2Data& data, const M2SkinProfile& skin, const std::vector<std::vector<C44Matrix>>& poses) {

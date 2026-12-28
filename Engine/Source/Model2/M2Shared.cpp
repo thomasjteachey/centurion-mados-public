@@ -1369,7 +1369,9 @@ void CM2Shared::AddCloth() {
 
     // Claude SOFT
     if (soft.Find(M2SoftRig::KindOf(this->m_fileName), *data, *skin)) {
-        soft.Drape(*data, *skin, M2SoftRig::Poses(*data));
+        const std::vector<std::vector<C44Matrix>> poses = M2SoftRig::Poses(*data);
+        soft.Settle(*data, *skin, poses);
+        soft.Drape(*data, *skin, poses);
     }
 
     M2ClothRig* rig = M2ClothRig::Build(*data, *skin, mesh, &soft);
