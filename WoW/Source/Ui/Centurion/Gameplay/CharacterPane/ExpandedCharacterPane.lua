@@ -6,7 +6,10 @@ local LEFT_WIDTH, RIGHT_WIDTH, HEIGHT = 398, 233, 488;
 local ROW_WIDTH, ROW_HEIGHT = 193, 22;
 local TOP_CONTROL_Y = -16;
 local SIDEBAR_TAB_SIZE = 42;
-local SIDEBAR_TAB_Y = -12;
+-- The window's border covers the sidebar's first 18 units. The icons and the
+-- level line stand in what is left of the banner, with the same gap around them.
+local SIDEBAR_TAB_Y = -22;
+local LEVEL_TEXT_Y = -65;
 local SIDEBAR_TABS = { "stats", "gear", "titles", "pet" };
 local ASSETS = "Interface\\Centurion\\ForeverPane\\Forever\\";
 local ART = CenturionForeverCharacterArt;
@@ -69,6 +72,25 @@ local function Sprite(parent, key, layer, width, height, point, x, y)
 	Size(texture, width, height);
 	texture:SetPoint(point, parent, point, x, y);
 	return texture;
+end
+
+-- A picture used as a frame: its corners keep their shape, and what lies between
+-- them is drawn out to the wanted size. `cut` is a corner's size in the picture.
+local function FrameSprite(parent, key, layer, width, height, x, y, corner, cut)
+	local path, left, top, right, bottom, fileWidth, fileHeight = unpack(ART[key]);
+	local columns = { { 0, corner, left, left + cut }, { corner, width - 2 * corner, left + cut, right - cut },
+		{ width - corner, corner, right - cut, right } };
+	local lines = { { 0, corner, top, top + cut }, { corner, height - 2 * corner, top + cut, bottom - cut },
+		{ height - corner, corner, bottom - cut, bottom } };
+	for _, line in ipairs(lines) do
+		for _, column in ipairs(columns) do
+			local texture = parent:CreateTexture(nil, layer);
+			texture:SetTexture(ASSETS..path);
+			texture:SetTexCoord(column[3] / fileWidth, column[4] / fileWidth, line[3] / fileHeight, line[4] / fileHeight);
+			Size(texture, column[2], line[2]);
+			texture:SetPoint("TOPLEFT", x + column[1], y - line[1]);
+		end
+	end
 end
 
 local function Tip(button, text)
@@ -523,18 +545,18 @@ end
 
 local function CreateTitleManager()
 	-- Forever's TitleManagerPane and PlayerTitleButtonTemplate on 3.3.5 frames.
-	local paneHeight, rowWidth, rowHeight = HEIGHT - 24 - 85, 169, 22;
+	local paneHeight, rowHeight = HEIGHT - 24 - 85, 22;
+	-- The list fills the frame from side to side, less the scroll bar when there is one.
+	local fullWidth, scrollWidth = RIGHT_WIDTH - 25, RIGHT_WIDTH - 40;
 	local scrollHeight = paneHeight - 38;
 	titlePane = CreateFrame("Frame", "CenturionForeverTitleManagerPane", sidebar);
 	Size(titlePane, RIGHT_WIDTH, paneHeight);
 	titlePane:SetPoint("TOPLEFT", 0, -85);
-	local border = Sprite(titlePane, "TitleInsideFrame", "BORDER", RIGHT_WIDTH - 5, paneHeight,
-		"TOPLEFT", 1, 1);
-	border:SetPoint("BOTTOMRIGHT", titlePane, "BOTTOMRIGHT", -4, 2);
+	FrameSprite(titlePane, "TitleInsideFrame", "BORDER", RIGHT_WIDTH - 5, paneHeight - 1, 1, 1, 53, 106);
 
 	local scroll = CreateFrame("ScrollFrame", nil, titlePane);
-	Size(scroll, RIGHT_WIDTH - 40, scrollHeight);
-	scroll:SetPoint("TOPLEFT", 10, -8);
+	Size(scroll, scrollWidth, scrollHeight);
+	scroll:SetPoint("TOPLEFT", 10, -10);
 	scroll:EnableMouseWheel(true);
 	local content = CreateFrame("Frame", nil, scroll);
 	Size(content, scroll:GetWidth(), scrollHeight);
@@ -558,9 +580,13 @@ local function CreateTitleManager()
 		local row = CreateFrame("Button", nil, content);
 		row:EnableMouse(true);
 		row:RegisterForClicks("LeftButtonUp");
-		Size(row, rowWidth, rowHeight);
+		Size(row, scrollWidth - 2, rowHeight);
 		row:SetPoint("TOPLEFT", 2, -4 - (index - 1) * rowHeight);
-		if index % 2 == 0 then Sprite(row, "StatStripe", "BACKGROUND", rowWidth, rowHeight, "CENTER", 0, 0); end
+		if index % 2 == 0 then
+			local stripe = row:CreateTexture(nil, "BACKGROUND");
+			Paint(stripe, "StatStripe");
+			stripe:SetAllPoints();
+		end
 		row.check = row:CreateTexture(nil, "BORDER");
 		Size(row.check, 16, 16);
 		row.check:SetPoint("LEFT", 8, 0);
@@ -602,16 +628,20 @@ local function CreateTitleManager()
 		end
 		table.sort(titles, function(a, b) return a.name < b.name; end);
 		table.insert(titles, 1, { id = -1, name = PLAYER_TITLE_NONE or NONE or "None" });
+		local contentHeight = math.max(scrollHeight, 4 + #titles * rowHeight);
+		local overflow = contentHeight - scrollHeight;
+		local width = overflow > 0 and scrollWidth or fullWidth;
+		scroll:SetWidth(width);
+		content:SetWidth(width);
 		for index, title in ipairs(titles) do
 			local row = buttons[index] or MakeTitleRow(index);
 			buttons[index] = row;
+			row:SetWidth(width - 2);
 			row.titleId = title.id;
 			row.text:SetText(title.name);
 			row:Show();
 		end
 		for index = #titles + 1, #buttons do buttons[index]:Hide(); end
-		local contentHeight = math.max(scrollHeight, 4 + #titles * rowHeight);
-		local overflow = contentHeight - scrollHeight;
 		content:SetHeight(contentHeight);
 		slider:SetMinMaxValues(0, overflow);
 		slider:SetValue(math.min(slider:GetValue(), overflow));
@@ -632,7 +662,7 @@ local function CreateSidebar()
 	Sprite(sidebar, "StatsBanner", "ARTWORK", RIGHT_WIDTH, 85, "TOPLEFT", 0, 0);
 	Sprite(sidebar, "Divider", "OVERLAY", 10, HEIGHT - 27, "TOPLEFT", -5, -2);
 
-	levelText = Label(sidebar, "GameFontNormalLarge", "TOP", 0, -59);
+	levelText = Label(sidebar, "GameFontNormalLarge", "TOP", 0, LEVEL_TEXT_Y);
 	statTabs = {};
 	local labels = { stats = "Character Stats", gear = EQUIPMENT_MANAGER, titles = TITLES or "Titles", pet = PET or "Pet" };
 	for _, key in ipairs(SIDEBAR_TABS) do
