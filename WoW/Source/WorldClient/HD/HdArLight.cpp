@@ -1,4 +1,5 @@
 #include "WoW/Source/WorldClient/HD/HdArLight.h"
+#include "WoW/Source/WorldClient/HD/HdLightText.h"
 #include "WoW/Source/DB/WowClientDB.h"
 #include "WoW/Source/DB/Rec/LightParamsRec.h"
 #include "WoW/Source/DB/Rec/LightIntBandRec.h"
@@ -39,11 +40,6 @@ namespace {
     int64_t Key(int32_t paramsId, int32_t band) { return (static_cast<int64_t>(paramsId) << 8) | static_cast<uint32_t>(band & 0xFF); }
 
     float Float(uint32_t bits) { float f; std::memcpy(&f, &bits, sizeof f); return f; }
-
-    FILE* Open() {
-        FILE* file = std::fopen("forever_data\\ar_world_light.txt", "rb");
-        return file ? file : std::fopen("..\\..\\forever_data\\ar_world_light.txt", "rb");
-    }
 
     template <class Rec, class Value> bool ReadBand(char* p, Rec& rec, int32_t& paramsId, int32_t& band, Value convert) {
         char* end;
@@ -98,11 +94,11 @@ namespace {
     void Load() {
         if (s_tried) return;
         s_tried = true;
-        FILE* file = Open();
-        s_fileFound = file != nullptr;
-        if (!file) return;
+        HD::LightText file("ar_world_light.txt");
+        s_fileFound = file.Found();
+        if (!s_fileFound) return;
         static char line[16384];
-        while (std::fgets(line, sizeof line, file)) {
+        while (file.Line(line, sizeof line)) {
             char* p = line;
             const char kind = *p;
             if (kind == '#' || kind == '\r' || kind == '\n' || !kind) continue;
@@ -142,7 +138,6 @@ namespace {
                 if (!ReadRow(p)) ++s_bad;
             } else ++s_bad;
         }
-        std::fclose(file);
     }
 
     // arLightInfo: registered at the first world-light lookup (the tables themselves load earlier, with the
