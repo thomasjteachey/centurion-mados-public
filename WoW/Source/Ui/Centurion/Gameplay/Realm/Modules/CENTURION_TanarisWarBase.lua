@@ -4,10 +4,10 @@
 -- loaded before this.
 --
 -- The first version's war has a workshop and a cannon to build. With the tech tree the lower half is the
--- whole base: the Core and every kind of building, each a click away from standing on the field.
+-- whole base: the Cores and every kind of building, each a click away from standing on the field.
 -- Soldiers are not hired here: a building that trains is climbed into, and its own bar hires. While you
--- sit in one, or have it targeted, the console shows who waits there. The Core, and a building that
--- studies, open a page of what there is to learn.
+-- sit in one, or have it targeted, the console shows who waits there. A Core's page also has the next
+-- tier and another Core to build, and a building that studies a page of what there is to learn.
 -- Nothing here knows a building, a soldier or a price: the server sends its tables (T, H, R).
 
 local War = CenturionTanarisWar;
@@ -21,7 +21,9 @@ local tree;                              -- the tech tree is on
 local types, soldiers, techs = {}, {}, {};
 local owned = {};                        -- [building type] = its buildings
 local placed, work = "", {};             -- the server's last word on them: where, and [id] = what goes on
-local tier, known, core = 1, 0, nil;     -- the Core's tier, the techs had (a mask), the Core as a building
+local tier, known = 1, 0;                -- the side's tier, and the techs had (a mask)
+local mines = {};                        -- { x, y, gold, owner, peons }, the home mines first
+local PEONS_A_MINE = 8;
 local page, shownId;                     -- nil: the main page, or a building type; and which one of them
 
 local function Click()
@@ -154,9 +156,7 @@ local function TechLock(tech, building)
 			end
 		end
 	end
-	if ( core and core.tech == tech.id ) then
-		return "Your side is working on it.";
-	elseif ( NeedsTier(tech.tier) ) then
+	if ( NeedsTier(tech.tier) ) then
 		return NeedsTier(tech.tier);
 	elseif ( building and building.tech ) then
 		return "It is busy with something else.";
@@ -190,6 +190,8 @@ for index = 1, 5 do
 	icon:SetPoint("BOTTOMLEFT", index == 1 and 4 or 34 + (index - 2) * 23, 6);
 	strip.icons[index] = icon;
 end
+strip.side = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
+strip.side:SetPoint("TOPRIGHT", -4, -2);
 strip.note = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 strip.note:SetPoint("BOTTOMRIGHT", -4, 10);
 strip:Hide();
@@ -205,11 +207,24 @@ local function Work(building)
 	end
 end
 
-local function DrawStrip(name, building, number, count)
+-- The gold mine that Core stands beside.
+local function MineOf(building)
+	local nearest, best;
+	for _, mine in ipairs(mines) do
+		local away = building.x and (mine.x - building.x) ^ 2 + (mine.y - building.y) ^ 2;
+		if ( away and away < (best or 2500) ) then
+			nearest, best = mine, away;
+		end
+	end
+	return nearest;
+end
+
+local function DrawStrip(name, building, number, count, mine)
 	strip.title:SetText(name..(count > 1 and " "..number.." of "..count or ""));
 	local text, percent = Work(building);
+	strip.side:SetText(mine and building.built == 100 and "Peons "..mine.peons.."/"..PEONS_A_MINE or "");
 	if ( not text ) then
-		strip.note:SetText("Idle");
+		strip.note:SetText(not mine and "Idle" or mine.gold > 0 and mine.gold.." gold left" or "|cffff4030Mine empty|r");
 	else
 		strip.note:SetText(building.queue[1] and percent.."%" or text.."  "..percent.."%");
 	end
@@ -258,7 +273,7 @@ local function Trainees(info)
 			table.insert(names, soldiers[id].name);
 		end
 	end
-	return #names > 0 and "\n\n|cffffffffTrains: "..table.concat(names, ", ")..".|r Right-click it to climb in and hire them from its bar." or "";
+	return #names > 0 and "\n\n|cffffffffTrains: "..table.concat(names, ", ")..".|r Right-click it to climb in: its bar has "..(#names > 1 and "them." or "it.") or "";
 end
 
 local function BuildButton(button, info)
@@ -273,7 +288,8 @@ local function BuildButton(button, info)
 			Send("CANNON");
 		end
 	end, function()
-		local how = info.spell > 0 and "\n\nClick, then click the ground where it should stand: its door opens toward you." or "";
+		local how = info.type == CORE and "\n\nClick, then click level ground beside a free gold mine."
+			or info.spell > 0 and "\n\nClick, then click the ground where it should stand: its door opens toward you." or "";
 		Tooltip(info.name, info.about..Trainees(info)..how..Seconds(info.seconds)..Red(BuildLock(info)), info.cost);
 	end);
 	button.count:SetText(#list > 0 and #list or "");
@@ -293,16 +309,24 @@ local function Furthest(list)
 end
 
 local function DrawMain()
+	local cores = owned[CORE] or {};
+	if ( not types[CORE] ) then
+		return;                          -- the server's tables are still coming
+	end
 	local at = 8;
 	local function Next()
 		at = at + 1;
 		return cells[at];
 	end
-	local button = Fill(Next(), War.CORE.icon, nil, true, function() Open(CORE, core.id); end, function()
-		Tooltip(War.CORE.name, War.CORE.about.."\n\nClick to see what it can grow into.");
+	local button = Fill(Next(), types[CORE].icon, nil, cores[1] ~= nil, function()
+		if ( cores[1] ) then
+			Open(CORE, Idlest(cores).id);
+		end
+	end, function()
+		Tooltip(types[CORE].name, types[CORE].about.."\n\nYour side is at its "..TIERS[tier].." tier. Click for the next one, and to build another Core.");
 	end);
-	button.count:SetText(tier);
-	Progress(button, Furthest({ core }));
+	button.count:SetText(#cores > 0 and #cores or "");
+	Progress(button, Furthest(cores));
 	for type = 1, 15 do
 		local info, list = types[type], owned[type] or {};
 		if ( info and at < #cells ) then
@@ -324,8 +348,7 @@ local function BackButton()
 end
 
 local function DrawPage(type)
-	local info = type == CORE and War.CORE or types[type];
-	local list = type == CORE and { core } or owned[type] or {};
+	local info, list = types[type], owned[type] or {};
 	local building, number = nil, 0;
 	for index, other in ipairs(list) do
 		if ( other.id == shownId ) then
@@ -347,14 +370,15 @@ local function DrawPage(type)
 		Tooltip(info.name, info.about..Trainees(info)..(#list > 1 and "\n\nClick for the next one." or ""));
 	end);
 	self.count:SetText(type == CORE and tier or "");
+	local ladder = trains and type == CORE;      -- its techs come one after the other: only the next is shown
 	Light(self, building ~= nil);
 
-	local at = trains and 13 or 1;
+	local at = trains and 14 or 1;
 	for id = 0, 31 do
 		local tech = techs[id];
-		if ( tech and tech.at == type ) then
+		local done = tech and Has(id);
+		if ( tech and tech.at == type and not (ladder and (at > 14 or done and techs[id + 1] and techs[id + 1].at == type)) ) then
 			at = at + 1;
-			local done = Has(id);
 			local lock = not done and TechLock(tech, building);
 			local button = Fill(cells[at], tech.icon, not done and tech.cost or nil, done or not lock, function()
 				if ( done ) then
@@ -378,14 +402,12 @@ local function DrawPage(type)
 		end
 	end
 	if ( building ) then
-		DrawStrip(info.name, building, number, #list);
+		DrawStrip(info.name, building, number, #list, type == CORE and MineOf(building) or nil);
 		for column = 1, 4 do
 			War.sockets[3][column]:Hide();
 		end
 	end
-	if ( type ~= CORE ) then
-		BuildButton(CellAt(trains and 2 or 1, 4), info);
-	end
+	BuildButton(CellAt(trains and 2 or 1, 4), info);
 	BackButton();
 end
 
@@ -423,7 +445,7 @@ function War.DrawBase()
 	end
 	-- the squads and the orders are the main page's
 	for _, button in ipairs(War.orderButtons) do
-		if ( tree and page and (page == CORE or types[page].trains == 0) ) then
+		if ( tree and page and types[page] and types[page].trains == 0 ) then
 			button:Hide();
 		else
 			button:Show();
@@ -445,16 +467,13 @@ function War.StartBase(line, again)
 	workshopSpell = tonumber(id);
 	costs = { workshop = tonumber(workshopCost), cannon = tonumber(cannonCost) };
 	tree = techTree == "1";
+	War.money = tree and "gold" or "supplies";
 	if ( not again ) then
 		types, soldiers, techs = {}, {}, {};
 		page, shownId = nil, nil;
-		owned, placed, work, core, tier, known = {}, "", {}, nil, 1, 0;
+		owned, placed, work, tier, known, mines = {}, "", {}, 1, 0, {};
 	end
-	core = core or { id = 0, built = 100, queue = {} };
 end
-
-War.CORE = { type = CORE, name = "Core", icon = "INV_Misc_Head_ClockworkGnome_01", trains = 0, tier = 1, cap = 1, cost = 0, seconds = 0,
-	about = "If it falls, your side loses. It grows through three tiers, and each opens more of your base." };
 
 function War.on.T(line)
 	local type, letter, needs, cost, seconds, cap, id, trains, name, icon, about = strsplit(":", line, 11);
@@ -478,21 +497,31 @@ function War.on.R(line)
 end
 
 function War.on.K(line)
-	local now, mask, id, tech, percent = strsplit(":", line);
+	local now, mask = strsplit(":", line);
 	tier, known = tonumber(now), tonumber(mask);
-	tech = tonumber(tech);
-	core = { id = tonumber(id), built = 100, queue = {}, tech = tech > 0 and tech - 1 or nil, techDone = tonumber(percent) };
 	War.Refresh();
+end
+
+function War.on.M(line)
+	mines = {};
+	for x, y, gold, owner, peons in string.gmatch(line, "(%-?%d+),(%-?%d+),(%d+),(%u),(%d+)") do
+		table.insert(mines, { x = tonumber(x), y = tonumber(y), gold = tonumber(gold), owner = owner, peons = tonumber(peons) });
+	end
+	if ( page == CORE ) then
+		War.DrawBase();
+	end
 end
 
 -- What the side has built. The map draws the same line: every letter but C is something to work in.
 local function SetOwned()
 	owned = {};
-	for letter, id in string.gmatch(placed, "(%u),%-?%d+,%-?%d+,(%d+)") do
+	for letter, x, y, id in string.gmatch(placed, "(%u),(%-?%d+),(%-?%d+),(%d+)") do
 		for type, info in pairs(types) do
 			if ( info.letter == letter ) then
 				owned[type] = owned[type] or {};
-				table.insert(owned[type], work[id] or { id = tonumber(id), built = 100, queue = {} });
+				local building = work[id] or { id = tonumber(id), built = 100, queue = {} };
+				building.x, building.y = tonumber(x), tonumber(y);
+				table.insert(owned[type], building);
 			end
 		end
 	end
@@ -587,9 +616,6 @@ end
 -- Which of your side's buildings a guid is, and its kind.
 local function BuildingOf(guid)
 	local id = guid and tonumber(string.sub(guid, -6), 16);
-	if ( id and core and core.id == id ) then
-		return CORE, id;
-	end
 	for type, list in pairs(owned) do
 		for _, building in ipairs(list) do
 			if ( building.id == id ) then
@@ -608,7 +634,7 @@ events:SetScript("OnEvent", function(self, event, unit)
 		return;
 	end
 	if ( event == "UNIT_EXITED_VEHICLE" ) then
-		if ( unit == "player" and page and page ~= CORE and types[page].trains > 0 ) then
+		if ( unit == "player" and page and types[page].trains > 0 ) then
 			Open(nil);
 		end
 		return;
@@ -623,8 +649,34 @@ events:SetScript("OnEvent", function(self, event, unit)
 	elseif ( event == "PLAYER_TARGET_CHANGED" and UnitExists("target") and not UnitIsPlayer("target") and UnitIsFriend("player", "target") ) then
 		type, id = BuildingOf(UnitGUID("target"));
 	end
-	if ( type and (type == CORE or types[type].trains > 0 or types[type].studies) ) then
+	if ( type and (types[type].trains > 0 or types[type].studies) ) then
 		Open(type, id);
+	end
+end);
+
+-- How much gold is left stands under a mine's name. The nearest one is meant: the server says how far
+-- the player is from the Cores of the start and from the five other mines.
+local nearestMine;
+local KeepDistances = War.on.D;
+function War.on.D(line)
+	local best, row = nil, 0;
+	for yards in string.gmatch(line, "%-?%d+,(%d+)") do
+		row, yards = row + 1, tonumber(yards);
+		if ( yards < (best or 1e6) ) then
+			best = yards;
+			nearestMine = row > 2 and row or (row == 1) == (War.side == 0) and 1 or 2;
+		end
+	end
+	KeepDistances(line);
+end
+
+GameTooltip:HookScript("OnShow", function(self)
+	local mine = War.side and tree and nearestMine and mines[nearestMine];
+	if ( mine and GameTooltipTextLeft1:GetText() == "Gold Mine" and not self:GetUnit() ) then
+		self:AddLine(mine.gold > 0 and mine.gold.." gold left" or "Empty", 1, 1, 1);
+		self:AddLine(mine.owner == "O" and "Your side works it: "..mine.peons.." of "..PEONS_A_MINE.." peons."
+			or mine.owner == "E" and "The enemy works it." or "Free: build a Core beside it.", 0.7, 0.7, 0.7);
+		self:Show();
 	end
 end);
 

@@ -10,11 +10,15 @@
 --     RTS:OFF
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<places that train>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
+--          :<own Cores>:<enemy Cores>   the % is of the Core under attack, or else of the weakest
+--     RTS:M:<x>,<y>,<gold left>,<whose Core is there: O, E, N>,<your side's peons at work>;...   the gold mines,
+--          with the tech tree: each side's home mine, then one at each well's place; as your side last saw them
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
---     RTS:B:<letter>,<x>,<y>,<id>[,<rally x>,<rally y>];...   what your side has built
+--     RTS:B:<letter>,<x>,<y>,<id>[,<rally x>,<rally y>];...   what your side has built;
+--          with the tech tree the Cores too, letter K
 --     RTS:W:<id>,<built %>,<soldiers waiting there, dots between, or ->,<first one's %>,<tech worked on + 1, or 0>
 --          ,<its %>;...   the buildings with something going on, with the tech tree
---     RTS:K:<the Core's tier>:<techs had, a mask>:<its id>:<tech worked on + 1, or 0>:<its %>   with the tech tree
+--     RTS:K:<the side's tier>:<techs had, a mask>:<id of the Core at work on the next>:<tech worked on + 1, or 0>:<its %>   with the tech tree
 --     RTS:G:<likewise>;...   the enemy's buildings your side sees, without rally points
 --     RTS:U:<part><parts>:<soldier>...   your soldiers, 9 letters each, all numbers in digits of 36:
 --          id (2), x and y (2 each, steps of 2 yards from -9600 -4700), kind 0-2 * 12 + class (1),
@@ -54,6 +58,7 @@ War.ICON = ICON;
 War.ART, War.HOLE, War.OWN, War.ENEMY, War.NOBODY = ART, HOLE, OWN, ENEMY, NOBODY;
 War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
 War.supplies = 0;                        -- to spend
+War.money = "supplies";                  -- what it is called: gold with the tech tree
 War.on = {};                             -- [letters] = function(rest): one for each line of the server's a file reads
 War.sockets = {};                        -- [row][column] of the card
 War.orderButtons = {};                   -- the main page's own, hidden while another page is open
@@ -124,7 +129,7 @@ local function Tooltip(title, body, cost, beside)
 	GameTooltip:SetText(title, 1, 0.82, 0);
 	if ( cost ) then
 		local short = War.supplies < cost;
-		GameTooltip:AddLine(cost.." supplies", 1, short and 0.2 or 1, short and 0.2 or 1);
+		GameTooltip:AddLine(cost.." "..War.money, 1, short and 0.2 or 1, short and 0.2 or 1);
 	end
 	GameTooltip:AddLine(body, 1, 1, 1, true);
 	GameTooltip:Show();
@@ -156,8 +161,12 @@ end
 local function TopTip(field, title, body)
 	field:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -8);
-		GameTooltip:SetText(title, 1, 0.82, 0);
-		GameTooltip:AddLine(body, 1, 1, 1, true);
+		local head, text = title, body;
+		if ( type(title) == "function" ) then
+			head, text = title();
+		end
+		GameTooltip:SetText(head, 1, 0.82, 0);
+		GameTooltip:AddLine(text, 1, 1, 1, true);
 		GameTooltip:Show();
 	end);
 end
@@ -182,7 +191,12 @@ end
 local ownCore = CoreField(14, "Your Core", OWN);
 TopTip(ownCore, "Your Core", "If it falls, your side loses.");
 local supplyField = Field(142, 104, "INV_Misc_Coin_02");
-TopTip(supplyField, "Supplies", "They pay for soldiers and buildings. Your Core brings some in, and every well your side holds brings more. The green number is what comes in a minute.");
+TopTip(supplyField, function()
+	if ( War.money == "gold" ) then
+		return "Gold", "It pays for everything. Peons carry it from a gold mine to the Core beside it, and a mine runs dry in the end: build a Core at the next one in time. The green number is what comes in a minute.";
+	end
+	return "Supplies", "They pay for soldiers and buildings. Your Core brings some in, and every well your side holds brings more. The green number is what comes in a minute.";
+end);
 local armyField = Field(254, 104, "INV_Misc_GroupLooking");
 TopTip(armyField, "Army", "The soldiers you have, and the most you can have. In brackets: still on their way.");
 local enemyCore = CoreField(366, "Enemy Core", ENEMY);
