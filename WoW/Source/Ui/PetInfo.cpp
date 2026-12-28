@@ -756,6 +756,14 @@ void CGPetInfo::SetPetOrders(uint32_t orders) {
     FrameScript_SignalEvent(SCRIPT_EVENT_PET_BAR_UPDATE, nullptr);
 }
 
+// The player sits in a unit that is not theirs and whose bar they are shown: a
+// building of the War for Tanaris, or a gunner's seat. Its spells are cast
+// through it (CMSG_PET_CAST_SPELL), which the server allows from such a seat.
+static bool BorrowsVehicleBar(CGPlayer_C* player) {
+    uint64_t vehicle = CGPetInfo::GetPet(0).m_guid;
+    return vehicle && player->GetTransportGUID() == vehicle && player->GetFarSightGuid() == vehicle;
+}
+
 // VERIFY: d8b1283c manual
 // OFFSET: 0x005D3E80
 bool CGPetInfo::PetActionsUsable(bool ignoreControl) {
@@ -767,6 +775,10 @@ bool CGPetInfo::PetActionsUsable(bool ignoreControl) {
 
     if (player->GetFarSightGuid() && player->GetFarSightGuid() != CGPetInfo::GetPet(0).m_guid) {
         return false;
+    }
+
+    if (BorrowsVehicleBar(player)) {
+        return true;
     }
 
     for (uint32_t i = 0; i < s_pets.m_count; i++) {
@@ -865,7 +877,7 @@ void CGPetInfo::SendPetAction(const PetAction& action, const WOWGUID& target, in
                 }
             }
 
-            if (!(spell.m_attributesExD & 0x20) && player->GetPossessedUnit() != pet) {
+            if (!(spell.m_attributesExD & 0x20) && player->GetPossessedUnit() != pet && !BorrowsVehicleBar(player)) {
                 Spell_C_StartSpellCooldown(&spell, pet);
                 break;
             }

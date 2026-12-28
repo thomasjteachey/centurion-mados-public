@@ -82,6 +82,18 @@ local surnamePools = {
         "Starforge", "Sunmantle", "Templeward", "Truelight", "Voidbane", "Warpstrider", "Wayfinder",
         "Wisdomlight",
     },
+    SKYBORNE = {
+        "Arcwhisper", "Aurasong", "Cloudreader", "Dawnscribe", "Eldersky", "Farheart", "Glyphwind", "Highquill",
+        "Highstar", "Leylight", "Leysinger", "Loreweaver", "Mistscribe", "Moonquill", "Runesky", "Scrollkeeper",
+        "Silverquill", "Skyscholar", "Spellwind", "Spirewatch", "Starquill", "Starscribe", "Stillwind",
+        "Sunquill", "Veilreader", "Wardlight", "Windscribe", "Wisewing",
+    },
+    WINDSHAPER = {
+        "Airdancer", "Breezeborn", "Cloudcaller", "Cloudstrider", "Downbreeze", "Drifthaven", "Fairwind",
+        "Farwing", "Featherfall", "Galeheart", "Galesinger", "Galewing", "Highfeather", "Mistwing", "Rainsong",
+        "Skycaller", "Skydancer", "Skywarden", "Softgale", "Stormglide", "Stormsight", "Swiftgale",
+        "Thunderwing", "Whisperwind", "Windcaller", "Windrider", "Windsworn", "Zephyrsong",
+    },
 }
 
 local function SurnamesEnabled()
