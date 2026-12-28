@@ -395,7 +395,6 @@ function War.BindKeys(on)
 	if ( on == bound ) then
 		return;
 	end
-	bound = on;
 	if ( on ) then
 		for key, button in pairs(keys) do
 			button.held = nil;
@@ -404,6 +403,9 @@ function War.BindKeys(on)
 	else
 		ClearOverrideBindings(War.console);
 	end
+	-- What it is now, not what was asked: in a fight the game refuses both once an addon has touched
+	-- the console. Then it is tried again until it is so.
+	bound = string.find(GetBindingAction("S", true), "^CLICK CenturionTanarisWarKey") and true or nil;
 end
 War.console:HookScript("OnHide", function() War.BindKeys(false); War.EndMode(); end);
 
