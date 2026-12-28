@@ -282,6 +282,9 @@ bool Refresh(uint32_t previous, uint32_t requested) {
     std::apply([&](auto&... tables) {
         (tables.Apply(previous, requested), ...);
     }, VariantTables());
+    if (changed & Models) {
+        ApplyRealmPlayerModels(requested);
+    }
     if (changed & HD_Players) {
         CCharacterComponent::RefreshSectionLookup();
     }
