@@ -9,6 +9,7 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Object/ObjectClient/SwingGuard.h"
 #include "WoW/Source/WowServices/HMAC.h"
 
 // STATIC: 0x00AD2ED0
@@ -276,6 +277,7 @@ int32_t NetClient::ProcessMessage(uint32_t timeReceived, CDataStore* msg, int32_
     uint16_t msgId;
     msg->Get(msgId);
     this->ValidateMessageId(msgId);
+    SwingGuard::OnMessage(msgId);
 
     if (msgId < NUM_MSG_TYPES && this->m_handlers[msgId]) {
         return this->m_handlers[msgId](this->m_handlerParams[msgId], static_cast<NETMESSAGE>(msgId), timeReceived, msg);

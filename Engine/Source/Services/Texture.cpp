@@ -108,6 +108,15 @@ static TSExplicitList<CGxTexCache, offsetof(CGxTexCache, m_link)> s_gxTexCache[6
 static TSExplicitList<CMipBitsCache, offsetof(CMipBitsCache, m_link)> s_mipBitsCache[6][6][2];
 
 // INLINED
+// TextureGxCacheClear drops whole lists: without this every texture that waited for reuse stayed on the card for good
+// (thousands per long teleport, until Vulkan's 65,536 images were used up and the ground went missing).
+CGxTexCache::~CGxTexCache() {
+    if (this->m_gxTex) {
+        GxTexDestroy(this->m_gxTex);
+    }
+}
+
+// INLINED
 HASHKEY_TEXTUREFILE::HASHKEY_TEXTUREFILE() {
     this->m_filename = nullptr;
     this->m_anyTexFlags = 0;

@@ -2754,6 +2754,9 @@ void DayNight::SetColors() {
     DayNight::g_sunGlare.m_color = sunColor;
     DayNight::g_planets.m_moon.m_color = sunColor;
     DayNight::g_moonGlare.m_color = sunColor;
+    // Centurion, from the old launcher's Wow.exe patches: the original never gives the second moon, the
+    // Blue Child, a colour, so it is drawn fully transparent. Set here, it also comes back after a storm.
+    DayNight::g_planets.m_moon2.m_color = CImVector(0xFF, 0xFF, 0xFF, 0xFF);
 
     if (info.m_flashBlend != 0.0f) {
         CImVector flash = info.m_flashColor;

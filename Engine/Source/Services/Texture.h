@@ -31,6 +31,9 @@ class CGxTexCache {
     /* 0004 */ uint32_t m_time;
     /* 0008 */ uint32_t m_size;
     /* 000C */ TSLink<CGxTexCache> m_link;
+
+    // INLINED (0x004B73E0, the list's Clear, destroys the texture before it frees the node)
+    ~CGxTexCache();
 };
 
 struct HASHKEY_TEXTUREFILE {

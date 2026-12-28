@@ -125,7 +125,9 @@ static int32_t Script_CheckInbox(lua_State* L) {
         return 0;
     }
 
-    CGMailInfo::m_nextUpdateTime = now + 60000;
+    // Centurion, from the old launcher's Wow.exe patches: the original kept a list for 60 seconds, so
+    // new mail did not show before that or a relog. m_commandPending still allows one request at a time.
+    CGMailInfo::m_nextUpdateTime = now + 1;
     CGMailInfo::m_commandPending = 1;
     CDataStore msg;
     msg.Put(static_cast<uint32_t>(CMSG_MAIL_GET_LIST));

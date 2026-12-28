@@ -17,6 +17,7 @@ Realm/Modules/BPlusBeastTrainingTradeSkill.lua
 Realm/Modules/BPlusItemQualityColors.lua
 Realm/Modules/BPlusHiddenAuras.lua
 Realm/Modules/BPlusPVPPortraitFix.lua
+Realm/Modules/CenturionPvpBgArt.lua
 Realm/Modules/CenturionChatFilters.lua
 Realm/Modules/CenturionGamePadHUD.lua
 Realm/Modules/CenturionGamePadRadialArt.lua
