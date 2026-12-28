@@ -418,6 +418,7 @@ class CGUnit_C : public CGObject_C, public CGUnit {
     int32_t IsHighlightSuppressed() const override;
     CM2Model* GetObjectModel() const override;
     float GetBaseAlpha() const override;
+    bool IsTransport() const override;
     int32_t IsQuestGiver() const override;
     void UpdateInteractIcon() override;
     void UpdateInteractIconAttach() override;
