@@ -1,4 +1,4 @@
-"""Exercise the Forever side tab and its live companion list with Lua 5.1."""
+"""Exercise Forever character tabs and the live companion list with Lua 5.1."""
 from pathlib import Path
 
 from lupa.lua51 import LuaRuntime
@@ -16,12 +16,18 @@ function CreateFrame(kind, name, parent)
     if name then _G[name] = f end
     return f
 end
-for name in ("EnableMouse EnableMouseWheel SetPoint SetAllPoints SetFrameLevel SetJustifyH SetJustifyV " ..
-    "SetTexCoord SetTextColor SetStatusBarTexture SetAlpha SetCheckedTexture SetThumbTexture " ..
+for name in ("EnableMouse EnableMouseWheel SetAllPoints SetFrameLevel SetJustifyH SetJustifyV " ..
+    "SetTextColor SetStatusBarTexture SetAlpha SetCheckedTexture SetThumbTexture " ..
     "SetOrientation SetValueStep RegisterForClicks RegisterForDrag ClearModel"):gmatch("%S+") do
     methods[name] = noop
 end
-function methods:CreateTexture() return CreateFrame("Texture", nil, self) end
+function methods:CreateTexture(_, layer)
+    local t = CreateFrame("Texture", nil, self)
+    t.layer = layer
+    return t
+end
+function methods:SetPoint(...) self.point = {...} end
+function methods:SetTexCoord(...) self.uv = {...} end
 function methods:CreateFontString() return CreateFrame("Font", nil, self) end
 function methods:GetFrameLevel() return 1 end
 function methods:Show() self.shown = true end
@@ -116,16 +122,105 @@ assert(native == "PetPaperDollFrame")
 """
 
 
-def test_forever_collections():
+def run_pane_checks(checks):
     lua = LuaRuntime()
     lua.execute(STUBS)
     for path in (PANE / "ForeverCharacterArt.lua", PANE / "ForeverCharacterSubpanes.lua",
                  GAME / "Realm/Modules/CenturionGamePadRadialArt.lua"):
         lua.execute(path.read_text(encoding="utf-8-sig"), name="@" + str(path))
     source = (PANE / "ExpandedCharacterPane.lua").read_text(encoding="utf-8-sig")
-    lua.execute(source + "\n" + CHECKS)
+    lua.execute(source + "\n" + checks)
+
+
+def test_forever_collections():
+    run_pane_checks(CHECKS)
+
+
+def test_forever_tab_hover():
+    run_pane_checks("""
+window, preview, headerName = CreateFrame("Frame"), CreateFrame("Frame"), CreateFrame("Font")
+subpanes = {Select=function() end}
+UpdateModeWidth, CreateStats, CreateTitleManager = function() end, function() end, function() end
+function UnitPVPName() return "Player" end
+function UnitExists() return true end
+GameTooltip = CreateFrame("Tooltip")
+function GameTooltip:SetOwner(owner, anchor, x, y)
+    self.owner, self.anchor, self.x, self.y = owner, anchor, x, y
+end
+function GameTooltip_Hide() GameTooltip:Hide() end
+local function layer(button, name)
+    for _, t in ipairs(frames) do
+        if t.parent == button and t.layer == name then return t end
+    end
+end
+CreateModeTabs()
+for i, key in ipairs({"character","reputation","skills","pvp","currency","statistics","collections"}) do
+    local button = modeTabs[key]
+    assert(button.height == 55 and button.point[3] == -(i-1)*57)
+    local base, hover = layer(button, "BACKGROUND"), layer(button, "HIGHLIGHT")
+    local icon, selected = layer(button, "ARTWORK"), layer(button, "OVERLAY")
+    assert(base.uv[1] == ART.SideTab[2]/1024 and hover.uv[1] == ART.SideHover[2]/1024)
+    assert(selected.uv[1] == ART.SideSelected[2]/1024 and selected.shown == (key == "character"))
+    -- Check the clipped interior at double resolution, including the beveled corners.
+    local widths = {}
+    for _, part in ipairs(button.iconParts) do
+        assert(part.layer == "ARTWORK" and part.point[4] == 2)
+        local first = 60 - 2 * part.point[5]
+        for y = first, first + 2 * part.height - 1 do
+            assert(not widths[y])
+            widths[y] = 2 * part.width
+        end
+    end
+    for y = 0, 119 do
+        local edge = math.min(y, 119-y)
+        assert(widths[y] == (edge >= 16 and math.min(89, 59 + edge) or nil))
+    end
+    local normal, highlight, u = base.uv, hover.uv, icon.uv[1]
+    button:OnEnter()
+    assert(GameTooltip.shown and GameTooltip.owner == button and GameTooltip.text == modeNames[key])
+    assert(GameTooltip.anchor == "ANCHOR_RIGHT" and GameTooltip.x == -4 and GameTooltip.y == -4)
+    assert(selected.shown == (key == "character") and base.uv == normal)
+    button:OnMouseDown("LeftButton")
+    assert(icon.uv[1] < u)
+    button:OnMouseUp("LeftButton")
+    button:OnClick()
+    assert(icon.uv[1] == u and selected.shown and hover.uv == highlight and base.uv == normal)
+    button:OnLeave()
+    assert(not GameTooltip.shown and selected.shown and base.uv == normal)
+    button:OnEnter()
+    button:OnMouseDown("LeftButton")
+    button:OnLeave()
+    button:OnHide()
+    assert(icon.uv[1] == u and selected.shown and not GameTooltip.shown)
+    for name in pairs(modeNames) do
+        assert(modeTabs[name].selected.shown == (key == name))
+    end
+end
+CreateSidebar()
+function UnitClass() return "Druid", "DRUID" end
+function UnitLevel() return 60 end
+function UnitRace() return nil end
+function SetPortraitTexture(icon, unit) icon.portrait = unit end
+RAID_CLASS_COLORS = {DRUID={r=1,g=1,b=1}}
+headerPortrait = CreateFrame("Texture")
+levelText.SetFormattedText = function() end
+RefreshHeader()
+for _, part in ipairs(modeTabs.character.iconParts) do assert(part.portrait == "player") end
+for _, key in ipairs(SIDEBAR_TABS) do
+    view = key
+    UpdateSidebarTabs()
+    local button = statTabs[key]
+    button:OnEnter()
+    assert(GameTooltip.shown and GameTooltip.owner == button and GameTooltip.x == 0)
+    assert(button.selected.shown and not layer(button, "HIGHLIGHT"))
+    assert(button.art.uv[1] == ART.StatsTab[2]/1024)
+    button:OnLeave()
+    assert(not GameTooltip.shown and button.selected.shown)
+end
+""")
 
 
 if __name__ == "__main__":
     test_forever_collections()
-    print("Forever Pets & Mounts checks passed")
+    test_forever_tab_hover()
+    print("Forever tab hover and Pets & Mounts checks passed")
