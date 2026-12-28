@@ -301,6 +301,8 @@ static int32_t Script_GetSelectBackgroundModel(lua_State* L) {
             raceID = 3;
         } else if (raceID == 8) {
             raceID = 2;
+        } else if (raceID == 24) {
+            raceID = 23; // Claude RACES: both kinds of Skyborne stand in one place
         }
 
         raceRec = g_chrRacesDB.GetRecord(raceID);

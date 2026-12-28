@@ -106,6 +106,12 @@ static int32_t Script_IsRaceClassRestricted(lua_State* L) {
             break;
         }
 
+        case 23:
+        case 24: {
+            restricted = false; // Claude RACES: the login server has no word for the Skyborne
+            break;
+        }
+
         default: {
             restricted = false;
             luaL_error(L, "Script_IsRaceClassRestricted: unsupported race ID(%d)", raceID);
@@ -426,6 +432,8 @@ static int32_t Script_GetCreateBackgroundModel(lua_State* L) {
             raceID = 3;
         } else if (raceID == 8) {
             raceID = 2;
+        } else if (raceID == 24) {
+            raceID = 23; // Claude RACES: both kinds of Skyborne stand in one place
         }
 
         ChrRacesRec* raceRec = g_chrRacesDB.GetRecord(raceID);
