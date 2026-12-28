@@ -166,6 +166,15 @@ local function TechLock(tech, building)
 	end
 end
 
+-- Whether one of those trained there is its elite.
+local function HasElite(info)
+	for id = 0, 23 do
+		if ( soldiers[id] and soldiers[id].elite and math.floor(info.trains / 2 ^ id) % 2 == 1 ) then
+			return true;
+		end
+	end
+end
+
 -- A building takes one add-on, for good.
 local function AddOnLock(addOn, info, building)
 	if ( not building or building.built < 100 ) then
@@ -388,7 +397,8 @@ local function DrawPage(type)
 	end
 
 	local at = trains and 13 or 1;
-	for id = 1, (trains and type ~= CORE) and #addOns or 0 do
+	-- the last add-on is for an elite, which the workshop has none of
+	for id = 1, (trains and type ~= CORE) and #addOns - (HasElite(info) and 0 or 1) or 0 do
 		local addOn = addOns[id];
 		local has = building and building.addOn == id;
 		local lock = not has and AddOnLock(addOn, info, building);
