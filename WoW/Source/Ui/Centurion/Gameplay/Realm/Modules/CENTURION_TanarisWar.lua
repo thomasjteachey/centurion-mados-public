@@ -17,6 +17,7 @@
 -- bar, the squads and the command buttons on the right, supplies at the top of the screen. It
 -- is there only while the server says the match is. The art is Interface\Centurion\TanarisWar
 -- (patch-R), made by tc-lplus tools/tanaris/build_war_console_art.py; the sizes here are its.
+-- The map block is CENTURION_TanarisWarMap.lua, loaded after this file.
 
 local ART = "Interface\\Centurion\\TanarisWar\\";
 local ICON = "Interface\\Icons\\";
@@ -25,15 +26,6 @@ local HOLE_X, HOLE_Y, HOLE = 20, 48, 196; -- its opening, from the top left
 local LEDGE_W, LEDGE_H = 128, 72;
 local CELL, GAP = 44, 4;
 
--- What the pictures cover, in the world's own yards: x grows north, y grows west.
-local FIELD = { top = -7040, bottom = -9520, left = -2210, right = -4690 };
-local ZONE = { top = -6980, bottom = -9580, left = -1450, right = -5350 };  -- WorldMapArea 9532
-
-local CORES = { [0] = { -9315, -3010 }, [1] = { -7246, -3761 } };
-local WELLS = {
-	{ "Southern well", -9200, -3560 }, { "Western well", -8580, -2940 }, { "Central well", -8420, -3740 },
-	{ "Eastern well", -8100, -4020 }, { "Northern well", -7420, -3240 },
-};
 local UNITS = {
 	{ name = "Melee fighter", plural = "Melee fighters", icon = "INV_Sword_27",
 		about = "A playerbot that fights up close: a warrior, a rogue, or a paladin, shaman or druid built for it." },
@@ -43,15 +35,20 @@ local UNITS = {
 		about = "A playerbot that keeps the others alive: a priest, paladin, shaman or druid built for it. Send it with company." },
 };
 local OWN, ENEMY, NOBODY = { 0.25, 1.0, 0.25 }, { 1.0, 0.25, 0.2 }, { 1.0, 0.85, 0.3 };
-local PIN = { core = 0, well = 1, shop = 2, gun = 3, dot = 4, ring = 5 };
 
-local side, spell, costs;                -- nil side: no war
+-- What the console's files share (the map: CENTURION_TanarisWarMap.lua).
+local War = {};
+CenturionTanarisWar = War;
+War.ART, War.HOLE, War.OWN, War.ENEMY, War.NOBODY = ART, HOLE, OWN, ENEMY, NOBODY;
+War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
+War.lastRow = nil;                       -- the mark the last order points at
+War.targeting = nil;                     -- Attack was pressed: the next mark clicked is the target
+
+local spell, costs;
 local supplies, workshops, armySize = 0, 0, 0;
-local distances = {};                    -- [row] = yards; rows: own Core, enemy Core, the wells
 local selected = { true, true, true };   -- the squads that take orders
 local counts = { 0, 0, 0 };
-local lastOrder, lastRow;                -- the button lit, and the mark it points at
-local targeting;                         -- Attack was pressed: the next mark clicked is the target
+local lastOrder;                         -- the button lit
 local Refresh;
 
 local function Send(request)
@@ -60,20 +57,12 @@ local function Send(request)
 		SendAddonMessage("CCGAMEREQ", "RTS:"..request, "WHISPER", me);
 	end
 end
+War.Send = Send;
 
 local function Label(parent, font, justify)
 	local text = parent:CreateFontString(nil, "OVERLAY", font);
 	text:SetJustifyH(justify or "LEFT");
 	return text;
-end
-
-local function PinTexture(parent, layer, kind, size)
-	local texture = parent:CreateTexture(nil, layer);
-	texture:SetTexture(ART.."Pins");
-	texture:SetTexCoord(PIN[kind] / 8, (PIN[kind] + 1) / 8, 0, 1);
-	texture:SetWidth(size);
-	texture:SetHeight(size);
-	return texture;
 end
 
 -- ---------------------------------------------------------------- the console
@@ -99,6 +88,7 @@ local function Block()
 end
 local mapBlock, card = Block(), Block();
 console.map, console.card = mapBlock, card;
+War.console, War.mapBlock, War.card = console, mapBlock, card;
 
 local ledge = CreateFrame("Frame", nil, console);
 ledge:SetFrameStrata("BACKGROUND");
@@ -129,6 +119,7 @@ local function Tooltip(title, body, cost, beside)
 	GameTooltip:AddLine(body, 1, 1, 1, true);
 	GameTooltip:Show();
 end
+War.Tooltip = Tooltip;
 
 -- ----------------------------------------------------------- the top of the screen
 
@@ -252,15 +243,15 @@ local function Order(source, letter, row)
 	end
 	local objective = 0;
 	if ( row == 1 ) then
-		objective = side;                -- own Core
+		objective = War.side;            -- own Core
 	elseif ( row == 2 ) then
-		objective = 1 - side;            -- enemy Core
+		objective = 1 - War.side;        -- enemy Core
 	elseif ( row ) then
 		objective = row - 1;
 	end
 	Send(string.format("ORDER:%d:%s:%d", mask, letter, objective));
 	PlaySound("igMainMenuOptionCheckBoxOn");
-	lastOrder, lastRow, targeting = source, row, nil;
+	lastOrder, War.lastRow, War.targeting = source, row, nil;
 	Refresh();
 end
 
@@ -304,9 +295,9 @@ hold:SetScript("OnClick", function(self) Order(self, "H"); end);
 hold:SetScript("OnEnter", function() Tooltip("Hold here", "Your soldiers stop where they are and guard the spot."); end);
 local attack = CommandButton(3, 2, "Ability_DualWield");
 attack:SetScript("OnClick", function()
-	targeting = not targeting;
+	War.targeting = not War.targeting;
 	PlaySound("igMainMenuOptionCheckBoxOn");
-	if ( targeting ) then
+	if ( War.targeting ) then
 		UIErrorsFrame:AddMessage("Choose a well or a Core on the map.", 1.0, 0.82, 0.0, 1.0);
 	end
 	Refresh();
@@ -317,6 +308,11 @@ end);
 local defend = CommandButton(4, 2, "Ability_Warrior_DefensiveStance");
 defend:SetScript("OnClick", function(self) Order(self, "A", 1); end);
 defend:SetScript("OnEnter", function() Tooltip("Defend your Core", "Your soldiers go home and fight whatever is there. If the Core falls, you lose."); end);
+
+-- A mark on the map was clicked: the squads march there.
+function War.AttackRow(row)
+	Order(row == 1 and defend or attack, "A", row);
+end
 
 -- Third row: hire. Each soldier is a playerbot.
 local hire = {};
@@ -352,139 +348,6 @@ end);
 cannon:SetScript("OnEnter", function()
 	Tooltip("Guard Cannon", "Built right in front of you. It fires on enemies who come near. It must stand near your Core, a workshop or a well you hold.", costs and costs.cannon);
 end);
-
--- ----------------------------------------------------------------------- the map
-
-local map = mapBlock.hole;
-map.picture = map:CreateTexture(nil, "BACKGROUND");
-map.picture:SetTexture(ART.."Field");
-map.picture:SetAllPoints();
-
-local function PlaceOnMap(region, x, y)
-	region:ClearAllPoints();
-	region:SetPoint("CENTER", map, "TOPLEFT", (FIELD.left - y) / (FIELD.left - FIELD.right) * HOLE,
-		-(FIELD.top - x) / (FIELD.top - FIELD.bottom) * HOLE);
-end
-
-local marks = {};                        -- [row]: own Core, enemy Core, the wells
-for row = 1, 2 + #WELLS do
-	local mark = CreateFrame("Button", nil, map);
-	mark:SetFrameLevel(map:GetFrameLevel() + 3);
-	mark:SetWidth(row <= 2 and 26 or 22);
-	mark:SetHeight(row <= 2 and 26 or 22);
-	mark.pin = PinTexture(mark, "ARTWORK", row <= 2 and "core" or "well", row <= 2 and 22 or 18);
-	mark.pin:SetPoint("CENTER");
-	mark.ring = PinTexture(mark, "OVERLAY", "ring", 30);
-	mark.ring:SetPoint("CENTER");
-	mark.ring:Hide();
-	if ( row <= 2 ) then
-		mark.back = mark:CreateTexture(nil, "ARTWORK");
-		mark.back:SetTexture(0, 0, 0, 0.9);
-		mark.back:SetWidth(26);
-		mark.back:SetHeight(5);
-		mark.back:SetPoint("TOP", mark.pin, "BOTTOM", 0, 0);
-		mark.health = mark:CreateTexture(nil, "OVERLAY");
-		mark.health:SetHeight(3);
-		mark.health:SetPoint("LEFT", mark.back, "LEFT", 1, 0);
-	end
-	mark:SetScript("OnClick", function() Order(row == 1 and defend or attack, "A", row); end);
-	mark:SetScript("OnEnter", function(self)
-		local away = distances[row] and "\n|cffa0a0a0"..distances[row].." yards from you|r" or "";
-		if ( row == 1 ) then
-			Tooltip("Your Core", "Click: your soldiers go home and defend it."..away, nil, self);
-		elseif ( row == 2 ) then
-			Tooltip("Enemy Core", "Click: your soldiers march on it. Destroy it to win."..away, nil, self);
-		else
-			Tooltip(WELLS[row - 2][1], (self.owner == "O" and "Your side holds it." or self.owner == "E" and "The enemy holds it." or "Nobody holds it.")
-				.." Click: your soldiers march there, take it and hold it. A well is taken in ten seconds when only your side is at it, and pays supplies for as long as you hold it."..away, nil, self);
-		end
-	end);
-	mark:SetScript("OnLeave", GameTooltip_Hide);
-	marks[row] = mark;
-end
-for well, info in ipairs(WELLS) do
-	PlaceOnMap(marks[2 + well], info[2], info[3]);
-end
-console.marks = marks;
-
-local buildings, dots = {}, {};
-local arrow = CreateFrame("Frame", nil, map);
-arrow:SetFrameLevel(map:GetFrameLevel() + 5);
-arrow:SetWidth(1);
-arrow:SetHeight(1);
-arrow.icon = arrow:CreateTexture(nil, "OVERLAY");
-arrow.icon:SetTexture("Interface\\Minimap\\MinimapArrow");
-arrow.icon:SetWidth(32);
-arrow.icon:SetHeight(32);
-arrow.icon:SetPoint("CENTER");
-
--- Where a unit is, from the zone's own map, which must be the one selected.
-local function UnitOnField(unit)
-	local x, y = GetPlayerMapPosition(unit);
-	if ( x and (x ~= 0 or y ~= 0) ) then
-		return ZONE.top - y * (ZONE.top - ZONE.bottom), ZONE.left - x * (ZONE.left - ZONE.right);
-	end
-end
-
-local function DrawUnits()
-	if ( GetMapInfo() ~= "TanarisBG" and not WorldMapFrame:IsShown() ) then
-		SetMapToCurrentZone();
-	end
-	local known = GetMapInfo() == "TanarisBG";
-	local x, y;
-	if ( known ) then
-		x, y = UnitOnField("player");
-	end
-	if ( x ) then
-		PlaceOnMap(arrow, x, y);
-		arrow:Show();
-	else
-		arrow:Hide();
-	end
-	local used = 0;
-	for index = 1, known and GetNumRaidMembers() or 0 do
-		local unit = "raid"..index;
-		if ( not UnitIsUnit(unit, "player") and not UnitIsDeadOrGhost(unit) ) then
-			x, y = UnitOnField(unit);
-			if ( x ) then
-				used = used + 1;
-				local dot = dots[used];
-				if ( not dot ) then
-					dot = PinTexture(map, "OVERLAY", "dot", 10);
-					dot:SetVertexColor(OWN[1], OWN[2], OWN[3]);
-					dots[used] = dot;
-				end
-				PlaceOnMap(dot, x, y);
-				dot:Show();
-			end
-		end
-	end
-	for index = used + 1, #dots do
-		dots[index]:Hide();
-	end
-end
-
-local function DrawBuildings(line)
-	local used = 0;
-	for kind, x, y in string.gmatch(line, "(%u),(%-?%d+),(%-?%d+)") do
-		used = used + 1;
-		local pin = buildings[used];
-		if ( not pin ) then
-			pin = PinTexture(map, "ARTWORK", "shop", 14);
-			buildings[used] = pin;
-		end
-		local art = PIN[kind == "W" and "shop" or "gun"];
-		pin:SetTexCoord(art / 8, (art + 1) / 8, 0, 1);
-		pin:SetWidth(kind == "W" and 15 or 11);
-		pin:SetHeight(kind == "W" and 15 or 11);
-		pin:SetVertexColor(OWN[1], OWN[2], OWN[3]);
-		PlaceOnMap(pin, tonumber(x), tonumber(y));
-		pin:Show();
-	end
-	for index = used + 1, #buildings do
-		buildings[index]:Hide();
-	end
-end
 
 -- ---------------------------------------------------------------- where it lies
 
@@ -574,7 +437,7 @@ local function Layout()
 			piece = ledge:CreateTexture(nil, "BACKGROUND");
 			piece:SetPoint("BOTTOMLEFT", (index - 1) * LEDGE_W, 0);
 			piece:SetHeight(LEDGE_H);
-			piece:SetTexture(ART.."Strip"..(side == 1 and "H" or "A"));
+			piece:SetTexture(ART.."Strip"..(War.side == 1 and "H" or "A"));
 			ledge.pieces[index] = piece;
 		end
 		if ( index <= count ) then
@@ -614,10 +477,10 @@ function Refresh()
 	end
 	Light(everyone, selected[1] and selected[2] and selected[3]);
 	for _, button in ipairs({ follow, hold, attack, defend }) do
-		Light(button, button == lastOrder and not targeting);
+		Light(button, button == lastOrder and not War.targeting);
 	end
-	attack.lit:SetVertexColor(targeting and 1.0 or 0.2, targeting and 0.8 or 1.0, 0.2);
-	if ( targeting ) then
+	attack.lit:SetVertexColor(War.targeting and 1.0 or 0.2, War.targeting and 0.8 or 1.0, 0.2);
+	if ( War.targeting ) then
 		attack.lit:Show();
 	end
 	if ( costs ) then
@@ -629,11 +492,10 @@ function Refresh()
 	end
 end
 
-local function DrawCore(field, mark, percent, color)
+local function DrawCore(field, row, percent, color)
 	field.bar:SetValue(percent);
 	field.value:SetText(percent.."%");
-	mark.health:SetWidth(math.max(0.1, 24 * percent / 100));
-	mark.health:SetTexture(color[1], color[2], color[3], 1);
+	War.DrawCoreMark(row, percent, color);
 end
 
 local function DrawState(line)
@@ -651,17 +513,10 @@ local function DrawState(line)
 		armySize = armySize + counts[kind];
 	end
 	armyField.text:SetText(string.format("%d/%s%s", armySize, field[8], training > 0 and string.format(" |cffffd100(+%d)|r", training) or ""));
-	DrawCore(ownCore, marks[1], tonumber(field[9]) or 0, OWN);
-	DrawCore(enemyCore, marks[2], tonumber(field[10]) or 0, ENEMY);
-	for well = 1, #WELLS do
-		local mark = marks[2 + well];
-		mark.owner, mark.taking = string.sub(field[11], well, well), string.sub(field[12], well, well);
-	end
+	DrawCore(ownCore, 1, tonumber(field[9]) or 0, OWN);
+	DrawCore(enemyCore, 2, tonumber(field[10]) or 0, ENEMY);
+	War.DrawWells(field[11], field[12]);
 	Refresh();
-end
-
-local function Tint(texture, color)
-	texture:SetVertexColor(color[1], color[2], color[3]);
 end
 
 -- While the workshop is being placed the server is asked about the spot under the cursor. Where
@@ -708,59 +563,26 @@ local function WatchPlacement()
 	end
 end
 
-local sinceUnits, sinceLayout = 0, 0;
+local sinceLayout = 0;
 console:SetScript("OnUpdate", function(self, elapsed)
-	sinceUnits, sinceLayout = sinceUnits + elapsed, sinceLayout + elapsed;
+	sinceLayout = sinceLayout + elapsed;
 	WatchPlacement();
 	if ( sinceLayout > 1 ) then
 		sinceLayout = 0;
 		Layout();
 	end
-	if ( sinceUnits > 0.2 ) then
-		sinceUnits = 0;
-		DrawUnits();
-	end
-	local facing = GetPlayerFacing and GetPlayerFacing();
-	if ( facing ) then
-		arrow.icon:SetRotation(facing);
-	end
-	-- a well being taken blinks between its holder's colour and the taker's
-	local beat = GetTime() * 2 % 1;
-	for row, mark in ipairs(marks) do
-		if ( row <= 2 ) then
-			Tint(mark.pin, row == 1 and OWN or ENEMY);
-		else
-			local who = mark.owner;
-			if ( beat > 0.5 and (mark.taking == "O" or mark.taking == "E") ) then
-				who = mark.taking;
-			end
-			Tint(mark.pin, who == "O" and OWN or who == "E" and ENEMY or NOBODY);
-		end
-		-- gold rings: choose one; a green ring: the army is sent here
-		if ( targeting and row > 1 ) then
-			mark.ring:SetVertexColor(1, 0.82, 0, 0.4 + 0.6 * math.abs(beat * 2 - 1));
-			mark.ring:Show();
-		elseif ( row == lastRow ) then
-			mark.ring:SetVertexColor(0.3, 1, 0.3, 0.9);
-			mark.ring:Show();
-		else
-			mark.ring:Hide();
-		end
-	end
+	War.UpdateMap(elapsed);
 end);
 
 local function Dress()
-	local letter = side == 1 and "H" or "A";
+	local letter = War.side == 1 and "H" or "A";
 	mapBlock.art:SetTexture(ART.."Block"..letter);
 	card.art:SetTexture(ART.."Block"..letter);
 	topBar.art:SetTexture(ART.."Top"..letter);
 	for _, piece in ipairs(ledge.pieces) do
 		piece:SetTexture(ART.."Strip"..letter);
 	end
-	for row = 1, 2 do
-		local core = CORES[row == 1 and side or 1 - side];
-		PlaceOnMap(marks[row], core[1], core[2]);
-	end
+	War.DressMap();
 end
 
 -- ----------------------------------------------------------------- the server
@@ -772,7 +594,7 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 	if ( event == "PLAYER_ENTERING_WORLD" ) then
 		-- Left the battleground, or the UI was reloaded in the middle of it.
 		console:Hide();
-		side = nil;
+		War.side = nil;
 		local inside, kind = IsInInstance();
 		if ( inside and kind == "pvp" ) then
 			Send("SYNC");
@@ -785,13 +607,13 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 	local what, rest = string.match(message, "^RTS:(%u+):?(.*)$");
 	if ( what == "ON" ) then
 		local team, id, workshopCost, cannonCost, melee, ranged, healer = strsplit(":", rest);
-		if ( not side ) then
+		if ( not War.side ) then
 			-- a new war: everybody follows, which is what the server has them do to begin with
-			lastOrder, lastRow, targeting = follow, nil, nil;
+			lastOrder, War.lastRow, War.targeting = follow, nil, nil;
 			selected[1], selected[2], selected[3] = true, true, true;
-			DrawBuildings("");
+			War.DrawBuildings("");
 		end
-		side = tonumber(team);
+		War.side = tonumber(team);
 		spell = tonumber(id);
 		costs = { workshop = tonumber(workshopCost), cannon = tonumber(cannonCost),
 			tonumber(melee), tonumber(ranged), tonumber(healer) };
@@ -801,20 +623,16 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		Layout();
 		console:Show();
 	elseif ( what == "OFF" ) then
-		side = nil;
+		War.side = nil;
 		console:Hide();
-	elseif ( what == "S" and side ) then
+	elseif ( what == "S" and War.side ) then
 		DrawState(rest);
 	elseif ( what == "P" ) then
 		waiting = nil;
 		refusal = rest ~= "" and rest or nil;
-	elseif ( what == "B" and side ) then
-		DrawBuildings(rest);
-	elseif ( what == "D" and side ) then
-		local row = 0;
-		for yards in string.gmatch(rest, "%-?%d+,(%d+)") do
-			row = row + 1;
-			distances[row] = yards;
-		end
+	elseif ( what == "B" and War.side ) then
+		War.DrawBuildings(rest);
+	elseif ( what == "D" and War.side ) then
+		War.SetDistances(rest);
 	end
 end);

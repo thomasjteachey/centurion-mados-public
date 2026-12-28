@@ -73,6 +73,7 @@ Realm/Modules/CENTURION_Rift_RiftMap.lua
 Realm/Modules/CENTURION_Rift_RiftTurret.lua
 Realm/Modules/CENTURION_Rift_RiftAuraText.lua
 Realm/Modules/CENTURION_TanarisWar.lua
+Realm/Modules/CENTURION_TanarisWarMap.lua
 Realm/Modules/CENTURION_TemporalTint.lua
 Realm/Modules/CENTURION_Tooltips_Tooltips.lua
 Realm/Modules/CENTURION_VioletHold.lua
