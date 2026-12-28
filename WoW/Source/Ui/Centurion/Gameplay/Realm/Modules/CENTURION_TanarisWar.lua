@@ -197,11 +197,35 @@ local function CoreField(left, text, color)
 	field.value = Label(bar, "GameFontHighlightSmall", "RIGHT");
 	field.value:SetPoint("RIGHT", -5, 0);
 	field.bar = bar;
+	field.one, field.count, field.percent, field.hot = text, 1, 100, 0;
 	return field;
 end
 
+-- Losing health in the last ten seconds, its name is red and the bar beats.
+local HOT = 10;
+local function Beat(self, elapsed)
+	self.hot = self.hot - elapsed;
+	if ( self.hot <= 0 ) then
+		self:SetScript("OnUpdate", nil);
+		self.name:SetTextColor(1, 1, 1);
+		self.bar:SetAlpha(1);
+		return;
+	end
+	self.bar:SetAlpha(0.7 + 0.3 * math.cos(self.hot * 6));
+end
+
+local function CoreTip(field, last)
+	return function()
+		if ( field.count == 1 ) then
+			return field.one, last;
+		end
+		return field.one.."s", last:gsub("^If it falls", "If the last of the "..field.count.." falls"):gsub("^Destroy it", "Destroy all "..field.count)
+			.." The bar is the health of the one under attack, or else of the weakest.";
+	end
+end
+
 local ownCore = CoreField(14, "Your Core", OWN);
-TopTip(ownCore, "Your Core", "If it falls, your side loses.");
+TopTip(ownCore, CoreTip(ownCore, "If it falls, your side loses."));
 local supplyField = Field(142, 104, "INV_Misc_Coin_02");
 TopTip(supplyField, function()
 	if ( War.money == "gold" ) then
@@ -214,7 +238,8 @@ end);
 local armyField = Field(254, 104, "INV_Misc_GroupLooking");
 TopTip(armyField, "Army", "The soldiers you have, and the most you can have. In brackets: still on their way.");
 local enemyCore = CoreField(366, "Enemy Core", ENEMY);
-TopTip(enemyCore, "Enemy Core", "Destroy it to win.");
+TopTip(enemyCore, CoreTip(enemyCore, "Destroy it to win."));
+War.ownCore, War.enemyCore = ownCore, enemyCore;
 
 -- ------------------------------------------------------------------- the buttons
 
@@ -407,7 +432,15 @@ function Refresh()
 end
 War.Refresh = Refresh;
 
-local function DrawCore(field, row, percent, color)
+local function DrawCore(field, row, percent, color, count)
+	-- With another Core under attack the number is that one's: only a drop with as many as before is a blow.
+	if ( percent < field.percent and count == field.count ) then
+		field.hot = HOT;
+		field.name:SetTextColor(1, 0.35, 0.25);
+		field:SetScript("OnUpdate", Beat);
+	end
+	field.percent, field.count = percent, count;
+	field.name:SetText(count == 1 and field.one or field.one.."s "..count);
 	field.bar:SetValue(percent);
 	field.value:SetText(percent.."%");
 	War.DrawCoreMark(row, percent, color);
@@ -427,8 +460,8 @@ local function DrawState(line)
 		armySize = armySize + (tonumber(field[2 + kind]) or 0);
 	end
 	armyField.text:SetText(string.format("%d/%s%s", armySize, field[8], training > 0 and string.format(" |cffffd100(+%d)|r", training) or ""));
-	DrawCore(ownCore, 1, tonumber(field[9]) or 0, OWN);
-	DrawCore(enemyCore, 2, tonumber(field[10]) or 0, ENEMY);
+	DrawCore(ownCore, 1, tonumber(field[9]) or 0, OWN, tonumber(field[13]) or 1);
+	DrawCore(enemyCore, 2, tonumber(field[10]) or 0, ENEMY, tonumber(field[14]) or 1);
 	War.DrawWells(field[11], field[12]);
 	Refresh();
 end
