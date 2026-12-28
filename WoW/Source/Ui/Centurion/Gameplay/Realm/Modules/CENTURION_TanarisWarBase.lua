@@ -370,14 +370,14 @@ local function DrawPage(type)
 		Tooltip(info.name, info.about..Trainees(info)..(#list > 1 and "\n\nClick for the next one." or ""));
 	end);
 	self.count:SetText(type == CORE and tier or "");
-	local ladder = trains and type == CORE;      -- its techs come one after the other: only the next is shown
 	Light(self, building ~= nil);
 
 	local at = trains and 14 or 1;
 	for id = 0, 31 do
 		local tech = techs[id];
-		local done = tech and Has(id);
-		if ( tech and tech.at == type and not (ladder and (at > 14 or done and techs[id + 1] and techs[id + 1].at == type)) ) then
+		-- of techs that follow each other the next is shown, and the last when it is had
+		if ( tech and tech.at == type and (not tech.after or Has(tech.after)) and not (Has(id) and tech.next) ) then
+			local done = Has(id);
 			at = at + 1;
 			local lock = not done and TechLock(tech, building);
 			local button = Fill(cells[at], tech.icon, not done and tech.cost or nil, done or not lock, function()
@@ -488,9 +488,12 @@ function War.on.H(line)
 end
 
 function War.on.R(line)
-	local id, at, needs, cost, seconds, name, icon, about = strsplit(":", line, 8);
-	id, at = tonumber(id), tonumber(at);
-	techs[id] = { id = id, at = at, tier = tonumber(needs), cost = tonumber(cost), seconds = tonumber(seconds), name = name, icon = icon, about = about };
+	local id, at, needs, after, cost, seconds, name, icon, about = strsplit(":", line, 9);
+	id, at, after = tonumber(id), tonumber(at), tonumber(after);
+	if ( techs[after] ) then
+		techs[after].next = id;
+	end
+	techs[id] = { id = id, at = at, after = after, tier = tonumber(needs), cost = tonumber(cost), seconds = tonumber(seconds), name = name, icon = icon, about = about };
 	if ( types[at] ) then
 		types[at].studies = true;
 	end

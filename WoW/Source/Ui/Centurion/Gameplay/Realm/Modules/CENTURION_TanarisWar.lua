@@ -6,7 +6,7 @@
 --     RTS:T:<type>:<letter>:<Core tier>:<cost>:<seconds>:<most a side can have>:<spell that places it, 0 none>
 --          :<soldiers it trains, a mask>:<name>:<icon>:<what it is for>   a building
 --     RTS:H:<soldier>:<squad 0-2>:<cost>:<seconds>:<name>:<icon>:<what it is good for>
---     RTS:R:<tech>:<building type>:<Core tier>:<cost>:<seconds>:<name>:<icon>:<what it does>
+--     RTS:R:<tech>:<building type>:<Core tier>:<the tech it follows, or ->:<cost>:<seconds>:<name>:<icon>:<what it does>
 --     RTS:OFF
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<places that train>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
