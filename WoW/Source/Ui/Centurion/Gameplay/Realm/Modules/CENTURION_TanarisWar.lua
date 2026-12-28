@@ -5,14 +5,15 @@
 --          :<1 with the tech tree>   the tables follow, once:
 --     RTS:T:<type>:<letter>:<Core tier>:<cost>:<seconds>:<most a side can have>:<spell that places it, 0 none>
 --          :<soldiers it trains, a mask>:<name>:<icon>:<what it is for>   a building
---     RTS:U:<soldier>:<squad 0-2>:<cost>:<seconds>:<name>:<icon>:<what it is good for>
+--     RTS:H:<soldier>:<squad 0-2>:<cost>:<seconds>:<name>:<icon>:<what it is good for>
 --     RTS:R:<tech>:<building type>:<Core tier>:<cost>:<seconds>:<name>:<icon>:<what it does>
 --     RTS:OFF
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<places that train>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
---     RTS:B:<letter>,<x>,<y>,<id>,<built %>,<soldiers waiting there, dots between, or ->,<first one's %>
---          ,<tech worked on + 1, or 0>,<its %>,<1 yours, 0 a friend's>;...   what your side has built
+--     RTS:B:<letter>,<x>,<y>,<id>;...   what your side has built
+--     RTS:W:<id>,<built %>,<soldiers waiting there, dots between, or ->,<first one's %>,<tech worked on + 1, or 0>
+--          ,<its %>;...   the buildings with something going on, with the tech tree
 --     RTS:K:<the Core's tier>:<techs had, a mask>:<its id>:<tech worked on + 1, or 0>:<its %>   with the tech tree
 --     RTS:P:<why the building cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
@@ -53,7 +54,7 @@ War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
 War.lastRow = nil;                       -- the mark the last order points at
 War.targeting = nil;                     -- Attack was pressed: the next mark clicked is the target
 War.supplies, War.workshops = 0, 0;      -- to spend; places where soldiers are trained
-War.lines = {};                          -- [letter] = what to do with that line of the server's
+War.on = {};                             -- [letters] = function(rest): one for each line of the server's a file reads
 War.sockets = {};                        -- [row][column] of the card
 War.orderButtons = {};                   -- the main page's own, hidden while another page is open
 
@@ -570,7 +571,7 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		War.DrawBuildings((string.gsub(rest, "[ABD-Z],", "W,")));
 	elseif ( what == "D" and War.side ) then
 		War.SetDistances(rest);
-	elseif ( War.side and War.lines[what] ) then
-		War.lines[what](rest);
+	elseif ( War.side and War.on[what] ) then
+		War.on[what](rest);
 	end
 end);

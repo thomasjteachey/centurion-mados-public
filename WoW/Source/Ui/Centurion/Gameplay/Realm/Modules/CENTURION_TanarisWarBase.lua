@@ -6,7 +6,7 @@
 -- The first version's war has one workshop, a cannon and three soldiers, all on the card at once. With
 -- the tech tree the lower half is the base: a button each for Build, the Core and every kind of building.
 -- Build shows what can be put up; the others open that building's page, as does targeting one.
--- Nothing here knows a building, a soldier or a price: the server sends its tables (T, U, R).
+-- Nothing here knows a building, a soldier or a price: the server sends its tables (T, H, R).
 
 local War = CenturionTanarisWar;
 local card, CommandButton, Price, Light, Tooltip, Send = War.card, War.CommandButton, War.Price, War.Light, War.Tooltip, War.Send;
@@ -18,6 +18,7 @@ local costs, workshopSpell;              -- the first version's
 local tree;                              -- the tech tree is on
 local types, soldiers, techs = {}, {}, {};
 local owned = {};                        -- [building type] = its buildings
+local placed, work = "", {};             -- the server's last word on them: where, and [id] = what goes on
 local tier, known, core = 1, 0, nil;     -- the Core's tier, the techs had (a mask), the Core as a building
 local page, shownId;                     -- nil: the main page, "build", or a building type; and which one of them
 
@@ -478,7 +479,7 @@ function War.StartBase(line, again)
 	types, soldiers, techs = {}, {}, {};
 	if ( not again ) then
 		page, shownId = nil, nil;
-		owned, core, tier, known = {}, nil, 1, 0;
+		owned, placed, work, core, tier, known = {}, "", {}, nil, 1, 0;
 	end
 	core = core or { id = 0, built = 100, queue = {} };
 end
@@ -486,19 +487,19 @@ end
 War.CORE = { type = CORE, name = "Core", icon = "INV_Misc_Head_ClockworkGnome_01", trains = 0, tier = 1, cap = 1, cost = 0, seconds = 0,
 	about = "If it falls, your side loses. It grows through three tiers, and each opens more of your base." };
 
-function War.lines.T(line)
+function War.on.T(line)
 	local type, letter, needs, cost, seconds, cap, id, trains, name, icon, about = strsplit(":", line, 11);
 	type = tonumber(type);
 	types[type] = { type = type, letter = letter, tier = tonumber(needs), cost = tonumber(cost), seconds = tonumber(seconds), cap = tonumber(cap),
 		spell = tonumber(id), trains = tonumber(trains), name = name, icon = icon, about = about };
 end
 
-function War.lines.U(line)
+function War.on.H(line)
 	local id, _, cost, seconds, name, icon, about = strsplit(":", line, 7);
 	soldiers[tonumber(id)] = { cost = tonumber(cost), seconds = tonumber(seconds), name = name, icon = icon, about = about };
 end
 
-function War.lines.R(line)
+function War.on.R(line)
 	local id, at, needs, cost, seconds, name, icon, about = strsplit(":", line, 8);
 	id, at = tonumber(id), tonumber(at);
 	techs[id] = { id = id, at = at, tier = tonumber(needs), cost = tonumber(cost), seconds = tonumber(seconds), name = name, icon = icon, about = about };
@@ -507,7 +508,7 @@ function War.lines.R(line)
 	end
 end
 
-function War.lines.K(line)
+function War.on.K(line)
 	local now, mask, id, tech, percent = strsplit(":", line);
 	tier, known = tonumber(now), tonumber(mask);
 	tech = tonumber(tech);
@@ -516,24 +517,36 @@ function War.lines.K(line)
 end
 
 -- What the side has built. The map draws the same line: every letter but C is something to work in.
-function War.SetBuildings(line)
+local function SetOwned()
 	owned = {};
-	for record in string.gmatch(line, "[^;]+") do
-		local letter, _, _, id, built, queue, trained, tech, percent = strsplit(",", record);
+	for letter, id in string.gmatch(placed, "(%u),%-?%d+,%-?%d+,(%d+)") do
 		for type, info in pairs(types) do
-			if ( info.letter == letter and id ) then
-				local building = { id = tonumber(id), built = tonumber(built), queue = {}, trained = tonumber(trained), techDone = tonumber(percent) };
-				for soldier in string.gmatch(queue, "%d+") do
-					table.insert(building.queue, tonumber(soldier));
-				end
-				tech = tonumber(tech);
-				building.tech = tech > 0 and tech - 1 or nil;
+			if ( info.letter == letter ) then
 				owned[type] = owned[type] or {};
-				table.insert(owned[type], building);
+				table.insert(owned[type], work[id] or { id = tonumber(id), built = 100, queue = {} });
 			end
 		end
 	end
 	War.Refresh();
+end
+
+function War.SetBuildings(line)
+	placed = line;
+	SetOwned();
+end
+
+function War.on.W(line)
+	work = {};
+	for id, built, queue, trained, tech, percent in string.gmatch(line, "(%d+),(%d+),([%d.-]+),(%d+),(%d+),(%d+)") do
+		tech = tonumber(tech);
+		local building = { id = tonumber(id), built = tonumber(built), queue = {}, trained = tonumber(trained),
+			tech = tech > 0 and tech - 1 or nil, techDone = tonumber(percent) };
+		for soldier in string.gmatch(queue, "%d+") do
+			table.insert(building.queue, tonumber(soldier));
+		end
+		work[id] = building;
+	end
+	SetOwned();
 end
 
 -- ------------------------------------------------- where a building may stand
@@ -593,7 +606,7 @@ function War.WatchPlacement()
 	end
 end
 
-function War.lines.P(line)
+function War.on.P(line)
 	waiting = nil;
 	refusal = line ~= "" and line or nil;
 end
