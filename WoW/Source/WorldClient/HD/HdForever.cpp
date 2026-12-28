@@ -4,6 +4,7 @@
 #include "WoW/Source/WorldClient/HD/ForeverWorldLighting.h"
 #include "WoW/Source/WorldClient/HD/HdWorldLightingFrame.h"
 #include "WoW/Source/WorldClient/HD/HdArLight.h"
+#include "WoW/Source/WorldClient/HD/HdLightText.h"
 #include "WoW/Source/DB/Rec/LightIntBandRec.h"
 #include <cstdio>
 #include <cstdlib>
@@ -212,10 +213,10 @@ namespace {
 
     // "L light map slot0..slot7" and "B setting band count time colour ..." lines (hd_forever_light.txt,
     // hd_forever_ambient.txt). Returns the number of lines skipped.
-    int32_t LoadBands(FILE* file) {
+    int32_t LoadBands(HD::LightText& file) {
         static char line[8192];
         int32_t badLines = 0;
-        while (fgets(line, sizeof(line), file)) {
+        while (file.Line(line, sizeof(line))) {
             char* p = line;
             if (*p == 'L') {
                 LightEntry entry;
@@ -241,7 +242,6 @@ namespace {
                 }
             }
         }
-        fclose(file);
         return badLines;
     }
 
@@ -363,19 +363,19 @@ namespace {
 
     void Load() {
         s_triedLoad = true;
-        FILE* file = OpenData("hd_forever_light.txt");
-        if (!file) {
+        HD::LightText file("hd_forever_light.txt");
+        if (!file.Found()) {
             SetInfo("ERROR: forever_data\\hd_forever_light.txt not found next to WowClient64.exe");
             WorldInfo();
             return;
         }
         int32_t badLines = LoadBands(file);
-        FILE* ambientFile = OpenData("hd_forever_ambient.txt"); // HD: horizon and ground ambient (bands 18, 19)
-        bool haveAmbient = ambientFile != nullptr;
+        HD::LightText ambientFile("hd_forever_ambient.txt"); // HD: horizon and ground ambient (bands 18, 19)
+        bool haveAmbient = ambientFile.Found();
         if (haveAmbient) badLines += LoadBands(ambientFile);
 
-        FILE* skyFile = OpenData("hd_forever_sky.txt"); // HD: hdSky, cloud base colour (band 12) from Forever's CloudEmissiveColor
-        bool haveSky = skyFile != nullptr;
+        HD::LightText skyFile("hd_forever_sky.txt"); // HD: hdSky, cloud base colour (band 12) from Forever's CloudEmissiveColor
+        bool haveSky = skyFile.Found();
         if (haveSky) badLines += LoadBands(skyFile);
 
         int32_t fogLayers = LoadFog(); // HD: Forever fog for hdFog
