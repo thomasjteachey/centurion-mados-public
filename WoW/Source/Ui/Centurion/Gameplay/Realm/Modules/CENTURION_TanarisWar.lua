@@ -15,7 +15,7 @@
 --     RTS:P:<why the workshop cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
 --     RTS:CHECK:<x>:<y>   where the workshop's preview is, in tenths of a yard
---     RTS:SYNC   RTS:TRAIN:<kind 0-2>   RTS:CANNON
+--     RTS:SYNC   RTS:CANNON
 --     RTS:CMD:<order>:<1 after what they do now | 0>:<x>:<y>:<target>:<soldiers' ids>
 --          orders: M move, A attack-move, T attack the target, H hold, S stop, P patrol, F follow
 --          targets: e<id of a soldier or player>, b<id of a building>, k the enemy Core, - none
@@ -37,14 +37,6 @@ local HOLE_X, HOLE_Y, HOLE = 20, 48, 196; -- its opening, from the top left
 local LEDGE_W, LEDGE_H = 128, 72;
 local CELL, GAP = 44, 4;
 
-local UNITS = {
-	{ name = "Melee fighter", plural = "Melee fighters", icon = "INV_Sword_27",
-		about = "A playerbot that fights up close: a warrior, a rogue, or a paladin, shaman or druid built for it." },
-	{ name = "Ranged fighter", plural = "Ranged fighters", icon = "Ability_Marksmanship",
-		about = "A playerbot that fights from range: a hunter, a mage, a warlock, or a priest, shaman or druid built for it." },
-	{ name = "Healer", plural = "Healers", icon = "Spell_Holy_FlashHeal",
-		about = "A playerbot that keeps the others alive: a priest, paladin, shaman or druid built for it. Send it with company." },
-};
 local OWN, ENEMY, NOBODY = { 0.25, 1.0, 0.25 }, { 1.0, 0.25, 0.2 }, { 1.0, 0.85, 0.3 };
 
 -- What the console's files share (the map: CENTURION_TanarisWarMap.lua).
@@ -55,7 +47,7 @@ War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
 War.on = {};                             -- [letters] = function(rest): one for each line of the server's a file reads
 
 local spell, costs;
-local supplies, workshops, armySize = 0, 0, 0;
+local supplies, armySize = 0, 0;
 local Refresh;
 
 local function Send(request)
@@ -244,22 +236,8 @@ end
 
 -- The first two rows are the orders: CENTURION_TanarisWarOrders.lua.
 
--- Third row: hire. Each soldier is a playerbot.
-local hire = {};
-for kind, info in ipairs(UNITS) do
-	local button = CommandButton(kind, 3, info.icon);
-	button:SetScript("OnClick", function()
-		Send("TRAIN:"..(kind - 1));
-		PlaySound("igMainMenuOptionCheckBoxOn");
-	end);
-	button:SetScript("OnEnter", function()
-		Tooltip("Hire a "..string.lower(info.name), info.about..(workshops == 0 and "\n\n|cffff4030You need a Goblin Workshop first.|r" or ""), costs and costs[kind]);
-	end);
-	hire[kind] = button;
-end
-
--- Fourth row: build.
-local workshop = CommandButton(1, 4, "INV_Misc_Gear_01");
+-- Third row: build. Soldiers are hired from the workshop's own bar, by whoever sits in it.
+local workshop = CommandButton(1, 3, "INV_Misc_Gear_01");
 workshop:SetScript("OnClick", function()
 	if ( SpellIsTargeting() ) then
 		SpellStopTargeting();
@@ -268,9 +246,9 @@ workshop:SetScript("OnClick", function()
 	end
 end);
 workshop:SetScript("OnEnter", function()
-	Tooltip("Goblin Workshop", "Your soldiers are hired here. Click, then click the ground where it should stand: its gate opens toward you. A workshop near the front saves your army the walk.", costs and costs.workshop);
+	Tooltip("Goblin Workshop", "Click, then click the ground where it should stand: its gate opens toward you. Right-click it to climb in and hire soldiers from its bar. A workshop near the front saves your army the walk.", costs and costs.workshop);
 end);
-local cannon = CommandButton(2, 4, "Ability_Vehicle_SiegeEngineCannon");
+local cannon = CommandButton(2, 3, "Ability_Vehicle_SiegeEngineCannon");
 cannon:SetScript("OnClick", function()
 	Send("CANNON");
 	PlaySound("igMainMenuOptionCheckBoxOn");
@@ -405,9 +383,6 @@ function Refresh()
 	if ( costs ) then
 		Price(workshop, costs.workshop, true);
 		Price(cannon, costs.cannon, true);
-		for kind, button in ipairs(hire) do
-			Price(button, costs[kind], workshops > 0);
-		end
 	end
 end
 War.Refresh = Refresh;
@@ -424,7 +399,6 @@ local function DrawState(line)
 		return;
 	end
 	supplies = tonumber(field[1]) or 0;
-	workshops = tonumber(field[7]) or 0;
 	supplyField.text:SetText(string.format("%d |cff40ff40+%s|r", supplies, field[2]));
 	local training = tonumber(field[6]) or 0;
 	armySize = 0;
