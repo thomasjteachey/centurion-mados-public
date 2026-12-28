@@ -14645,7 +14645,12 @@ bool CGPlayer_C::ToggleFarSight(CGObject_C* object) {
         } else {
             CGUnit_C::SetActiveMover(this->IsLocalClientControlled() ? this->m_obj->m_guid.m_guid : 0);
             CGInputControl::GetActive()->UpdatePlayer(OsGetAsyncTimeMs(), 1);
-            CGWorldFrame::s_currentWorldFrame->SetCameraTarget(target, 0);
+
+            // In a seat that has the vehicle's bar but does not steer it, far
+            // sight is there for the bar. The camera stays on the rider: a
+            // building's own middle is inside its walls, with no room to zoom.
+            bool riding = this->GetTransportGUID() == target->m_obj->m_guid.m_guid;
+            CGWorldFrame::s_currentWorldFrame->SetCameraTarget(riding ? this : target, 0);
         }
 
         CGInputControl::GetActive()->UpdatePlayer(FrameTime::s_curTimeMs, 1);
