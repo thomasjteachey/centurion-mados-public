@@ -529,6 +529,10 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
     const bool legs = (piece.kind == M2ClothRig::Cape || piece.kind == M2ClothRig::Tabard) && !this->m_limbs.empty();
     const C3Vector& wind = this->m_params.wind;
     const uint32_t limbs = static_cast<uint32_t>(this->m_limbs.size() / 2);
+    const bool hair = piece.kind == M2ClothRig::Hair;
+    auto animatedVelocity = [&](size_t n) {
+        return Add(this->m_velocity, Mul(Sub(cloth.target[n], cloth.before[n]), 1.0f / dt));
+    };
 
     for (uint32_t step = 0; step < steps; step++) {
         const float at = static_cast<float>(step + 1) / steps;
@@ -552,16 +556,19 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
             const float speed = std::min(Length(air), 14.0f);
             const float ripple = stuff.flutter * drag * speed
                 * (sinf(time * (5.0f + 0.7f * speed) - stuff.wave * (node.reach * 6.5f - node.bind.y * 2.0f)) + 0.5f * sinf(time * (8.3f + 0.9f * speed) - stuff.wave * (node.reach * 9.0f + node.bind.y * 5.0f)));
-            const C3Vector animated = Add(this->m_velocity, Mul(Sub(cloth.target[n], cloth.before[n]), 1.0f / dt));
             C3Vector push = Add(Mul(air, slip), Mul(cloth.normal[n], drag * across + ripple));
             push = Add(push, Mul(cloth.tilt[n], weight));
-            push = Add(push, Mul(Sub(animated, v), stuff.damping));
+            push = Add(push, Mul(Sub(animatedVelocity(n), v), stuff.damping));
             v = Add(v, Mul(push, h));
 
             const float spring = stuff.stiffness * weight * kGravity / (std::max(node.reach * scale, stuff.shortest) * strength);
             const C3Vector way = Add(Sub(target, cloth.pos[n]), shift);
             v = Mul(Add(v, Mul(way, spring * h)), 1.0f / (1.0f + spring * h * h));
             cloth.pos[n] = Sub(Add(cloth.pos[n], Mul(v, h)), shift);
+
+            if (hair) {
+                cloth.speed[n] = v;   // velocity before bend and contact corrections
+            }
         }
 
         auto pull = [&](bool last) {
@@ -689,7 +696,7 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
             }
 
             // In front of the chest, not in it. What it gives way anyhow comes on top of where the node is (M2SoftRig::Drape).
-            if (this->m_grown >= 0.0f && piece.kind == M2ClothRig::Hair) {
+            if (this->m_grown >= 0.0f && hair) {
                 const M2SoftRig& soft = this->m_rig->m_soft;
                 const float push = node.push * M2SoftRig::kPush * soft.m_size * this->m_grown;
                 const C3Vector q = Move(p, this->m_chestInv);
@@ -730,6 +737,18 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
 
             C3Vector& p = cloth.pos[n];
             C3Vector v = Mul(Add(Sub(p, old[n]), shift), 1.0f / h);
+
+            if (hair) {
+                // A bend correction divided by a short step can launch the strand back the other way.
+                // Keep the corrected position, but only cancel motion into the constraint relative to
+                // the animated strand. Leave tangential motion alone.
+                const C3Vector& freeVelocity = cloth.speed[n];
+                const C3Vector correction = Sub(v, freeVelocity);
+                const float into = Dot(Sub(animatedVelocity(n), freeVelocity), correction);
+                const float fraction = into / std::max(Dot(correction, correction), 1.0e-12f);
+                v = Add(freeVelocity, Mul(correction, std::clamp(fraction, 0.0f, 1.0f)));
+            }
+
             const float speed = Length(v);
 
             if (speed > kMaxSpeed) {
