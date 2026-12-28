@@ -349,14 +349,14 @@ end
 
 -- Player::GetDodgeFromAgility interpolates Agility per 1% dodge between levels 1 and 60.
 local dodgeRates = {
-    WARRIOR = {3.9, 20}, PALADIN = {4.6, 20}, HUNTER = {1.8, 26.5},
-    ROGUE = {1.1, 14.5}, PRIEST = {11, 20}, SHAMAN = {4.6, 20},
-    MAGE = {12.9, 20}, WARLOCK = {8.4, 20}, DRUID = {4.6, 20},
+    WARRIOR = {3.9, 20}, PALADIN = {4.6, 1 / 0.0506}, HUNTER = {1.8, 0.5 / 0.0189},
+    ROGUE = {1.1, 0.5 / 0.0345}, PRIEST = {11, 20}, SHAMAN = {4.6, 1 / 0.0508},
+    MAGE = {12.9, 1 / 0.0514}, WARLOCK = {8.4, 20}, DRUID = {4.6, 20},
 }
 
 local function CP_EternityAgility(lines, agility, classToken, level)
     if classToken == "HUNTER" or classToken == "ROGUE" or classToken == "WARRIOR" then
-        local rangedAP = agility * (classToken == "HUNTER" and 2 or 1) - 10
+        local rangedAP = (agility - 10) * (classToken == "HUNTER" and 2 or 1)
         table.insert(lines, format("Increases Ranged Attack Power by %d.", max(0, rangedAP)))
     end
     local rates = dodgeRates[classToken]
@@ -366,8 +366,54 @@ local function CP_EternityAgility(lines, agility, classToken, level)
     end
 end
 
-local function CP_EternitySpirit(lines, spirit, classToken)
-    local health = GetUnitHealthRegenRateFromSpirit("player")
+-- Health per two seconds, before rest and auras. The client receives Spirit
+-- but no player health regeneration field. Mirror EternityClassStats.h.
+local healthRates = {
+    WARRIOR = {1.26, -22.6}, PALADIN = {0.25, 0}, HUNTER = {0.43, -5.5},
+    ROGUE = {0.84, -13}, PRIEST = {0.15, 1.4}, SHAMAN = {0.28, -3.6},
+    MAGE = {0.11, 1}, WARLOCK = {0.12, 1.5}, DRUID = {0.11, 1},
+}
+
+-- Minimum Spirit for this calculation from eternityworld.player_levelstats
+-- (race 3, levels 1-60 in order). Classes without Dwarf rows have no floor.
+local dwarfSpirit = {
+    WARRIOR = {
+        19, 19, 20, 20, 20, 20, 21, 21, 21, 22, 22, 22, 23, 23, 23, 24, 24, 24, 25, 25,
+        26, 26, 26, 27, 27, 27, 28, 28, 29, 29, 30, 30, 30, 31, 31, 32, 32, 33, 33, 34,
+        34, 35, 35, 36, 36, 37, 37, 38, 38, 39, 39, 40, 40, 41, 41, 42, 42, 43, 43, 44,
+    },
+    PALADIN = {
+        20, 21, 21, 22, 23, 24, 24, 25, 26, 26, 27, 28, 29, 30, 30, 31, 32, 33, 34, 35,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+        54, 55, 56, 57, 59, 60, 61, 62, 63, 64, 65, 66, 67, 69, 70, 71, 72, 73, 74, 76,
+    },
+    HUNTER = {
+        20, 21, 21, 22, 23, 23, 24, 25, 25, 26, 27, 27, 28, 29, 29, 30, 31, 32, 32, 33,
+        34, 35, 36, 36, 37, 38, 39, 40, 40, 41, 42, 43, 44, 45, 46, 47, 47, 48, 49, 50,
+        51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 70, 71,
+    },
+    ROGUE = {
+        19, 19, 20, 20, 20, 21, 21, 22, 22, 22, 23, 23, 24, 24, 25, 25, 25, 26, 26, 27,
+        27, 28, 28, 29, 29, 30, 30, 31, 31, 32, 32, 33, 33, 34, 34, 35, 35, 36, 37, 37,
+        38, 38, 39, 39, 40, 41, 41, 42, 43, 43, 44, 44, 45, 46, 46, 47, 48, 48, 49, 50,
+    },
+    PRIEST = {
+        22, 23, 25, 26, 27, 29, 30, 32, 33, 35, 36, 38, 39, 41, 42, 44, 45, 47, 49, 50,
+        52, 53, 55, 57, 58, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 78, 80, 82, 84, 86,
+        88, 89, 91, 93, 95, 97, 99, 101, 103, 106, 108, 110, 112, 114, 116, 118, 120, 123, 125, 127,
+    },
+    SHAMAN = {
+        21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 39, 40, 41, 42,
+        44, 45, 46, 48, 48, 50, 51, 52, 55, 55, 57, 58, 59, 61, 62, 63, 65, 67, 68, 70,
+        71, 73, 74, 76, 77, 79, 80, 82, 83, 86, 86, 89, 89, 91, 93, 94, 96, 98, 99, 101,
+    },
+}
+
+local function CP_EternitySpirit(lines, spirit, classToken, level)
+    local rates = healthRates[classToken]
+    if not rates then return end
+    local floors = dwarfSpirit[classToken]
+    local health = max(0, max(spirit, floors and floors[level] or 0) * rates[1] + rates[2])
     table.insert(lines, format("Regenerates %.2f Health every 2 sec out of combat.", health))
     if UnitHasMana("player") then
         -- Only the Spirit contribution. GetManaRegen includes the class base, gear and auras.
@@ -434,7 +480,7 @@ local function CP_OverridePrimaryStatTooltip(statFrame, statIndex)
             return
         end
     elseif statIndex == 5 and CENTURION_FOREVER_ITEM_STATS then
-        CP_EternitySpirit(lines, effective, classToken)
+        CP_EternitySpirit(lines, effective, classToken, level)
     end
 
     if #lines > 0 then
