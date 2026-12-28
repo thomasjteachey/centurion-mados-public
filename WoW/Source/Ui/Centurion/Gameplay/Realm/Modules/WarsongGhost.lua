@@ -31,6 +31,36 @@ local drills = {
         {939.000, 1457.400, 367.289}, {935.000, 1456.000, 367.289},
         {924.607, 1452.363, 355.945}, {923.025, 1441.813, 345.672},
     },
+    {
+        name = "Horde GY fence", gy = true,
+        hint = "Start beside the tunnel end of the fence. Stop on each spike, then turn back onto the rail.",
+        cues = { "Low spike", "Outer spike", "Fence rail", "Field" },
+        {1055.451, 1400.205, 338.740}, {1056.400, 1400.800, 338.430},
+        {1059.275, 1402.603, 340.020}, {1062.860, 1402.603, 341.564},
+        {1060.862, 1407.043, 342.431}, {1071.693, 1399.786, 323.789},
+    },
+    {
+        name = "Horde GY crates", gy = true,
+        hint = "Jump diagonally off the lip. Land between the broken crates and turn back toward the slope.",
+        cues = { "Crate gap", "Lower slope" },
+        {1062.594, 1383.243, 340.760}, {1064.000, 1385.000, 340.209},
+        {1071.734, 1394.667, 324.108}, {1068.196, 1393.076, 325.555},
+    },
+    {
+        name = "Alliance GY stone", gy = true,
+        hint = "Hop onto the low runestone, turn toward midfield and jump from the lip.",
+        cues = { "Runestone", "Cliff lip", "Field" },
+        {1403.775, 1566.446, 343.262}, {1404.000, 1566.000, 343.219},
+        {1406.008, 1562.023, 344.375}, {1399.557, 1563.636, 343.228},
+        {1385.719, 1563.636, 321.261},
+    },
+    {
+        name = "Alliance GY ledges", gy = true,
+        hint = "Start below the cliff on the tunnel side. Catch the first ledge, then angle back toward the tunnel.",
+        cues = { "Low ledge", "Side ledge" },
+        {1394.550, 1531.800, 323.165}, {1395.800, 1531.800, 323.029},
+        {1400.309, 1531.800, 324.151}, {1397.643, 1527.601, 324.934},
+    },
 }
 
 -- CMovementShared::Jump and the normal falling integrator. Choose the
@@ -212,15 +242,18 @@ SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
         print("Join Warsong Gulch on Eternity to practice jumps.")
         return
     end
-    if cmd == "" then
-        local best = 1
-        for i = 2, #drills do
-            if distance2(drills[i][1],x,y,z) < distance2(drills[best][1],x,y,z) then best = i end
+    if cmd == "" or cmd == "gy" then
+        local best, nearest
+        for i, route in ipairs(drills) do
+            if cmd == "" or route.gy then
+                local distance = distance2(route[1],x,y,z)
+                if not nearest or distance < nearest then best, nearest = i, distance end
+            end
         end
         show(best)
     elseif drills[tonumber(cmd)] then
         show(tonumber(cmd))
     else
-        print("/wsgjump for nearest, /wsgjump 1-4 to select a drill, /wsgjump off to stop.")
+        print(("/wsgjump for nearest, /wsgjump gy for graveyards, /wsgjump 1-%d to select, /wsgjump off to stop."):format(#drills))
     end
 end
