@@ -191,7 +191,7 @@ local function RefreshStats()
 	local isHunter = class == "HUNTER";
 	local usesRanged = isHunter or class == "ROGUE" or class == "WARRIOR";
 	local hasRanged = usesRanged and GetInventoryItemLink("player", 18);
-	local _, power = UnitPowerType("player");
+	local powerType, power = UnitPowerType("player");
 	SetStat(meters.health, HEALTH, UnitHealthMax("player"));
 	SetStat(meters.power, _G[power or "MANA"] or MANA, UnitPowerMax("player"));
 
@@ -204,6 +204,9 @@ local function RefreshStats()
 		hitDetail = "Ranged  "..rangedHit.."\n"..hitDetail;
 		critDetail = "Ranged  "..rangedCrit.."\n"..critDetail;
 	end
+	if CENTURION_FOREVER_ITEM_STATS and spell[4].tooltip2 then
+		critDetail = critDetail.."\n"..spell[4].tooltip2;
+	end
 	local isCaster = class == "MAGE" or class == "PRIEST" or class == "WARLOCK";
 	local hitCap = isHunter and ranged[4].tooltip2 or isCaster and spell[3].tooltip2 or melee[4].tooltip2;
 	SetStat(meters.hit, "Hit Chance", isHunter and rangedHit or isCaster and spellHit or meleeHit,
@@ -212,7 +215,7 @@ local function RefreshStats()
 	local haste = GetCombatRatingBonus(isHunter and CR_HASTE_RANGED or isCaster and CR_HASTE_SPELL or CR_HASTE_MELEE);
 	SetStat(meters.haste, "Haste", format("%.2f%%", haste));
 	PaperDollFrame_SetExpertise(meters.expertise);
-	local armorPen = GetCombatRatingBonus(CR_ARMOR_PENETRATION);
+	local armorPen = CENTURION_FOREVER_ITEM_STATS and GetArmorPenetration() or GetCombatRatingBonus(CR_ARMOR_PENETRATION);
 	SetStat(meters.armorPen, "Armor Penetration", format("%.2f%%", armorPen));
 
 	melee[1].label:SetText("Main Hand:");
@@ -262,20 +265,35 @@ local function RefreshStats()
 	add(melee[3], positive(melee[3]));
 	add(ranged[3], hasRanged ~= nil and hasRanged ~= false);
 	category("Modifiers");
-	add(meters.hit, positive(meters.hit));
-	add(meters.crit, positive(meters.crit));
+	-- A hybrid can have a spell-only bonus even when the headline melee value is zero.
+	local showHit, showCrit = positive(meters.hit), positive(meters.crit);
+	if CENTURION_FOREVER_ITEM_STATS then
+		showHit = positive(melee[4]) or positive(spell[3]) or (usesRanged and positive(ranged[4]));
+		showCrit = positive(melee[5]) or positive(spell[4]) or spell[4].tooltip2 ~= nil or (usesRanged and positive(ranged[5]));
+	end
+	add(meters.hit, showHit);
+	add(meters.crit, showCrit);
 	add(meters.haste, haste > 0);
 	add(meters.expertise, positive(meters.expertise));
 	add(meters.armorPen, armorPen > 0);
-	add(spell[1], positive(spell[1]));
+	add(spell[1], positive(spell[1]) or (spell[1].maxModifier or 0) > 0);
 	add(spell[2], positive(spell[2]));
 	add(spell[6], positive(spell[6]));
+	if CENTURION_FOREVER_ITEM_STATS and powerType == 0 then add(spell[5]); end
 	category("Defense");
 	add(defense[2]);
 	add(defense[3], positive(defense[3]));
 	add(defense[5], positive(defense[5]));
 	add(defense[4], positive(defense[4]));
 	add(defense[1]);
+	if CENTURION_FOREVER_ITEM_STATS then
+		for school = 2, 6 do
+			local _, resistance = UnitResistance("player", school);
+			local row = meters[school];
+			SetStat(row, _G["RESISTANCE"..school.."_NAME"], resistance, BCS:ResistanceDetail(resistance));
+			add(row, resistance > 0);
+		end
+	end
 	SetSizeAndScroll(y + 6);
 end
 
@@ -534,6 +552,11 @@ local function CreateStats()
 		end
 	end
 	meters = {};
+	if CENTURION_FOREVER_ITEM_STATS then
+		for school = 2, 6 do
+			meters[school] = MakeStat(statContent, "CenturionForeverResistance"..school);
+		end
+	end
 	for _, key in ipairs({ "health", "power", "offhand", "hit", "crit", "haste", "expertise", "armorPen" }) do
 		meters[key] = MakeStat(statContent, "CenturionForeverStat"..key);
 	end
@@ -804,6 +827,10 @@ local function CreateWindow()
 		end
 		dirty = true;
 	end);
+	if CENTURION_FOREVER_ITEM_STATS then
+		window:RegisterEvent("SKILL_LINES_CHANGED");
+		window:RegisterEvent("UPDATE_SHAPESHIFT_FORM");
+	end
 	for _, event in ipairs({ "UNIT_PET", "UNIT_STATS", "UNIT_RESISTANCES", "UNIT_AURA",
 		"UNIT_LEVEL", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE", "UNIT_MAXHEALTH", "UNIT_MAXMANA",
 		"PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "KNOWN_TITLES_UPDATE" }) do

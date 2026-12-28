@@ -163,9 +163,8 @@ function PaperDollFrame_SetSpellPenetration(statFrame)
         label:SetText(format(STAT_FORMAT, SPELL_PENETRATION))
     end
 
-    -- For Classic rulesets: treat "spell pen" as an item-derived value and compute
-    -- it purely from equipped item tooltips (includes enchants).
-    local pen = BCS_GetSpellPenetrationFromItems() or 0
+    -- Eternity sends the combined value from equipment, enchants and all-school auras.
+    local pen = CENTURION_FOREVER_ITEM_STATS and GetSpellPenetration() or BCS_GetSpellPenetrationFromItems()
 
     local display = format("%d", pen)
     if text then text:SetText(display) end
@@ -284,8 +283,10 @@ local function CP_Server_APFromAgi(effectiveAgi, classToken)
     if classToken == "ROGUE" or classToken == "HUNTER" then
         return max(0, effectiveAgi - 10)
     end
-    -- Druids get AP from AGI in Cat (feral) in server code, but the character pane base stat tooltip
-    -- is used in all forms; we keep it conservative and show 0 unless you request form-specific.
+    -- Cat Form uses Energy and adds all Agility to melee AP.
+    if CENTURION_FOREVER_ITEM_STATS and classToken == "DRUID" and UnitPowerType("player") == 3 then
+        return effectiveAgi
+    end
     return 0
 end
 
@@ -296,6 +297,9 @@ end
 
 local function CP_Server_MeleeCritFromAgiPct(effectiveAgi, classToken)
     -- Mirrors Player::GetMeleeCritFromAgility()
+    if CENTURION_FOREVER_ITEM_STATS then
+        return GetCritChanceFromAgility("player")
+    end
     if classToken == "ROGUE" then
         return effectiveAgi / 29.0
     elseif classToken == "HUNTER" then
@@ -320,6 +324,10 @@ local function CP_Server_ManaFromInt(effectiveInt)
 end
 
 local function CP_Server_SpellCritFromIntPct(effectiveInt, classId, level)
+    -- The Eternity API reports the stat contribution without the class base.
+    if CENTURION_FOREVER_ITEM_STATS then
+        return GetSpellCritChanceFromIntellect("player")
+    end
     -- Mirrors Player::GetSpellCritFromIntellect()
     local critData = {
         -- [classId] = { base, rate0, rate1 }
@@ -337,6 +345,35 @@ local function CP_Server_SpellCritFromIntPct(effectiveInt, classId, level)
     local denom = (rate0 or 0) + (rate1 or 0) * (level or 1)
     if denom <= 0 then return 0 end
     return base + (effectiveInt / denom)
+end
+
+-- Player::GetDodgeFromAgility interpolates Agility per 1% dodge between levels 1 and 60.
+local dodgeRates = {
+    WARRIOR = {3.9, 20}, PALADIN = {4.6, 20}, HUNTER = {1.8, 26.5},
+    ROGUE = {1.1, 14.5}, PRIEST = {11, 20}, SHAMAN = {4.6, 20},
+    MAGE = {12.9, 20}, WARLOCK = {8.4, 20}, DRUID = {4.6, 20},
+}
+
+local function CP_EternityAgility(lines, agility, classToken, level)
+    if classToken == "HUNTER" or classToken == "ROGUE" or classToken == "WARRIOR" then
+        local rangedAP = agility * (classToken == "HUNTER" and 2 or 1) - 10
+        table.insert(lines, format("Increases Ranged Attack Power by %d.", max(0, rangedAP)))
+    end
+    local rates = dodgeRates[classToken]
+    if rates then
+        local perPercent = (rates[1] * (60 - level) + rates[2] * (level - 1)) / 59
+        table.insert(lines, format("Increases Dodge by %.2f%%.", agility / perPercent))
+    end
+end
+
+local function CP_EternitySpirit(lines, spirit, classToken)
+    local health = GetUnitHealthRegenRateFromSpirit("player")
+    table.insert(lines, format("Regenerates %.2f Health every 2 sec out of combat.", health))
+    if UnitHasMana("player") then
+        -- Only the Spirit contribution. GetManaRegen includes the class base, gear and auras.
+        local perTick = (classToken == "PRIEST" or classToken == "MAGE") and 0.25 or 0.20
+        table.insert(lines, format("Spirit adds %.2f Mana every 5 sec outside the five-second rule.", spirit * perTick * 2.5))
+    end
 end
 
 local function CP_OverridePrimaryStatTooltip(statFrame, statIndex)
@@ -366,6 +403,9 @@ local function CP_OverridePrimaryStatTooltip(statFrame, statIndex)
         if ap > 0 then
             table.insert(lines, format("Increases Attack Power by %d.", ap))
         end
+        if CENTURION_FOREVER_ITEM_STATS then
+            CP_EternityAgility(lines, effective, classToken, level)
+        end
         table.insert(lines, format("Increases Crit Chance by %.2f%%.", crit))
         table.insert(lines, format("Increases Armor by %d.", armor))
 
@@ -393,14 +433,43 @@ local function CP_OverridePrimaryStatTooltip(statFrame, statIndex)
             -- no mana -> keep whatever client set (usually nil)
             return
         end
-    elseif statIndex == 5 then
-        -- Spirit varies a lot across rulesets; keep the client default (regen APIs mirror DBCs).
-        return
+    elseif statIndex == 5 and CENTURION_FOREVER_ITEM_STATS then
+        CP_EternitySpirit(lines, effective, classToken)
     end
 
     if #lines > 0 then
         statFrame.tooltip2 = table.concat(lines, "\n")
     end
+end
+
+local function CP_EternityDefense(armorFrame, defenseFrame)
+    local level = UnitLevel("player")
+    local _, armor = UnitArmor("player")
+    local reduction = math.min(75, 100 * armor / (armor + 400 + 85 * level))
+    armorFrame.tooltip2 = format("Reduces physical damage from a level %d attacker by %.2f%%.", level, reduction)
+
+    local skill, bonus = UnitDefense("player")
+    local difference = skill + bonus - level * 5
+    defenseFrame.tooltip2 = format("Defense skill %d / %d.\n%+.2f%% to Dodge, Parry and Block before diminishing returns.",
+        skill + bonus, level * 5, difference * 0.04)
+end
+
+if CENTURION_FOREVER_ITEM_STATS then
+    -- The stock resistance tooltip assumes a minimum attacker level of 20.
+    function BCS:ResistanceDetail(resistance)
+        local level = UnitLevel("player")
+        local cap = 5 * level
+        return format("%.2f%% average resistance against a level %d caster before penetration. The 75%% cap requires %d resistance.",
+            math.min(75, 75 * resistance / cap), level, cap)
+    end
+
+    hooksecurefunc("PaperDollFrame_SetResistances", function()
+        for i = 1, NUM_RESISTANCE_TYPES do
+            local frame = _G["MagicResFrame"..i]
+            local _, resistance = UnitResistance("player", frame:GetID())
+            frame.tooltipSubtext = BCS:ResistanceDetail(resistance)
+        end
+    end)
 end
 
 -- === PaperDoll stats layout override ===
@@ -462,7 +531,7 @@ function UpdatePaperdollStats(prefix, index, refreshFromPanel)
 		PaperDollFrame_SetAttackSpeed(stat2);
 		PaperDollFrame_SetAttackPower(stat3);
 		PaperDollFrame_SetMeleeHitChance(stat4);
-		stat4.tooltip2 = "You need 5.0% hit to be hit capped for PvP.";
+		stat4.tooltip2 = CENTURION_FOREVER_ITEM_STATS and "Base miss chance against an equal-skill player is 5% for special attacks and 24% for dual-wield auto attacks." or "You need 5.0% hit to be hit capped for PvP.";
 		PaperDollFrame_SetMeleeCritChance(stat5);
 
         -- Clear/hide Base Stats extra slot
@@ -479,7 +548,7 @@ function UpdatePaperdollStats(prefix, index, refreshFromPanel)
 		PaperDollFrame_SetRangedAttackSpeed(stat2);
 		PaperDollFrame_SetRangedAttackPower(stat3);
 		PaperDollFrame_SetRangedHitChance(stat4);
-		stat4.tooltip2 = "You need 5.0% hit to be hit capped for PvP. 9.0% for rogues with Heightened Senses.";
+		stat4.tooltip2 = CENTURION_FOREVER_ITEM_STATS and "Base ranged miss chance against an equal-skill player is 5%. Target bonuses can require more hit." or "You need 5.0% hit to be hit capped for PvP. 9.0% for rogues with Heightened Senses.";
 		PaperDollFrame_SetRangedCritChance(stat5);
 
         if stat6.UnregisterAllEvents then stat6:UnregisterAllEvents() end
@@ -491,13 +560,25 @@ function UpdatePaperdollStats(prefix, index, refreshFromPanel)
 
 	elseif ( index == "PLAYERSTAT_SPELL_COMBAT" ) then
 		PaperDollFrame_SetSpellBonusDamage(stat1);
+        if CENTURION_FOREVER_ITEM_STATS then
+            -- A school-specific item can leave the minimum at zero.
+            stat1.maxModifier = math.max(unpack(stat1.bonusDamage, 2, MAX_SPELL_SCHOOLS))
+            if stat1.maxModifier > stat1.minModifier then
+                _G[stat1:GetName().."StatText"]:SetText(format("%d - %d", stat1.minModifier, stat1.maxModifier))
+            end
+        end
 		stat1:SetScript("OnEnter", CharacterSpellBonusDamage_OnEnter);
 		PaperDollFrame_SetSpellBonusHealing(stat2);
 		PaperDollFrame_SetSpellHitChance(stat3);
-		stat3.tooltip2 = "You need 3.0% hit to be hit capped for PvP. 7.0% for rogues with Heightened Senses. For spells, there is always an unavoidable 1% chance to miss.";
+        if CENTURION_FOREVER_ITEM_STATS then
+            local hit = UnitLevel("player") == 60 and 3 or 2
+            stat3.tooltip2 = format("Against an equal-level player, %d%% spell hit reduces the base miss chance to 1%%. Target bonuses can require more hit.", hit)
+        else
+            stat3.tooltip2 = "You need 3.0% hit to be hit capped for PvP. 7.0% for rogues with Heightened Senses. For spells, there is always an unavoidable 1% chance to miss."
+        end
 		PaperDollFrame_SetSpellCritChance(stat4);
 
-		-- Use a single combined tooltip (no school-by-school breakdown)
+		-- The displayed value is the lowest school. Show higher school bonuses on hover.
 		stat4:SetScript("OnEnter", PaperDollStatTooltip);
 		stat4:SetScript("OnLeave", GameTooltip_Hide);
 		do
@@ -507,7 +588,17 @@ function UpdatePaperdollStats(prefix, index, refreshFromPanel)
 			stat4.tooltip = HIGHLIGHT_FONT_COLOR_CODE
 				.. format(PAPERDOLLFRAME_TOOLTIP_FORMAT, SPELL_CRIT_CHANCE) .. " " .. critText
 				.. FONT_COLOR_CODE_CLOSE;
-			stat4.tooltip2 = nil;
+            stat4.tooltip2 = nil
+            if CENTURION_FOREVER_ITEM_STATS then
+                local schools = {}
+                for i = 2, MAX_SPELL_SCHOOLS do
+                    local value = format("%.2f%%", stat4.spellCrit[i])
+                    if value ~= stat4.minCrit then
+                        table.insert(schools, _G["DAMAGE_SCHOOL"..i].."  "..value)
+                    end
+                end
+                if #schools > 0 then stat4.tooltip2 = table.concat(schools, "\n") end
+            end
 		end
 		PaperDollFrame_SetManaRegen(stat5);
 
@@ -538,6 +629,9 @@ function UpdatePaperdollStats(prefix, index, refreshFromPanel)
 	elseif ( index == "PLAYERSTAT_DEFENSES" ) then
 		PaperDollFrame_SetArmor(stat1);
 		PaperDollFrame_SetDefense(stat2);
+        if CENTURION_FOREVER_ITEM_STATS then
+            CP_EternityDefense(stat1, stat2)
+        end
 		PaperDollFrame_SetDodge(stat3);
 		PaperDollFrame_SetParry(stat4);
 		PaperDollFrame_SetBlock(stat5);

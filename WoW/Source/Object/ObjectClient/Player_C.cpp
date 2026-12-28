@@ -1,4 +1,5 @@
 #include "Player_C.h"
+#include "WoW/Common/CenturionClient.h"
 #include <malloc.h>
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -13704,7 +13705,9 @@ void CGPlayer_C::GetDefenseSkillRank(int32_t& rank, int32_t& bonus) const {
         this->GetExpandedSkillRank(ability->m_skillLine, rank, bonus);
     }
 
-    bonus += static_cast<int32_t>(const_cast<CGPlayer_C*>(this)->GetCombatRatingPct(1) - 0.5f);
+    // Eternity's GetDefenseSkillValue truncates the bonus directly, including whole points.
+    float rating = const_cast<CGPlayer_C*>(this)->GetCombatRatingPct(1);
+    bonus += static_cast<int32_t>(CenturionClient::Build() == CenturionClient::EternityBuild ? rating : rating - 0.5f);
 }
 
 // VERIFY: 7a00b174 manual

@@ -1,4 +1,5 @@
 #include "Unit_C.h"
+#include "WoW/Common/CenturionClient.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include <algorithm>
@@ -16528,6 +16529,12 @@ float CGUnit_C::GetSpellChanceToCrit() const {
     }
 
     int32_t intellect = this->m_unit->m_unitFieldStat[3];
+    // Eternity supplies the slope in its realm table. The stock class base is
+    // unrelated to Intellect and the server already includes its own in total crit.
+    if (!this->m_unit->m_unitFieldPetnumber && CenturionClient::Build() == CenturionClient::EternityBuild) {
+        return (ratio * 100.0f) * (intellect < 0 ? 0 : intellect);
+    }
+
     return (ratio * (intellect < 0 ? 0 : intellect) + base) * 100.0f;
 }
 
@@ -19903,6 +19910,11 @@ float CGUnit_C::GetMeleeChanceToCrit() const {
     }
 
     int32_t agility = this->m_unit->m_unitFieldStat[1] < 0 ? 0 : this->m_unit->m_unitFieldStat[1];
+    // Eternity's Agility contribution has no class offset.
+    if (!this->m_unit->m_unitFieldPetnumber && CenturionClient::Build() == CenturionClient::EternityBuild) {
+        return (ratio * 100.0f) * agility;
+    }
+
     return (ratio * agility + base) * 100.0f;
 }
 
