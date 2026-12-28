@@ -709,6 +709,14 @@ void CCharacterCreation::RandomizeCharCustomization() {
     CCharacterCreation::m_character->SetRandomHairStyle(COMPONENT_CONTEXT_0);
     CCharacterCreation::m_character->SetRandomFacialFeature(COMPONENT_CONTEXT_0);
 
+    // Claude SOFT: any of the sizes the arrows reach, for the bodies that have one to choose.
+    const CM2Model* model = CCharacterCreation::m_character->m_data.m_model;
+
+    if (model && model->m_shared && M2SoftRig::KindOf(model->m_shared->m_fileName) != M2SoftRig::None) {
+        CCharacterCreation::m_character->m_data.m_preferences.m_bodyShape = static_cast<uint32_t>((static_cast<uint64_t>(M2SoftRig::kSteps + 1) * CRandom::uint32_(g_rndSeed)) >> 32);
+        CCharacterCreation::m_character->ApplyBodyShape();
+    }
+
     CCharacterCreation::m_prevSkinIndex = CCharacterCreation::m_character->m_data.m_preferences.m_skinID;
     CCharacterCreation::m_prevFaceIndex = CCharacterCreation::m_character->m_data.m_preferences.m_faceId;
     CCharacterCreation::m_prevHairColorIndex = CCharacterCreation::m_character->m_data.m_preferences.m_hairColorId;
