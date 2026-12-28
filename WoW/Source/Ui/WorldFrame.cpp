@@ -380,6 +380,14 @@ void CGWorldFrame::OnLayerTrackTerrain(const HITTESTRESULT& result) {
             float radius = Spell_C_GetSpellRadius();
             s_spellShadowSize = radius > 20.0f ? 20.0f : Spell_C_GetSpellRadius();
             CursorSetMode(2);
+            Spell_C_SetCursorSpot(CursorSpotInRange);
+
+            // Centurion: the UI says the server would refuse this spot.
+            if (Spell_C_IsCursorSpotRefused()) {
+                s_spellShadowStyle = 1;
+                s_spellShadowSize = 0.0f;
+                CursorSetMode(28);
+            }
             break;
         }
 
@@ -387,6 +395,7 @@ void CGWorldFrame::OnLayerTrackTerrain(const HITTESTRESULT& result) {
             s_spellShadowStyle = 1;
             s_spellShadowSize = 0.0f;
             CursorSetMode(28);
+            Spell_C_SetCursorSpot(CursorSpotOutOfRange);
             break;
 
         case 2:
@@ -422,7 +431,9 @@ void CGWorldFrame::OnLayerTrackTerrain(const HITTESTRESULT& result) {
     matrix.d2 = position.z;
     matrix.RotateAroundZ(Spell_C_GetCursorWorldObjectFacing());
     CMap::ObjectUpdate(entity, matrix, box, sphere, center, false, 0xFFFFFFFF);
-    World::ObjectSetHidden(entity, s_spellShadowStyle != 0 || !Spell_C_CanShowCursorWorldObject());
+    // Centurion's previews stay, in red, where the spell will not work.
+    const bool shown = s_spellShadowStyle == 0 || (s_spellShadowStyle == 1 && Spell_C_HasCenturionPreview());
+    World::ObjectSetHidden(entity, !shown || !Spell_C_CanShowCursorWorldObject());
 }
 
 // VERIFY: 364a9bc8 auto
@@ -2111,6 +2122,7 @@ void CGWorldFrame::OnLayerUpdate(float elapsedSec) {
     }
 
     s_spellShadowStyle = 3;
+    Spell_C_SetCursorSpot(CursorSpotNone);
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     // Self-test harness: the Move To or spell reticle tracks a given ground point in place of the mouse.
