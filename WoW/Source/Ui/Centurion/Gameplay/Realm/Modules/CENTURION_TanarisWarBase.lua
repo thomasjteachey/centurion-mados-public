@@ -309,7 +309,7 @@ local function BuildButton(button, info)
 			Send("CANNON");
 		end
 	end, function()
-		local how = info.type == CORE and "\n\nClick, then click level ground beside a free gold mine."
+		local how = info.type == CORE and "\n\nClick, then click level ground beside a free gold mine whose camp has fallen."
 			or info.spell > 0 and "\n\nClick, then click the ground where it should stand: its door opens toward you." or "";
 		Tooltip(info.name, info.about..Trainees(info)..how..Seconds(info.seconds)..Red(BuildLock(info)), info.cost);
 	end);
@@ -723,7 +723,8 @@ GameTooltip:HookScript("OnShow", function(self)
 	if ( mine and GameTooltipTextLeft1:GetText() == "Gold Mine" and not self:GetUnit() ) then
 		self:AddLine(mine.gold > 0 and mine.gold.." gold left" or "Empty", 1, 1, 1);
 		self:AddLine(mine.owner == "O" and "Your side works it: "..mine.peons.." of "..PEONS_A_MINE.." peons."
-			or mine.owner == "E" and "The enemy works it." or "Free: build a Core beside it.", 0.7, 0.7, 0.7);
+			or mine.owner == "E" and "The enemy works it." or mine.owner == "G" and "A camp guards it. When it has fallen, a Core can stand here."
+			or "Free: build a Core beside it.", 0.7, 0.7, 0.7);
 		self:Show();
 	end
 end);

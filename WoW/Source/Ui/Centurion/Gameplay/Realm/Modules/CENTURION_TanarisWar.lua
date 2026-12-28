@@ -11,9 +11,9 @@
 --     RTS:OFF
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<places that train>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
---          :<own Cores>:<enemy Cores>   the % is of the Core under attack, or else of the weakest
---     RTS:M:<x>,<y>,<gold left>,<whose Core is there: O, E, N>,<your side's peons at work>;...   the gold mines,
---          with the tech tree: each side's home mine, then one at each well's place; as your side last saw them
+--          :<own Cores>:<enemy Cores>:<% of its gold a side keeps with an army that size>   the % is of the Core under attack, or else of the weakest
+--     RTS:M:<x>,<y>,<gold left>,<whose Core is there: O, E, N, or G: its camp stands>,<your side's peons at work>;...   the gold mines,
+--          with the tech tree: each side's home mine, then the five that camps guard; as your side last saw them
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
 --     RTS:B:<letter>,<x>,<y>,<id>[,<rally x>,<rally y>];...   what your side has built;
 --          with the tech tree the Cores too, letter K
@@ -59,6 +59,7 @@ War.ICON = ICON;
 War.ART, War.HOLE, War.OWN, War.ENEMY, War.NOBODY = ART, HOLE, OWN, ENEMY, NOBODY;
 War.side = nil;                          -- 0 Alliance, 1 Horde, nil: no war
 War.supplies = 0;                        -- to spend
+War.keeps = 100;                         -- % of the gold that is left when the army is paid
 War.money = "supplies";                  -- what it is called: gold with the tech tree
 War.on = {};                             -- [letters] = function(rest): one for each line of the server's a file reads
 War.sockets = {};                        -- [row][column] of the card
@@ -194,7 +195,9 @@ TopTip(ownCore, "Your Core", "If it falls, your side loses.");
 local supplyField = Field(142, 104, "INV_Misc_Coin_02");
 TopTip(supplyField, function()
 	if ( War.money == "gold" ) then
-		return "Gold", "It pays for everything. Peons carry it from a gold mine to the Core beside it, and a mine runs dry in the end: build a Core at the next one in time. The green number is what comes in a minute.";
+		return "Gold", "It pays for everything. Peons carry it from a gold mine to the Core beside it, and a mine runs dry in the end: build a Core at the next one in time. The number after it is what comes in a minute."
+			..(War.keeps < 100 and "\n\n|cffffd100Your army is big, and is paid out of this: only "..War.keeps.."% of the gold is left to you.|r"
+			or "\n\nA big army is paid out of this: with more than half of the soldiers you can have, less of the gold is left to you.");
 	end
 	return "Supplies", "They pay for soldiers and buildings. Your Core brings some in, and every well your side holds brings more. The green number is what comes in a minute.";
 end);
@@ -406,7 +409,8 @@ local function DrawState(line)
 		return;
 	end
 	War.supplies = tonumber(field[1]) or 0;
-	supplyField.text:SetText(string.format("%d |cff40ff40+%s|r", War.supplies, field[2]));
+	War.keeps = tonumber(field[15]) or 100;
+	supplyField.text:SetText(string.format("%d |cff%s+%s|r", War.supplies, War.keeps < 80 and "ff9020" or War.keeps < 100 and "ffff40" or "40ff40", field[2]));
 	local training = tonumber(field[6]) or 0;
 	armySize = 0;
 	for kind = 1, 3 do
