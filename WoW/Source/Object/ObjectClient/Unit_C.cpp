@@ -8509,6 +8509,13 @@ void CGUnit_C::UpdateSelectionRadius() {
     }
 }
 
+// OFFSET: 0x008A1420
+// Every unit can carry a passenger, as in the original (CGUnit_C's table holds a plain "return true" here).
+// Without it a vehicle's passenger is refused: rooted by the server, but never seated.
+bool CGUnit_C::IsTransport() const {
+    return true;
+}
+
 // VERIFY: 9da62ce8 auto
 // OFFSET: 0x0074B810
 int32_t CGUnit_C::AddPassenger(CPassenger* passenger, int32_t a2) {

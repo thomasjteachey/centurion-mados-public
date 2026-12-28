@@ -48,9 +48,10 @@ local function Refresh()
     CharacterCustomizationButtonFrame6RightButton:SetAlpha(size < most and 1 or 0.4)
 end
 
--- Everything that changes the race or the sex ends in this one; the arrows do not.
+-- Everything that changes the race or the sex ends in this one; the arrows and Randomize do not.
 hooksecurefunc("CharacterCreate_UpdateHairCustomization", Refresh)
 hooksecurefunc("CycleCharCustomization", Refresh)
+hooksecurefunc("RandomizeCharCustomization", Refresh)
 )lua";
 
 }

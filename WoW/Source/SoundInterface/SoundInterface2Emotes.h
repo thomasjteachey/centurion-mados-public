@@ -5,8 +5,9 @@
 #include <cstdint>
 
 struct TEXTEMOTELOOKUP {
-    /* 0000 */ int32_t m_soundIds[22][2];
-    /* 00B0 */ int32_t m_emotesTextId;
+    static constexpr uint32_t kRaceSlots = 32; // Claude RACES: 22 stock, see CCharacterCreation::kRaceSlots
+    int32_t m_soundIds[kRaceSlots][2];
+    int32_t m_emotesTextId;
 
     TEXTEMOTELOOKUP();
 };
