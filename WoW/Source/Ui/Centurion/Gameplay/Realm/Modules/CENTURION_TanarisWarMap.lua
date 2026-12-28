@@ -16,7 +16,8 @@ local FIELD = { top = -7040, bottom = -9520, left = -2210, right = -4690 };
 local ZONE = { top = -6980, bottom = -9580, left = -1450, right = -5350 };  -- WorldMapArea 9532
 local SPAN = FIELD.top - FIELD.bottom;
 local ZOOM_MAX, CLICK_SLOP = 8, 4;
-local BESIDE_MINE, PIN_GAP = 60, 20;     -- yards to its Core or camp; pixels between two pins
+local BESIDE_MINE = 60;                  -- yards from a mine to its Core or camp
+local PIN_WIDTH, PIN_GAP = 27, 20;       -- pixels between two pins, side by side and one above the other
 
 local CORES = { [0] = { -9315, -3010 }, [1] = { -7246, -3761 } };
 local WELLS = {
@@ -198,35 +199,58 @@ local function Rearranged()
 	places, dirty = nil, true;
 end
 
+-- Too near to each other for two pins with a number or a bar under them.
+local function Clash(right, down, x, y)
+	return math.abs(right - x) < PIN_WIDTH and math.abs(down - y) < PIN_GAP;
+end
+
 -- Where the mark goes. A mine lies a stone's throw from its Core or camp: on the whole field's map its pin is
--- moved away from theirs, to a side where there is room.
+-- moved away from theirs, to a side where there is room and no other mark.
 local function Settle(place)
 	place.right, place.down = ToMap(place.x, place.y);
 	if ( place.kind ~= "mine" ) then
 		return;
 	end
-	local beside, reach;
+	local others, beside, reach = {}, nil, nil;
 	for _, list in ipairs({ places, War.camps }) do
 		for _, other in ipairs(list) do
-			if ( other.kind ~= "mine" and Yards(place, other) < (reach or BESIDE_MINE) ) then
-				beside, reach = other, Yards(place, other);
+			if ( other == place ) then
+				break;      -- the mines after this one find their own place
 			end
+			local x, y = ToMap(other.x, other.y);
+			if ( other.kind == "mine" ) then
+				x, y = other.right, other.down;
+			elseif ( Yards(place, other) < (reach or BESIDE_MINE) ) then
+				beside, reach = { x, y }, Yards(place, other);
+			end
+			table.insert(others, { x, y });
 		end
 	end
 	if ( not beside ) then
 		return;
 	end
-	local x, y = ToMap(beside.x, beside.y);
-	if ( math.sqrt((place.right - x) ^ 2 + (place.down - y) ^ 2) >= PIN_GAP or x < 0 or y < 0 or x > HOLE or y > HOLE ) then
+	local x, y = beside[1], beside[2];
+	if ( not Clash(place.right, place.down, x, y) or x < 0 or y < 0 or x > HOLE or y > HOLE ) then
 		return;
 	end
 	local away = math.atan2(place.down - y, place.right - x);
-	for _, turn in ipairs({ 0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.14 }) do
-		local right, down = x + PIN_GAP * math.cos(away + turn), y + PIN_GAP * math.sin(away + turn);
+	local best, fewest;      -- the first side with the fewest others too near
+	for _, turn in ipairs({ 0, 0.8, -0.8, 1.57, -1.57, 2.4, -2.4, 3.14 }) do
+		local across, along = math.cos(away + turn), math.sin(away + turn);
+		local far = 1.01 / math.max(math.abs(across), math.abs(along));
+		local right, down = x + PIN_WIDTH * across * far, y + PIN_GAP * along * far;
 		if ( right > 11 and down > 9 and right < HOLE - 11 and down < HOLE - 17 ) then
-			place.right, place.down = right, down;
-			return;
+			local clashes = 0;
+			for _, other in ipairs(others) do
+				clashes = clashes + (Clash(right, down, other[1], other[2]) and 1 or 0);
+			end
+			if ( not best or clashes < fewest ) then
+				best, fewest = { right, down }, clashes;
+			end
 		end
+	end
+	if ( best ) then
+		place.right, place.down = best[1], best[2];
 	end
 end
 
