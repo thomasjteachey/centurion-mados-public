@@ -178,8 +178,6 @@ function CenturionForeverCreateSubpanes(window, ui)
 	local summon = Button(collection, "Heading", 156, 26, 38, -352, "Summon or dismiss",
 		function(self) UseCompanion(self.entry); end);
 	local action = Label(summon, "GameFontHighlight", "CENTER", 0, 0);
-	local hint = Label(collection, "GameFontHighlightSmall", "TOP", 0, -390);
-	hint:SetText("Drag the model to rotate.\nDrag an icon to your action bar.");
 
 	local function ShowDetail(entry)
 		Show(collection, entry and entry.kind);
