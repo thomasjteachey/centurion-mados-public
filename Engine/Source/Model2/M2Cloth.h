@@ -90,6 +90,7 @@ class M2ClothRig {
     uint16_t Partner(uint32_t section) const;
 
     std::vector<Piece> m_pieces;
+    float m_size = 1.0f;                   // body size in the bind pose
     std::vector<Limb> m_limbs;              // the legs
     std::vector<uint16_t> m_partner;
     M2SoftRig m_soft;                       // Claude SOFT: its matrices come first, right behind the bones
@@ -149,6 +150,14 @@ class CM2Cloth {
         std::vector<uint16_t> order;        // the nodes, from the roots to the ends
     };
 
+    struct Contact {
+        uint16_t strand;
+        uint16_t cape[3];
+        float weight[3];
+    };
+    std::vector<Contact> m_contacts;
+    void MatchCape();
+    void SeparateHair(float scale);
     void Simulate(Moving& cloth, float dt, const C3Vector& moved, float turned, float scale);
     void Write(Moving& cloth, C44Matrix* out, const C44Matrix& root, const C44Matrix& view, const C44Matrix& viewInv);
 
