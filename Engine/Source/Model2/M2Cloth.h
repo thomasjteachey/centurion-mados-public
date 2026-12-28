@@ -51,6 +51,7 @@ class M2ClothRig {
         uint16_t anchor;        // that place
         uint16_t up;            // the neighbour on the way there (itself for a fixed node)
         bool faced;             // it has triangles: its normal is the cloth's
+        float push;             // how much of a chest's push its place takes, 0 to 1 (M2SoftRig::Drape)
     };
 
     struct Link {
@@ -157,6 +158,9 @@ class CM2Cloth {
     Moving m_moving[M2ClothRig::Kinds];
     std::vector<C3Vector> m_limbs;          // two ends each, this frame
     std::vector<C3Vector> m_limbsBefore;
+    C44Matrix m_chest;                      // Claude SOFT: the chest's bind pose -> seen from the root, this frame
+    C44Matrix m_chestInv;
+    float m_grown = 0.0f;                   // the chest's size; 0: nothing gives way to it
     C3Vector m_place;                       // the root in the world, last frame
     C3Vector m_velocity;
     float m_facing = 0.0f;

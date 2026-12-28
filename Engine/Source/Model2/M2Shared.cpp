@@ -1366,7 +1366,12 @@ void CM2Shared::AddCloth() {
 
     M2ClothMesh mesh;
     M2SoftRig soft;
-    soft.Find(M2SoftRig::KindOf(this->m_fileName), *data, *skin); // Claude SOFT
+
+    // Claude SOFT
+    if (soft.Find(M2SoftRig::KindOf(this->m_fileName), *data, *skin)) {
+        soft.Drape(*data, *skin, M2SoftRig::Poses(*data));
+    }
+
     M2ClothRig* rig = M2ClothRig::Build(*data, *skin, mesh, &soft);
 
     if (!rig) {
