@@ -5,6 +5,7 @@
 --     RTS:OFF
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<workshops>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
+--          :<1 while you stand in one of your workshops, where soldiers are hired | 0>
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
 --     RTS:B:<W workshop | C cannon>,<x>,<y>;...   what your side has built
 --     RTS:P:<why the workshop cannot stand where its preview is; nothing: it can>
@@ -47,6 +48,7 @@ local PIN = { core = 0, well = 1, shop = 2, gun = 3, dot = 4, ring = 5 };
 
 local side, spell, costs;                -- nil side: no war
 local supplies, workshops, armySize = 0, 0, 0;
+local inside;                            -- in one of our workshops: soldiers can be hired
 local distances = {};                    -- [row] = yards; rows: own Core, enemy Core, the wells
 local selected = { true, true, true };   -- the squads that take orders
 local counts = { 0, 0, 0 };
@@ -327,7 +329,8 @@ for kind, info in ipairs(UNITS) do
 		PlaySound("igMainMenuOptionCheckBoxOn");
 	end);
 	button:SetScript("OnEnter", function()
-		Tooltip("Hire a "..string.lower(info.name), info.about..(workshops == 0 and "\n\n|cffff4030You need a Goblin Workshop first.|r" or ""), costs and costs[kind]);
+		Tooltip("Hire a "..string.lower(info.name), info.about..(workshops == 0 and "\n\n|cffff4030You need a Goblin Workshop first.|r"
+			or not inside and "\n\n|cffff4030Go inside one of your workshops to hire.|r" or ""), costs and costs[kind]);
 	end);
 	hire[kind] = button;
 end
@@ -342,7 +345,7 @@ workshop:SetScript("OnClick", function()
 	end
 end);
 workshop:SetScript("OnEnter", function()
-	Tooltip("Goblin Workshop", "Your soldiers are hired here. Click, then click the ground where it should stand: its gate opens toward you. A workshop near the front saves your army the walk.", costs and costs.workshop);
+	Tooltip("Goblin Workshop", "Your soldiers are hired inside it. Click, then click the ground where it should stand: its gate opens toward you. A workshop near the front saves your army the walk.", costs and costs.workshop);
 end);
 local cannon = CommandButton(2, 4, "Ability_Vehicle_SiegeEngineCannon");
 cannon:SetScript("OnClick", function()
@@ -625,7 +628,7 @@ function Refresh()
 		Price(workshop, costs.workshop, true);
 		Price(cannon, costs.cannon, true);
 		for kind, button in ipairs(hire) do
-			Price(button, costs[kind], workshops > 0);
+			Price(button, costs[kind], inside);
 		end
 	end
 end
@@ -644,6 +647,8 @@ local function DrawState(line)
 	end
 	supplies = tonumber(field[1]) or 0;
 	workshops = tonumber(field[7]) or 0;
+	-- a server from before the rule does not say
+	inside = workshops > 0 and field[13] ~= "0";
 	supplyField.text:SetText(string.format("%d |cff40ff40+%s|r", supplies, field[2]));
 	local training = tonumber(field[6]) or 0;
 	armySize = 0;
