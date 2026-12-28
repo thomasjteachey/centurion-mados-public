@@ -3,7 +3,8 @@
 -- and the portraits over the command card. The map (CENTURION_TanarisWarMap.lua, after this) is where
 -- soldiers are picked and sent. What is said to the server: CENTURION_TanarisWar.lua, before this.
 --
--- Nobody selected means everybody: the first right-click on the map already moves the army.
+-- Nobody selected means everybody: the first right-click on the map already moves the army. Peons are
+-- selected apart from the soldiers and only go from one mine to another.
 
 local War = CenturionTanarisWar;
 local Send, Tooltip = War.Send, War.Tooltip;
@@ -11,6 +12,8 @@ local Send, Tooltip = War.Send, War.Tooltip;
 War.soldiers = {};                       -- [id] = { id, x, y, kind, class, health, order, fights }
 War.allies, War.enemies = {}, {};        -- likewise, without order and fights
 War.selection = {};                      -- [id] = true; empty: the whole army
+War.peons, War.enemyPeons = {}, {};      -- [id], and a list: { id, x, y, class = the mine it digs at, 11 for none, kind = 2 when it carries gold, health }
+War.workers = {};                        -- [id] = true: the peons selected; then no soldier is
 War.fallen = nil;                        -- all who were selected have died: nobody takes orders until you choose again
 War.building = nil;                      -- the id of your building picked on the map: right-click sets its rally point
 War.mode = nil;                          -- "A", "M" or "P": the next click says where
@@ -22,16 +25,24 @@ local KINDS = {
 	{ "Melee fighters", "INV_Sword_27" }, { "Ranged fighters", "Ability_Marksmanship" }, { "Healers", "Spell_Holy_FlashHeal" },
 };
 local PORTRAIT, PORTRAITS_A_ROW, TAB = 27, 8, 23;
+local CLASS_ICONS = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes";
+local PEON_ICON, NO_MINE = "Interface\\Icons\\INV_Pick_02", 11;
 
 local function Say(text)
 	UIErrorsFrame:AddMessage(text, 1.0, 0.82, 0.0, 1.0);
 end
+War.Say = Say;
 
 -- ------------------------------------------------------------- who is selected
 
+-- Nobody in particular: whatever is ordered is for all.
+local function Everybody()
+	return not next(War.selection) and not next(War.workers) and not War.fallen;
+end
+
 -- The ids that take the orders, oldest soldier first.
 function War.Selected()
-	local ids, all = {}, not next(War.selection) and not War.fallen;
+	local ids, all = {}, Everybody();
 	for _, id in ipairs(roster) do
 		if ( all or War.selection[id] ) then
 			table.insert(ids, id);
@@ -44,6 +55,7 @@ function War.Select(ids, add)
 	if ( not add ) then
 		wipe(War.selection);
 	end
+	wipe(War.workers);
 	for _, id in ipairs(ids) do
 		War.selection[id] = true;
 	end
@@ -65,8 +77,33 @@ function War.SelectWhere(test, add)
 	return #ids;
 end
 
+-- The peons for whom that is true; none of them: nothing changes.
+function War.SelectPeons(test, add)
+	local ids = {};
+	for id, peon in pairs(War.peons) do
+		if ( test(peon) ) then
+			table.insert(ids, id);
+		end
+	end
+	if ( #ids > 0 ) then
+		wipe(War.selection);
+		if ( not add ) then
+			wipe(War.workers);
+		end
+		for _, id in ipairs(ids) do
+			War.workers[id] = true;
+		end
+		War.building, War.fallen = nil, nil;
+		War.EndMode();
+		War.Refresh();
+		War.RedrawMap();
+	end
+	return #ids;
+end
+
 function War.SelectBuilding(id)
 	wipe(War.selection);
+	wipe(War.workers);
 	War.building, War.fallen = id, nil;
 	War.Refresh();
 	War.RedrawMap();
@@ -74,13 +111,21 @@ end
 
 -- ---------------------------------------------------------------- orders
 
-local GOES = { M = true, A = true, P = true };
+-- Peons do not fight or march: they are sent to a mine, on the map.
+local function OnlyPeons()
+	if ( next(War.workers) ) then
+		Say("Peons only dig for gold. Right-click a gold mine beside one of your Cores on the map to send them there.");
+		return true;
+	end
+end
 
 -- letter: M move, A attack-move, T attack the target, H hold, S stop, P patrol, F follow.
 function War.Command(letter, x, y, target, queued)
 	local ids = War.Selected();
 	War.EndMode();
-	if ( #ids == 0 ) then
+	if ( OnlyPeons() ) then
+		return;
+	elseif ( #ids == 0 ) then
 		Say(War.fallen and "Those you had selected have fallen. Choose others." or "You have no soldiers yet.");
 	else
 		Send(string.format("CMD:%s:%d:%d:%d:%s:%s", letter, queued and 1 or 0, math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5),
@@ -95,7 +140,7 @@ end
 
 -- Move, Attack or Patrol was pressed: the next click, on the map or on the ground, says where.
 function War.SetMode(letter)
-	local on = War.mode ~= letter;
+	local on = War.mode ~= letter and not OnlyPeons();
 	War.EndMode();
 	PlaySound("igMainMenuOptionCheckBoxOn");
 	if ( on ) then
@@ -164,9 +209,11 @@ local patrol = OrderButton(1, 2, "Ability_Hunter_Pathfinding", "P", "P", "Patrol
 local follow = OrderButton(2, 2, "Ability_Hunter_BeastCall", "F", nil, "Follow me",
 	"They come to you, stay with you and fight what you fight.", function() War.Command("F"); end);
 local defend = OrderButton(3, 2, "Ability_Warrior_DefensiveStance", nil, nil, "Defend your Core",
-	"They go home and fight whatever is there. If the Core falls, you lose.", function()
-		local x, y = War.CorePlace(1);
-		War.Command("A", x, y);
+	"They go to your Core that is under attack, or else to the one nearest to you, and fight whatever is there.", function()
+		local x, y = War.CoreToDefend();
+		if ( x ) then
+			War.Command("A", x, y);
+		end
 	end);
 local everyone = OrderButton(4, 2, "INV_Misc_GroupLooking", nil, nil, "The whole army",
 	"Selects everybody.", function() War.Select({}); end);
@@ -215,9 +262,20 @@ for kind, info in ipairs(KINDS) do
 	tab:SetScript("OnEnter", function() Tooltip(info[1], "Click to select them all, Shift-click to add them."); end);
 	kindTabs[kind] = tab;
 end
+local peonTab = Tab("", "INV_Pick_02");
+peonTab:SetPoint("TOPLEFT", 6 + 3 * (TAB + 2), -6);
+peonTab:SetScript("OnClick", function() War.SelectPeons(function() return true; end); end);
+peonTab:SetScript("OnEnter", function()
+	local idle = 0;
+	for _, peon in pairs(War.peons) do
+		idle = idle + (peon.class == NO_MINE and 1 or 0);
+	end
+	Tooltip("Peons", "They carry gold from the mines to your Cores. Click to select them all, or click a mine on the map for those who dig there. Then right-click another mine to send them to it."
+		..(idle > 0 and "\n\n|cffff6040"..idle.." of them "..(idle == 1 and "has" or "have").." nothing to do.|r" or ""));
+end);
 for index = 1, 9 do
 	local tab = Tab(index);
-	tab:SetWidth(15);
+	tab:SetWidth(12);
 	tab:SetScript("OnClick", function() War.SelectGroup(index, IsShiftKeyDown()); end);
 	tab:SetScript("OnEnter", function()
 		Tooltip("Group "..index, "Click to select it, Shift-click to add it. Ctrl-"..index.." over the map or this console makes the selected soldiers group "..index..".");
@@ -233,6 +291,9 @@ function War.SelectGroup(index, add)
 end
 
 function War.SetGroup(index)
+	if ( OnlyPeons() ) then
+		return;
+	end
 	local group = {};
 	for _, id in ipairs(War.Selected()) do
 		group[id] = true;
@@ -250,7 +311,7 @@ local function Portrait(index)
 	button.edge = button:CreateTexture(nil, "BACKGROUND");
 	button.edge:SetAllPoints();
 	button.icon = button:CreateTexture(nil, "ARTWORK");
-	button.icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes");
+	button.icon:SetTexture(CLASS_ICONS);
 	button.icon:SetPoint("TOPLEFT", 1, -1);
 	button.icon:SetPoint("BOTTOMRIGHT", -1, 5);
 	button.health = button:CreateTexture(nil, "OVERLAY");
@@ -259,30 +320,31 @@ local function Portrait(index)
 	button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD");
 	button:SetScript("OnLeave", GameTooltip_Hide);
 	button:SetScript("OnEnter", function(self)
-		local soldier = War.soldiers[self.id];
-		if ( soldier ) then
-			local token = CLASSES[soldier.class];
-			Tooltip((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[token] or token or "Soldier")..", "..math.floor(soldier.health * 100 + 0.5).."% health",
+		local figure = self.figure;
+		local health = math.floor(figure.health * 100 + 0.5).."% health";
+		if ( self.peon ) then
+			Tooltip("Peon, "..health, (figure.class == NO_MINE and "It has nothing to do. " or "").."Click to select this one alone, Ctrl-click everyone at its mine, Shift-click to leave it out.");
+		else
+			local token = CLASSES[figure.class];
+			Tooltip((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[token] or token or "Soldier")..", "..health,
 				"Click to select this one alone, Ctrl-click everyone of its class, Shift-click to leave it out.");
 		end
 	end);
 	button:SetScript("OnClick", function(self)
-		local soldier = War.soldiers[self.id];
-		if ( not soldier ) then
-			return;
-		end
-		if ( IsControlKeyDown() ) then
-			War.SelectWhere(function(other) return other.class == soldier.class; end);
-		elseif ( IsShiftKeyDown() ) then
-			if ( not next(War.selection) ) then
+		local figure, picked = self.figure, self.peon and War.workers or War.selection;
+		if ( IsShiftKeyDown() ) then
+			if ( Everybody() ) then
 				War.Select(War.Selected());
 			end
-			War.selection[self.id] = nil;
+			picked[figure.id] = nil;
 			War.Refresh();
 			War.RedrawMap();
-		else
-			War.Select({ self.id });
+			return;
 		end
+		local alike = IsControlKeyDown();
+		(self.peon and War.SelectPeons or War.SelectWhere)(function(other)
+			return other.id == figure.id or (alike and other.class == figure.class);
+		end);
 	end);
 	button:SetPoint("TOPLEFT", 6 + (index - 1) % PORTRAITS_A_ROW * PORTRAIT, -10 - TAB - math.floor((index - 1) / PORTRAITS_A_ROW) * PORTRAIT);
 	portraits[index] = button;
@@ -290,7 +352,7 @@ local function Portrait(index)
 end
 
 local function DrawSquad()
-	local counts = { 0, 0, 0 };
+	local counts, peons, idle = { 0, 0, 0 }, 0, nil;
 	for _, soldier in pairs(War.soldiers) do
 		counts[soldier.kind] = (counts[soldier.kind] or 0) + 1;
 	end
@@ -298,7 +360,17 @@ local function DrawSquad()
 		tab.text:SetText(counts[kind]);
 		tab.icon:SetDesaturated(counts[kind] == 0);
 	end
-	local left = 6 + 3 * (TAB + 2) + 4;
+	for _, peon in pairs(War.peons) do
+		peons, idle = peons + 1, idle or peon.class == NO_MINE;
+	end
+	peonTab.text:SetText(peons);
+	peonTab.text:SetTextColor(1, idle and 0.4 or 1, idle and 0.25 or 1);
+	if ( peons > 0 ) then
+		peonTab:Show();
+	else
+		peonTab:Hide();
+	end
+	local left = 6 + (peons > 0 and 4 or 3) * (TAB + 2) + 3;
 	for index, tab in ipairs(groupTabs) do
 		local group = groups[index];
 		local some;
@@ -308,35 +380,49 @@ local function DrawSquad()
 		if ( some ) then
 			tab:ClearAllPoints();
 			tab:SetPoint("TOPLEFT", squad, "TOPLEFT", left, -6);
-			left = left + 17;
+			left = left + 13;
 			tab:Show();
 		else
 			tab:Hide();
 		end
 	end
-	local ids = War.building and {} or War.Selected();
-	local all = not next(War.selection) and not War.fallen;
-	for index = 1, math.max(#ids, #portraits) do
-		local soldier = War.soldiers[ids[index]];
+	local figures = {};
+	if ( next(War.workers) ) then
+		for id in pairs(War.workers) do
+			table.insert(figures, War.peons[id]);
+		end
+		table.sort(figures, function(a, b) return a.id < b.id; end);
+	elseif ( not War.building ) then
+		for _, id in ipairs(War.Selected()) do
+			table.insert(figures, War.soldiers[id]);
+		end
+	end
+	local all, peon = Everybody(), next(War.workers) ~= nil;
+	for index = 1, math.max(#figures, #portraits) do
+		local figure = figures[index];
 		local button = portraits[index] or Portrait(index);
-		if ( soldier ) then
-			button.id = soldier.id;
-			local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[CLASSES[soldier.class]];
-			if ( coords ) then
+		if ( figure ) then
+			button.figure, button.peon = figure, peon;
+			local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[CLASSES[figure.class]];
+			if ( peon ) then
+				button.icon:SetTexture(PEON_ICON);
+				button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92);
+			elseif ( coords ) then
+				button.icon:SetTexture(CLASS_ICONS);
 				button.icon:SetTexCoord(unpack(coords));
 			end
 			button.icon:SetAlpha(all and 0.6 or 1);
-			button.health:SetWidth(math.max(0.1, (PORTRAIT - 4) * soldier.health));
-			button.health:SetTexture(math.min(1, 2 - 2 * soldier.health), math.min(1, 2 * soldier.health), 0.1, 1);
-			button.edge:SetTexture(soldier.fights and 0.8 or 0, 0, 0, 1);
+			button.health:SetWidth(math.max(0.1, (PORTRAIT - 4) * figure.health));
+			button.health:SetTexture(math.min(1, 2 - 2 * figure.health), math.min(1, 2 * figure.health), 0.1, 1);
+			button.edge:SetTexture(figure.fights and 0.8 or 0, 0, 0, 1);
 			button:Show();
 		else
 			button:Hide();
 		end
 	end
-	local rows = math.ceil(#ids / PORTRAITS_A_ROW);
+	local rows = math.ceil(#figures / PORTRAITS_A_ROW);
 	squad:SetHeight(TAB + 14 + rows * PORTRAIT + (rows > 0 and 2 or 0));
-	if ( #roster > 0 ) then
+	if ( #roster > 0 or peons > 0 ) then
 		squad:Show();
 	else
 		squad:Hide();
@@ -355,7 +441,7 @@ function War.RefreshOrders()
 		button.lit:SetVertexColor(waiting and 1.0 or 0.2, waiting and 0.8 or 1.0, 0.2);
 		War.Light(button, waiting or (not War.mode and shared and button.letter == shared));
 	end
-	War.Light(everyone, not next(War.selection) and not War.building and not War.fallen);
+	War.Light(everyone, Everybody() and not War.building);
 	DrawSquad();
 end
 
@@ -421,7 +507,7 @@ end
 
 -- ----------------------------------------------------------------- the server
 
--- U, V and E: "<part><parts>:<figure>...", all figures of one kind in one or more lines.
+-- U, V, E, Y and Z: "<part><parts>:<figure>...", all figures of one kind in one or more lines.
 local coming = {};
 local function Digits(text, from, to)
 	return tonumber(string.sub(text, from, to), 36) or 0;
@@ -474,6 +560,31 @@ function War.on.U(rest)
 	War.RedrawMap();
 end
 
+function War.on.Y(rest)
+	local list = Figures("Y", rest, 8);
+	if ( not list ) then
+		return;
+	end
+	wipe(War.peons);
+	for _, peon in ipairs(list) do
+		War.peons[peon.id] = peon;
+	end
+	local some = next(War.workers);
+	for id in pairs(War.workers) do
+		if ( not War.peons[id] ) then
+			War.workers[id] = nil;
+		end
+	end
+	War.fallen = War.fallen or (some and not next(War.workers)) or nil;
+	War.RefreshOrders();
+	War.RedrawMap();
+end
+
+function War.on.Z(rest)
+	War.enemyPeons = Figures("Z", rest, 8) or War.enemyPeons;
+	War.RedrawMap();
+end
+
 function War.on.V(rest)
 	War.allies = Figures("V", rest, 8) or War.allies;
 	War.RedrawMap();
@@ -488,9 +599,11 @@ end
 function War.ResetOrders()
 	wipe(War.soldiers);
 	wipe(War.selection);
+	wipe(War.peons);
+	wipe(War.workers);
 	wipe(roster);
 	wipe(groups);
-	War.allies, War.enemies = {}, {};
+	War.allies, War.enemies, War.enemyPeons = {}, {}, {};
 	War.EndMode();
 	War.building, War.fallen = nil, nil;
 	War.RefreshOrders();

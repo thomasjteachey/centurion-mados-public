@@ -12,6 +12,9 @@
 --          id (2), x and y (2 each, steps of 2 yards from -9600 -4700), kind 0-2 * 12 + class (1),
 --          health in 35ths (1), order (1: H F A M T S P, see CMD; small while it fights)
 --     RTS:V:<likewise>  RTS:E:<likewise>   your side's others, and the enemies it sees; 8 letters, no order
+--     RTS:Y:<likewise>  RTS:Z:<likewise>   your side's peons, and the enemy's that it sees; 8 letters, and for kind and
+--          class the mine it digs at (11 none), 12 more when it carries gold
+--     RTS:C:<id>,<health %>,<0 | 1 under attack | 2 going up>;...   your Cores and the enemy's that you see
 --     RTS:X:<level>:<experience>:<needed for the next, 0 at the last>:<points to spend>:<a rank digit for each power>
 --          :<seconds until you are back, 0 while you live>   you, the hero; the powers are spells 95550-95553
 --     RTS:N:<size 1-4>,<x>,<y>,<1 it stands, as far as your side knows | 0>;...   the neutral camps
@@ -22,7 +25,9 @@
 --     RTS:LEARN:<0 Battle Cry | 1 War Banner | 2 Bombardment>   a point for it
 --     RTS:CMD:<order>:<1 after what they do now | 0>:<x>:<y>:<target>:<soldiers' ids>
 --          orders: M move, A attack-move, T attack the target, H hold, S stop, P patrol, F follow
---          targets: e<id of a soldier or player>, b<id of a building>, k the enemy Core, - none
+--          targets: e<id of a soldier or player>, p<id of a peon>, b<id of a building>, k the enemy Core
+--          where each side has only one, - none
+--     RTS:WORK:<mine, 0-6 as in M>:<peons' ids>   they dig there from now on
 --     RTS:RALLY:<building's id>[:<x>:<y>]   where its new soldiers go; without a place: to you
 --     RTS:ORDER:<kind mask>:<H|F|A>:<objective>   a standing order per kind; the console no longer uses it
 --          objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells
