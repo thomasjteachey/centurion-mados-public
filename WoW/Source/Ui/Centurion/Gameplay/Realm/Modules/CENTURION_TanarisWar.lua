@@ -548,7 +548,8 @@ local function Layout()
 	local left, right = MiddleBar(boxes, width / 2);
 	local mapLeft = math.floor(math.max(0, left - 6 - BLOCK_W));
 	local cardLeft = math.floor(math.min(width - BLOCK_W, right + 6));
-	local mapBottom, cardBottom = Above(boxes, mapLeft), Above(boxes, cardLeft);
+	local mapBottom = math.max(Above(boxes, mapLeft), Above(boxes, cardLeft));    -- level with each other
+	local cardBottom = mapBottom;
 	local now = table.concat({ mapLeft, math.floor(mapBottom), cardLeft, math.floor(cardBottom) }, " ");
 	if ( now == laid ) then
 		return;
@@ -748,6 +749,10 @@ console:SetScript("OnUpdate", function(self, elapsed)
 		end
 	end
 end);
+
+-- The Cores' health is in the top bar: the battleground's own score lines would show it again beneath.
+console:SetScript("OnShow", function() if ( WorldStateAlwaysUpFrame ) then WorldStateAlwaysUpFrame:SetAlpha(0); end end);
+console:SetScript("OnHide", function() if ( WorldStateAlwaysUpFrame ) then WorldStateAlwaysUpFrame:SetAlpha(1); end end);
 
 local function Dress()
 	local letter = side == 1 and "H" or "A";
