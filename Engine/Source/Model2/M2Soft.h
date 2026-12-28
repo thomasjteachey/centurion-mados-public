@@ -59,6 +59,7 @@ class M2SoftRig {
     Kind m_kind = None;
     uint32_t m_count = 0;                   // parts, and matrices behind the bones
     float m_size = 1.0f;                    // the body's, 1 for a human man
+    float m_bulk = 1.0f;                    // the size a part goes by: a bulge on a short, broad body is not smaller for it
     Part m_parts[kMaxParts];
     std::vector<int8_t> m_legs;           // of a man, by bone: which leg it is of
     std::vector<uint16_t> m_covers;         // sections of a robe or a tabard, which hang over the bulge
