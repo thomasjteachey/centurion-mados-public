@@ -583,6 +583,24 @@ static int32_t Script_PetMoveTo(lua_State* L) {
         lua_tainted = aimTaint;
         return 0;
     }
+    // PetMoveTo('click', x, y, z) clicks that spot for the spell being aimed.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "click", STORM_MAX_STR)) {
+        if (lua_isnumber(L, 2) && lua_isnumber(L, 3) && lua_isnumber(L, 4)) {
+            const char* clickTaint = lua_tainted;
+            const int clickClosure = lua_taintedclosure;
+            lua_tainted = nullptr;
+            lua_taintedclosure = 0;
+            CTerrainClickEvent click;
+            click.m_guid = WOWGUID();
+            click.m_point = C3Vector(static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)), static_cast<float>(lua_tonumber(L, 4)));
+            click.m_button = MOUSE_BUTTON_LEFT;
+            CGGameUI::HandleTerrainClick(click);
+            lua_taintedclosure = clickClosure;
+            lua_tainted = clickTaint;
+        }
+
+        return 0;
+    }
     // PetMoveTo('ahead', yards) holds the reticle that far in front of the player, at the player's
     // height (flat ground), for the Move To order and for a spell being aimed.
     if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "ahead", STORM_MAX_STR)) {
