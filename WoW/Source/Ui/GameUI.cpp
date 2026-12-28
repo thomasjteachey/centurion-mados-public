@@ -3806,7 +3806,8 @@ void CGGameUI::EnterWorld() {
         }
     }
 
-    if (player->GetFarSightGuid() && (player->m_combatModeFlags & 0x1)) {
+    // Not while riding the unit that is looked through, as in ToggleFarSight.
+    if (player->GetFarSightGuid() && (player->m_combatModeFlags & 0x1) && (player->GetTransportGUID() != player->GetFarSightGuid() || player->GetPossessedUnit())) {
         WOWGUID farSight = { player->GetFarSightGuid() };
         CGGameUI::ResetCamera(farSight);
     } else {

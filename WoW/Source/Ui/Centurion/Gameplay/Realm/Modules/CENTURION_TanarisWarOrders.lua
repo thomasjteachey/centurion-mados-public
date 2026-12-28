@@ -180,6 +180,7 @@ local buttons = {};
 local function OrderButton(column, row, icon, letter, key, title, text, press)
 	local button = War.CommandButton(column, row, icon);
 	button.letter = letter;
+	table.insert(War.orderButtons, button);
 	button:SetScript("OnClick", press);
 	button:SetScript("OnEnter", function()
 		Tooltip(title..(key and " |cff808080("..key..")|r" or ""), text);

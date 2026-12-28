@@ -629,6 +629,22 @@ static int32_t Script_PetMoveTo(lua_State* L) {
         return 0;
     }
 
+    // PetMoveTo('click', x, y, z) clicks the ground there, for the spell being aimed.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "click", STORM_MAX_STR)) {
+        const char* clickTaint = lua_tainted;
+        const int clickClosure = lua_taintedclosure;
+        lua_tainted = nullptr;
+        lua_taintedclosure = 0;
+        CTerrainClickEvent click;
+        click.m_guid = WOWGUID();
+        click.m_point = C3Vector(static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)), static_cast<float>(lua_tonumber(L, 4)));
+        click.m_button = MOUSE_BUTTON_LEFT;
+        CGGameUI::HandleTerrainClick(click);
+        lua_taintedclosure = clickClosure;
+        lua_tainted = clickTaint;
+        return 0;
+    }
+
     const bool qaSecure = lua_gettop(L) > 0;
     const char* qaTaint = lua_tainted;
     const int qaClosure = lua_taintedclosure;
