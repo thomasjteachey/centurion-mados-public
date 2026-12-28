@@ -1,4 +1,5 @@
 #include "WoW/Source/UIUtil/GamePad.h"
+#include "WarsongGhost.h"
 #include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Common/CenturionClient.h"
 #include "GameUI.h"
@@ -6234,6 +6235,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "GetBuildInfo", &Script_GetBuildInfo },
     { "ReloadUI", &Script_ReloadUI },
     { "CenturionGetGraphicsPacks", &Script_CenturionGetGraphicsPacks },
+    { "CenturionWarsongGhost", &WarsongGhost::Script },
     { "CenturionSetGraphicsPack", &Script_CenturionSetGraphicsPack },
     { "RegisterForSave", &Script_RegisterForSave },
     { "RegisterForSavePerCharacter", &Script_RegisterForSavePerCharacter },
