@@ -101,8 +101,9 @@ function CharacterCreateEnumerateRaces(...)
 end
 
 hooksecurefunc("SetCharacterRace", function()
+    -- this one sits in a ring: each sheet has a second copy with round pictures
     local _, race = GetNameForRace()
-    CharacterCreateRaceIcon:SetTexture(IconsOf((race or ""):upper()))
+    CharacterCreateRaceIcon:SetTexture(IconsOf((race or ""):upper()) .. "Round")
 end)
 
 local stockEnumerateClasses = CharacterCreateEnumerateClasses
