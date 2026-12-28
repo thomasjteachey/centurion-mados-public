@@ -25,10 +25,14 @@
 --          id (2), x and y (2 each, steps of 2 yards from -9600 -4700), kind 0-2 * 12 + class (1),
 --          health in 35ths (1), order (1: H F A M T S P, see CMD; small while it fights)
 --     RTS:V:<likewise>  RTS:E:<likewise>   your side's others, and the enemies it sees; 8 letters, no order
+--     RTS:X:<level>:<experience>:<needed for the next, 0 at the last>:<points to spend>:<a rank digit for each power>
+--          :<seconds until you are back, 0 while you live>   you, the hero; the powers are spells 95550-95553
+--     RTS:N:<size 1-4>,<x>,<y>,<1 it stands, as far as your side knows | 0>;...   the neutral camps
 --     RTS:P:<why the building cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
 --     RTS:CHECK:<x>:<y>[:<building type>]   where the preview is, in tenths of a yard; no type: the workshop
 --     RTS:SYNC   RTS:CANNON   RTS:TECH:<tech>   RTS:FIT:<id>:<add-on>
+--     RTS:LEARN:<0 Battle Cry | 1 War Banner | 2 Bombardment>   a point for it
 --     RTS:CMD:<order>:<1 after what they do now | 0>:<x>:<y>:<target>:<soldiers' ids>
 --          orders: M move, A attack-move, T attack the target, H hold, S stop, P patrol, F follow
 --          targets: e<id of a soldier or player>, b<id of a building>, k the enemy Core, - none
@@ -41,7 +45,8 @@
 -- is there only while the server says the match is. The art is Interface\Centurion\TanarisWar
 -- (patch-R), made by tc-lplus tools/tanaris/build_war_console_art.py; the sizes here are its.
 -- Loaded after this file: CENTURION_TanarisWarOrders.lua (soldiers, selection, order buttons,
--- portraits), CENTURION_TanarisWarMap.lua (the map block) and CENTURION_TanarisWarBase.lua (building).
+-- portraits), CENTURION_TanarisWarMap.lua (the map block), CENTURION_TanarisWarHero.lua (your level and
+-- powers above it, the neutral camps on it) and CENTURION_TanarisWarBase.lua (building).
 
 local ART = "Interface\\Centurion\\TanarisWar\\";
 local ICON = "Interface\\Icons\\";
@@ -433,6 +438,7 @@ console:SetScript("OnUpdate", function(self, elapsed)
 	end
 	War.UpdateOrders(elapsed);
 	War.UpdateMap(elapsed);
+	War.UpdateHero(elapsed);
 end);
 
 -- The Cores' health is in the top bar: the battleground's own score lines would show it again beneath.
@@ -475,6 +481,7 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		if ( not War.side ) then
 			War.ResetOrders();
 			War.ResetMap();
+			War.ResetHero();
 		end
 		War.side = tonumber(string.sub(rest, 1, 1));
 		Dress();

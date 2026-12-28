@@ -34,6 +34,8 @@ local function PinTexture(parent, layer, kind, size)
 	return texture;
 end
 
+War.PinTexture = PinTexture;
+
 local function Tint(texture, color)
 	texture:SetVertexColor(color[1], color[2], color[3]);
 end
@@ -67,6 +69,7 @@ local function PlaceOnMap(region, x, y)
 	region:Show();
 	return true;
 end
+War.PlaceOnMap = PlaceOnMap;
 
 -- Where the cursor is on the map, from its top left corner.
 local function CursorOnMap()
@@ -101,6 +104,7 @@ local marks = {};                        -- [row]: own Core, enemy Core, the wel
 local buildings, enemyBuildings = {}, {};  -- { id, letter, x, y, rallyX, rallyY }
 local pins, dots, rallies = {}, {}, {};
 local usedPins, usedDots, usedRallies;
+War.camps = {};                          -- { size, x, y }: the neutral camps still standing (CENTURION_TanarisWarHero.lua)
 
 local arrow = CreateFrame("Frame", nil, map);
 arrow:SetFrameLevel(map:GetFrameLevel() + 5);
@@ -195,6 +199,7 @@ local function Draw()
 			PlaceOnMap(mark, WELLS[row - 2][2], WELLS[row - 2][3]);
 		end
 	end
+	War.DrawCamps();
 	usedPins, usedDots, usedRallies = 0, 0, 0;
 	DrawBuildings(buildings, OWN);
 	DrawBuildings(enemyBuildings, ENEMY);
@@ -231,7 +236,7 @@ local function Nearest(list, right, down, reach)
 			end
 		end
 	end
-	return best;
+	return best, reach;
 end
 
 local function MarkUnder(right, down)
@@ -263,7 +268,7 @@ function War.OrderOnGround(x, y, letter)
 end
 
 -- An order to the place at that point of the map. letter: A, M or P when one of those was pressed
--- first; nil for a right-click, which picks what fits: attack an enemy, take a well, else walk.
+-- first; nil for a right-click, which picks what fits: attack an enemy or a camp, take a well, else walk.
 function War.OrderAt(right, down, letter)
 	local queued = IsShiftKeyDown();
 	local x, y = ToWorld(right, down);
@@ -288,9 +293,14 @@ function War.OrderAt(right, down, letter)
 			War.Command("T", enemy.x, enemy.y, "e"..enemy.id, queued);
 			return;
 		end
-		local target = Nearest(enemyBuildings, right, down, math.min(9, away or 9));
+		local camp, campAway = Nearest(War.camps, right, down, math.min(9, away or 9));
+		local target = Nearest(enemyBuildings, right, down, campAway);
 		if ( target ) then
 			War.Command("T", target.x, target.y, "b"..target.id, queued);
+			return;
+		end
+		if ( camp ) then
+			War.Command("A", camp.x, camp.y, nil, queued);
 			return;
 		end
 	end
@@ -401,11 +411,42 @@ map:SetScript("OnMouseUp", MouseUp);
 map:SetScript("OnMouseWheel", function(_, steps) Zoom(steps); end);
 map:SetScript("OnHide", function() press = nil; lasso:Hide(); end);
 
-for row = 1, 2 + #WELLS do
+-- A mark with a tooltip of its own; the mouse works the map through it.
+function War.MapMark(size, tip)
 	local mark = CreateFrame("Frame", nil, map);
 	mark:SetFrameLevel(map:GetFrameLevel() + 3);
-	mark:SetWidth(row <= 2 and 26 or 22);
-	mark:SetHeight(row <= 2 and 26 or 22);
+	mark:SetWidth(size);
+	mark:SetHeight(size);
+	mark:EnableMouse(true);
+	mark:EnableMouseWheel(true);
+	mark:SetScript("OnMouseDown", MouseDown);
+	mark:SetScript("OnMouseUp", MouseUp);
+	mark:SetScript("OnMouseWheel", function(_, steps) Zoom(steps); end);
+	mark:SetScript("OnEnter", function(self)
+		if ( not press ) then
+			tip(self);
+		end
+	end);
+	mark:SetScript("OnLeave", GameTooltip_Hide);
+	return mark;
+end
+
+local function MarkTip(self)
+	local row = self.row;
+	local away = distances[row] and "\n|cffa0a0a0"..distances[row].." yards from you|r" or "";
+	if ( row == 1 ) then
+		War.Tooltip("Your Core", "If it falls, your side loses."..away, nil, self);
+	elseif ( row == 2 ) then
+		War.Tooltip("Enemy Core", "Right-click: your soldiers attack it. Destroy it to win."..away, nil, self);
+	else
+		War.Tooltip(WELLS[row - 2][1], (self.owner == "O" and "Your side holds it." or self.owner == "E" and "The enemy holds it." or "Nobody holds it.")
+			.." Right-click: your soldiers go there and take it. A well is taken in ten seconds when only your side is at it, and pays supplies for as long as you hold it."..away, nil, self);
+	end
+end
+
+for row = 1, 2 + #WELLS do
+	local mark = War.MapMark(row <= 2 and 26 or 22, MarkTip);
+	mark.row = row;
 	mark.pin = PinTexture(mark, "ARTWORK", row <= 2 and "core" or "well", row <= 2 and 22 or 18);
 	mark.pin:SetPoint("CENTER");
 	mark.ring = PinTexture(mark, "OVERLAY", "ring", 30);
@@ -421,27 +462,6 @@ for row = 1, 2 + #WELLS do
 		mark.health:SetHeight(3);
 		mark.health:SetPoint("LEFT", mark.back, "LEFT", 1, 0);
 	end
-	-- it has a tooltip, but the mouse works the map through it
-	mark:EnableMouse(true);
-	mark:EnableMouseWheel(true);
-	mark:SetScript("OnMouseDown", MouseDown);
-	mark:SetScript("OnMouseUp", MouseUp);
-	mark:SetScript("OnMouseWheel", function(_, steps) Zoom(steps); end);
-	mark:SetScript("OnEnter", function(self)
-		if ( press ) then
-			return;
-		end
-		local away = distances[row] and "\n|cffa0a0a0"..distances[row].." yards from you|r" or "";
-		if ( row == 1 ) then
-			War.Tooltip("Your Core", "If it falls, your side loses."..away, nil, self);
-		elseif ( row == 2 ) then
-			War.Tooltip("Enemy Core", "Right-click: your soldiers attack it. Destroy it to win."..away, nil, self);
-		else
-			War.Tooltip(WELLS[row - 2][1], (self.owner == "O" and "Your side holds it." or self.owner == "E" and "The enemy holds it." or "Nobody holds it.")
-				.." Right-click: your soldiers go there and take it. A well is taken in ten seconds when only your side is at it, and pays supplies for as long as you hold it."..away, nil, self);
-		end
-	end);
-	mark:SetScript("OnLeave", GameTooltip_Hide);
 	marks[row] = mark;
 end
 War.console.marks = marks;
