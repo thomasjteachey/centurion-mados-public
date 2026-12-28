@@ -49,6 +49,7 @@ local modeNames = {
 	character = CHARACTER or "Character", reputation = REPUTATION or "Reputation",
 	skills = SKILLS or "Skills", pvp = PVP or "PvP",
 	currency = CURRENCY or "Currency", statistics = STATISTICS or "Statistics",
+	collections = "Pets & Mounts",
 };
 
 local function ShowWhen(frame, shown)
@@ -720,12 +721,13 @@ local function CreateModeTabs()
 	modeTabs = CreateFrame("Frame", nil, window);
 	modeTabs:SetPoint("TOPLEFT", window, "TOPRIGHT", -3, -30);
 	modeTabs:SetFrameLevel(window:GetFrameLevel() + 2);
-	Size(modeTabs, 55, 344);
 	local tabs = {
 		{ "character" }, { "reputation", "Reputation" }, { "skills", "Skills" },
 		{ "pvp", UnitFactionGroup("player") == "Horde" and "HonorHorde" or "HonorAlliance" },
 		{ "currency", "Currency" }, { "statistics", "Statistics" },
+		{ "collections" },
 	};
+	Size(modeTabs, 55, (#tabs - 1) * 56 + 60);
 	for i, tab in ipairs(tabs) do
 		local key = tab[1];
 		local button = ArtButton(modeTabs, key == mode and "SideSelected" or "SideTab",
@@ -734,7 +736,16 @@ local function CreateModeTabs()
 		local icon = button:CreateTexture(nil, "OVERLAY");
 		Size(icon, 43, 43);
 		icon:SetPoint("CENTER", -1, 0);
-		if tab[2] then Paint(icon, tab[2]); else modeTabs.portrait = icon; end
+		if key == "collections" then
+			local a = CenturionGamePadRadialArt.Icon_collections;
+			icon:SetTexture("Interface\\Centurion\\GamePadRadial\\"..a[1]);
+			icon:SetTexCoord(a[2] / a[6], a[3] / a[6], a[4] / a[7], a[5] / a[7]);
+			icon:SetWidth(43 * a[8] / a[9]);
+		elseif tab[2] then
+			Paint(icon, tab[2]);
+		else
+			modeTabs.portrait = icon;
+		end
 		button:HookScript("OnEnter", function() Paint(button.art, "SideHover"); end);
 		button:HookScript("OnLeave", function() Paint(button.art, key == mode and "SideSelected" or "SideTab"); end);
 	end

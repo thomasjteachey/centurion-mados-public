@@ -69,13 +69,42 @@ function CenturionForeverCreateSubpanes(window, ui)
 		bar.text:SetText(entry.value);
 	end
 
+	local function UseCompanion(entry)
+		local _, _, spell, _, active = GetCompanionInfo(entry.kind, entry.index);
+		if spell ~= entry.key then Refresh(); return; end
+		if active then DismissCompanion(entry.kind); else CallCompanion(entry.kind, entry.index); end
+	end
+
+	local collection = CreateFrame("Frame", nil, right);
+	collection:SetAllPoints();
+	local model = CreateFrame("PlayerModel", nil, collection);
+	Size(model, RIGHT - 28, 240);
+	model:SetPoint("TOP", 0, -97);
+	local summon = Button(collection, "Heading", 156, 26, 38, -352, "Summon or dismiss",
+		function(self) UseCompanion(self.entry); end);
+	local action = Label(summon, "GameFontHighlight", "CENTER", 0, 0);
+	local hint = Label(collection, "GameFontHighlightSmall", "TOP", 0, -390);
+	hint:SetText("Drag an icon to your action bar.");
+
 	local function ShowDetail(entry)
+		Show(collection, entry and entry.kind);
 		if not entry then
 			right:Hide();
 			return;
 		end
 		detailName:SetText(entry.name);
 		detailValue:SetText(entry.detailValue or entry.value);
+		if entry.kind then
+			summon.entry = entry;
+			model:ClearModel();
+			if entry.creature then model:SetCreature(entry.creature); end
+			local mount = entry.kind == "MOUNT";
+			if entry.active then
+				action:SetText(mount and BINDING_NAME_DISMOUNT or PET_DISMISS);
+			else
+				action:SetText(mount and MOUNT or SUMMON);
+			end
+		end
 		description:SetText(entry.description or "");
 		unlearn.entry = entry;
 		Show(unlearn, entry.unlearn);
@@ -136,9 +165,13 @@ function CenturionForeverCreateSubpanes(window, ui)
 	local empty = Label(list, "GameFontDisable", "TOP", 0, -34);
 	empty:SetText("No entries");
 
-	local function Choose(row)
+	local function Choose(row, button)
 		local entry = row.entry;
 		if not entry then return; end
+		if button == "RightButton" then
+			if entry.kind then UseCompanion(entry); end
+			return;
+		end
 		if entry.details then
 			selected[mode] = selected[mode] ~= entry.key and entry.key or nil;
 			if entry.select then entry.select(selected[mode] ~= nil); end
@@ -170,6 +203,12 @@ function CenturionForeverCreateSubpanes(window, ui)
 		row.label:SetWidth(199);
 		row.value = Label(row, "GameFontHighlight", "RIGHT", -9, 0);
 		row.progress = Bar(row, 143, 17, "RIGHT", -7, 0);
+		row:RegisterForClicks("LeftButtonUp", "RightButtonUp");
+		row:RegisterForDrag("LeftButton");
+		row:SetScript("OnDragStart", function(self)
+			local entry = self.entry;
+			if entry and entry.kind then PickupCompanion(entry.kind, entry.index); end
+		end);
 		row:SetScript("OnClick", Choose);
 		row:SetScript("OnEnter", function(self)
 			self.highlight:Show();
@@ -326,6 +365,35 @@ function CenturionForeverCreateSubpanes(window, ui)
 		return result;
 	end
 
+	local collectionOpen = { MOUNT = true, CRITTER = true };
+	local function CollectionRows()
+		local result = {};
+		local function Group(kind, title)
+			local count = GetNumCompanions(kind);
+			if count == 0 then return; end
+			local open = collectionOpen[kind];
+			result[#result + 1] = {
+				name = title, value = count, open = open,
+				expand = function() collectionOpen[kind] = not open; end,
+			};
+			if not open then return; end
+			for index = 1, count do
+				local creature, name, spell, icon, active = GetCompanionInfo(kind, index);
+				if spell then
+					result[#result + 1] = {
+						name = name or GetSpellInfo(spell) or UNKNOWN, icon = icon, key = spell,
+						kind = kind, index = index, creature = creature, active = active,
+						value = active and (ACTIVE or "Active") or "", details = true, detailValue = title,
+						tooltip = function(tip) tip:SetHyperlink("spell:"..spell); end,
+					};
+				end
+			end
+		end
+		Group("MOUNT", MOUNTS or "Mounts");
+		Group("CRITTER", COMPANIONS or "Companions");
+		return result;
+	end
+
 	local function StatisticRows()
 		local result, children, present = {}, {}, {};
 		local ids = GetStatisticsCategoryList() or {};
@@ -394,7 +462,8 @@ function CenturionForeverCreateSubpanes(window, ui)
 		function() TogglePVPFrame(); end);
 	Label(bg, "GameFontHighlight", "CENTER", 0, 0):SetText(BATTLEGROUNDS or "Battlegrounds");
 
-	local providers = {reputation = ReputationRows, skills = SkillRows, currency = CurrencyRows, statistics = StatisticRows};
+	local providers = {reputation = ReputationRows, skills = SkillRows, currency = CurrencyRows,
+		statistics = StatisticRows, collections = CollectionRows};
 	Refresh = function()
 		local provider = providers[mode];
 		if mode == "pvp" then
@@ -417,6 +486,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 		Show(bar, maximum > 0);
 		Show(up, maximum > 0);
 		Show(down, maximum > 0);
+		empty:SetText(mode == "collections" and "No mounts or companion pets learned yet." or "No entries");
 		Show(empty, #records == 0);
 		Render();
 		ui.Resize();
@@ -426,6 +496,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 		UPDATE_FACTION = "reputation", SKILL_LINES_CHANGED = "skills",
 		CURRENCY_DISPLAY_UPDATE = "currency", CRITERIA_UPDATE = "statistics",
 		HONOR_CURRENCY_UPDATE = "pvp", PLAYER_PVP_RANK_CHANGED = "pvp",
+		COMPANION_LEARNED = "collections", COMPANION_UNLEARNED = "collections", COMPANION_UPDATE = "collections",
 	};
 	for event in pairs(updates) do left:RegisterEvent(event); end
 	left:SetScript("OnEvent", function(_, event)
