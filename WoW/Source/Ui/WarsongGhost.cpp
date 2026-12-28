@@ -127,7 +127,9 @@ int32_t Script(lua_State* L) {
         lua_pushnumber(L, here.y);
         lua_pushnumber(L, here.z);
         lua_pushnumber(L, player->GetFacing());
-        return 4;
+        lua_pushnumber(L, player->m_movementData.m_collisionRadius);
+        lua_pushnumber(L, player->m_movementData.m_runSpeed);
+        return 6;
     }
 
     // Keep Lua inputs out of the scene graph unless they describe a local,
