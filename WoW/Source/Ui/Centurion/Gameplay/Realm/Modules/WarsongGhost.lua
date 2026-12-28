@@ -64,7 +64,7 @@ local drills = {
     -- Uphill sections only. Both end below the resurrection platform.
     {
         name = "Alliance GY uphill", uphill = "agy", gy = true, speed = 2.5,
-        hint = "Toggle walk. Take three short hops up the tunnel side, then turn right for two more. Ends below GY.",
+        hint = "Toggle walk. Three hops up the tunnel side, then two to the right. /wsgjump agy2 for the gap.",
         cues = { "First foothold", "Angle left", "Corner", "Turn right", "Upper foothold" },
         {1398.1794, 1513.3216, 325.284}, {1399.0000, 1513.1000, 325.909},
         {1400.4576, 1512.7065, 327.1956}, {1401.8795, 1513.2041, 328.4871},
@@ -73,11 +73,25 @@ local drills = {
     },
     {
         name = "Horde GY uphill", uphill = "hgy", gy = true,
-        hint = "Run onto the broken crate rim with a jump. Angle left to the bank, then jump up the slope. Ends below GY.",
+        hint = "Run and jump onto the broken crate rim. Angle left to the bank, then up the slope. Ends below GY.",
         cues = { "Broken crate rim", "Left bank", "Slope" },
         {1076.6395, 1397.5000, 323.247}, {1075.3895, 1397.5000, 323.599},
         {1072.0007, 1397.5000, 325.1898}, {1066.9631, 1394.7293, 325.2173},
         {1067.4016, 1392.2519, 326.8306, rising = true},
+    },
+    -- Optional continuation from the last Alliance foothold. The cross-gap
+    -- jump fits a 0.21 yd collision radius at 9.1 yd/s. Keep it opt-in.
+    {
+        name = "Alliance GY gap (expert)", expert = true, speed = 2.5, setup = 4,
+        hint = "Female Human or Undead. Walk to the edge, turn, jump at 130% speed, then toggle walk again.",
+        cues = { "130% across", "Walk uphill", "Straight up", "Over the seam",
+            "Right shelf", "Cliff edge", "Turn left", "Lip", "GY path" },
+        {1403.6178, 1509.8475, 332.1251}, {1403.98000, 1508.60000, 333.50800},
+        {1400.05637, 1508.21274, 335.14421}, {1400.39392, 1506.86250, 336.58372},
+        {1400.46302, 1505.48050, 338.03210}, {1399.65405, 1504.32481, 339.45001},
+        {1398.60923, 1503.43672, 340.91173}, {1397.65504, 1502.48253, 342.39564},
+        {1398.38889, 1501.09791, 343.59254}, {1399.55239, 1500.19038, 344.92789},
+        {1401.16734, 1499.67359, 345.88657},
     },
 }
 
@@ -97,7 +111,8 @@ end
 for _, route in ipairs(drills) do
     local dx, dy = route[2][1]-route[1][1], route[2][2]-route[1][2]
     route.runTime = math.sqrt(dx*dx+dy*dy) / (route.speed or 7)
-    route.duration = 2 + route.runTime
+    route.readyTime = 2 + route.runTime + (route.setup or 0)
+    route.duration = route.readyTime
     for i = 2, #route-1 do
         local a, b = route[i], route[i+1]
         local root = math.sqrt(launch*launch - 2*gravity*(b[3]-a[3]))
@@ -111,16 +126,24 @@ local function pose(route, t)
     local facing = heading(start, jump)
     if t < 2 then
         return start[1], start[2], start[3], facing, stand, 1, "Ready  "..math.ceil(2-t),
-            math.min(1, t*4), t/(2+route.runTime)
+            math.min(1, t*4), t/route.readyTime
     end
     t = t-2
     if t < route.runTime then
         local u = t/route.runTime
         local walking = route.speed == 2.5
         return lerp(start[1],jump[1],u), lerp(start[2],jump[2],u), lerp(start[3],jump[3],u),
-            facing, walking and walk or run, 1, walking and "Walk" or "Run", 1, (2+t)/(2+route.runTime)
+            facing, walking and walk or run, 1, walking and "Walk" or "Run", 1, (2+t)/route.readyTime
     end
     t = t-route.runTime
+    if route.setup then
+        if t < route.setup then
+            facing = turn(facing, heading(jump,route[3]), math.min(1,t/0.65))
+            return jump[1],jump[2],jump[3],facing,stand,1,"Aim  "..math.ceil(route.setup-t),
+                1, (2+route.runTime+t)/route.readyTime
+        end
+        t = t-route.setup
+    end
     for i = 2, #route-1 do
         local a, b, nextPoint = route[i], route[i+1], route[i+2]
         facing = heading(a,b)
@@ -243,7 +266,12 @@ panel:SetScript("OnUpdate", function(_, dt)
     cue:SetText(("%s%s|r   %d/%d   %s"):format(color,action,step,#route.cues,route.cues[step]))
     -- Fill to the takeoff instant so the player can anticipate the jump.
     bar:SetValue(progress)
-    if distance > 3 then
+    if route.expert and distance2(route[2],x,y,z) < 4 then
+        local delta = (heading(route[2],route[3])-yaw+math.pi) % (2*math.pi) - math.pi
+        local offset = math.sqrt(distance2(route[2],x,y,z))
+        hint:SetText(("Takeoff %.3f yd away. Turn %s %.2f degrees.\nFemale Human or Undead. Jump at 130%%, then walk."):format(
+            offset, delta > 0 and "left" or "right", math.abs(delta)*180/math.pi))
+    elseif distance > 3 then
         hint:SetText(bearing(start,x,y,z,yaw,distance).."   /   "..route.hint)
     else
         hint:SetText(route.hint)
@@ -262,10 +290,10 @@ SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
         print("Join Warsong Gulch on Eternity to practice jumps.")
         return
     end
-    if cmd == "" or cmd == "gy" or cmd == "agy" or cmd == "hgy" or cmd == "gy all" then
+    if cmd == "" or cmd == "gy" or cmd == "agy" or cmd == "hgy" or cmd == "agy2" or cmd == "gy all" then
         local best, nearest
         for i, route in ipairs(drills) do
-            if cmd == "" or (cmd == "gy all" and route.gy) or
+            if (cmd == "" and not route.expert) or (cmd == "agy2" and route.expert) or (cmd == "gy all" and route.gy) or
                 (cmd == "gy" and route.uphill) or cmd == route.uphill then
                 local distance = distance2(route[1],x,y,z)
                 if not nearest or distance < nearest then best, nearest = i, distance end
@@ -275,6 +303,6 @@ SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
     elseif drills[tonumber(cmd)] then
         show(tonumber(cmd))
     else
-        print(("/wsgjump for nearest, gy for uphill, agy or hgy to pick a side, gy all for all graveyard drills, 1-%d to select, off to stop."):format(#drills))
+        print(("/wsgjump for nearest, gy for uphill, agy or hgy to pick a side, agy2 for the expert gap, gy all for graveyards, 1-%d to select, off to stop."):format(#drills))
     end
 end
