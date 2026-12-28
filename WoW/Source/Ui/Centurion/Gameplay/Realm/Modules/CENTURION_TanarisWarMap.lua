@@ -280,8 +280,10 @@ function War.OrderAt(right, down, letter)
 	end
 	local row, markX, markY, away = MarkUnder(right, down);
 	if ( letter ~= "M" and letter ~= "P" ) then
-		-- a Core or a well counts before whoever stands further from the cursor than it does
-		local enemy = Nearest(War.enemies, right, down, math.min(8, away or 8));
+		-- After A the click must be on the enemy's own dot: beside it means the ground there, and on the
+		-- whole field's map a few pixels are a hundred yards. A Core or a well counts before whoever
+		-- stands further from the cursor than it does.
+		local enemy = Nearest(War.enemies, right, down, math.min(letter and 4 or 7, away or 7));
 		if ( enemy ) then
 			War.Command("T", enemy.x, enemy.y, "e"..enemy.id, queued);
 			return;
