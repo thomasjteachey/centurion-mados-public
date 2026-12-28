@@ -234,7 +234,7 @@ end
 -- ------------------------------------------------------------------------ pages
 
 local function Open(where, id)
-	page, shownId, War.targeting = where, id, nil;
+	page, shownId = where, id;
 	GameTooltip:Hide();
 	War.Refresh();
 end
@@ -499,9 +499,11 @@ local function SetOwned()
 	War.Refresh();
 end
 
-function War.SetBuildings(line)
+local DrawOnMap = War.on.B;
+function War.on.B(line)
 	placed = line;
 	SetOwned();
+	DrawOnMap(line);
 end
 
 function War.on.W(line)
