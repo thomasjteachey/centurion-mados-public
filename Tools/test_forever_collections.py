@@ -30,18 +30,51 @@ function methods:SetPoint(...) self.point = {...} end
 function methods:SetTexCoord(...) self.uv = {...} end
 function methods:CreateFontString() return CreateFrame("Font", nil, self) end
 function methods:GetFrameLevel() return 1 end
-function methods:Show() self.shown = true end
-function methods:Hide() self.shown = false end
+local function visibility(frame, shown)
+    local was = frame:IsVisible()
+    frame.shown = shown
+    if was == frame:IsVisible() then return end
+    local function notify(parent)
+        local callback = parent[shown and "OnShow" or "OnHide"]
+        if callback then callback(parent) end
+        for _, child in ipairs(frames) do
+            if child.parent == parent and child.shown then notify(child) end
+        end
+    end
+    notify(frame)
+end
+function methods:Show() visibility(self, true) end
+function methods:Hide() visibility(self, false) end
 function methods:IsShown() return self.shown end
 function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
 function methods:SetWidth(w) self.width = w end
 function methods:SetHeight(h) self.height = h end
 function methods:SetText(t) self.text = t end
 function methods:SetTexture(t) self.texture = t end
-function methods:SetCreature(id) self.creature = id end
+function methods:SetCreature(id, display) self.creature, self.display = id, display end
+function methods:GetModel() if hasPet and not dead then return "Pet.m2" end end
+function methods:SetRotation(angle) self.rotation = angle end
+function CursorHasItem() return false end
+function GetCursorPosition() return cursor, 0 end
+function IsMouseButtonDown(button) return held and button == "LeftButton" end
 function methods:SetScript(k, fn) self[k] = fn end
 methods.HookScript = methods.SetScript
 function methods:RegisterEvent(k) self[k] = true end
+function methods:UnregisterAllEvents()
+    for k in pairs(self) do if k:match("^[A-Z_]+$") then self[k] = nil end end
+end
+function fire(event, ...)
+    for _, f in ipairs(frames) do
+        if f[event] and f.OnEvent then f:OnEvent(event, ...) end
+    end
+end
+function UnitIsDead(unit) return unit == "pet" and dead end
+function UnitName() return "Hunter" end
+requests = 0
+function SendAddonMessage(prefix, verb, channel, who)
+    assert(prefix == "CCGAMEREQ" and verb == "BEASTRIDER" and channel == "WHISPER" and who == "Hunter")
+    requests = requests + 1
+end
 function methods:SetMinMaxValues(lo, hi) self.hi = hi end
 function methods:GetMinMaxValues() return 0, self.hi end
 function methods:SetValue(v) self.value = v; self:OnValueChanged() end
@@ -122,9 +155,10 @@ assert(native == "PetPaperDollFrame")
 """
 
 
-def run_pane_checks(checks):
+def run_pane_checks(checks, setup=""):
     lua = LuaRuntime()
     lua.execute(STUBS)
+    lua.execute(setup)
     for path in (PANE / "ForeverCharacterArt.lua", PANE / "ForeverCharacterSubpanes.lua",
                  GAME / "Realm/Modules/CenturionGamePadRadialArt.lua"):
         lua.execute(path.read_text(encoding="utf-8-sig"), name="@" + str(path))
@@ -134,6 +168,96 @@ def run_pane_checks(checks):
 
 def test_forever_collections():
     run_pane_checks(CHECKS)
+
+
+def test_unit_mount_previews():
+    run_pane_checks("""
+window, preview, headerName = CreateFrame("Frame"), CreateFrame("Frame"), CreateFrame("Font")
+UpdateModeWidth = function() end
+CreateModeTabs()
+subpanes = CenturionForeverCreateSubpanes(window, {
+    Size=Size, Sprite=Sprite, Label=Label, Paint=Paint, Button=ArtButton, Show=ShowWhen, Resize=UpdateModeWidth
+})
+counts.MOUNT = 3
+local mounts = {{-89799, "Beast Rider", 89799}, {-89153, "Plainsrunning", 89153}, {14560, "Swift White Steed", 23228}}
+function GetCompanionInfo(kind, i) return unpack(mounts[i]) end
+modeTabs.collections:OnClick()
+local rows, model = {}
+for _, f in ipairs(frames) do
+    if f.OnDragStart then rows[#rows+1] = f end
+    if f.kind == "PlayerModel" then model = f end
+end
+assert(rows[2].label.text == "Beast Rider" and rows[3].label.text == "Plainsrunning")
+rows[2]:OnClick("LeftButton")
+assert(model.creature == -89799 and requests == 1)
+fire("CHAT_MSG_ADDON", "CCGAME", "BEASTRIDER:12345")
+assert(model.display == 12345)
+cursor, held = 30, true
+model:OnMouseDown("LeftButton")
+cursor = 120
+model:OnUpdate()
+assert(model.rotation == 1)
+held = false
+model:OnUpdate()
+assert(not model.OnUpdate)
+fire("COMPANION_UPDATE")
+assert(model.display == 12345 and model.rotation == 1 and requests == 1)
+hasPet = true
+fire("UNIT_PET", "player")
+fire("CHAT_MSG_ADDON", "CCGAME", "BEASTRIDER:888")
+assert(model.creature == -89799 and not model.display)
+dead = true
+fire("UNIT_HEALTH", "pet")
+dead = nil
+fire("UNIT_HEALTH", "pet")
+assert(requests == 1)
+rows[3]:OnClick("LeftButton")
+assert(model.creature == -89153 and model.rotation == 0)
+rows[4]:OnClick("LeftButton")
+held = true
+model:OnMouseDown("LeftButton")
+assert(model.OnUpdate)
+model:OnMouseUp("LeftButton")
+assert(not model.OnUpdate)
+hasPet = nil
+fire("UNIT_PET", "player")
+fire("CHAT_MSG_ADDON", "CCGAME", "BEASTRIDER:777")
+assert(model.creature == 14560 and not model.display and requests == 1)
+""")
+
+
+def test_stock_mount_previews():
+    run_pane_checks("""
+selectMount(-89799)
+assert(requests == 1)
+fire("CHAT_MSG_ADDON", "CCGAME", "BEASTRIDER:555")
+assert(CompanionModelFrame.display == 555)
+selectMount(14560)
+fire("CHAT_MSG_ADDON", "CCGAME", "BEASTRIDER:111")
+assert(CompanionModelFrame.creature == 14560 and not CompanionModelFrame.display)
+selectMount(-89153)
+assert(CompanionModelFrame.creature == -89153 and requests == 1)
+hasPet = true
+selectMount(-89799)
+assert(requests == 1)
+hasPet = nil
+fire("UNIT_PET", "player")
+assert(requests == 2)
+fire("CHAT_MSG_ADDON", "CCGAME", "BEASTRIDER:0")
+assert(CompanionModelFrame.display == 0)
+""", """
+CENTURION_FOREVER_PANE_ENABLED = false
+CompanionModelFrame = CreateFrame("DressUpModel")
+PetPaperDollFrameCompanionFrame = {mode="MOUNT"}
+function hooksecurefunc(name, callback)
+    assert(name == "PetPaperDollFrame_UpdateCompanionPreview")
+    function selectMount(id)
+        PetPaperDollFrameCompanionFrame.idMount = id
+        CompanionModelFrame:SetCreature(id)
+        callback()
+    end
+end
+""")
 
 
 def test_forever_tab_hover():
@@ -222,5 +346,7 @@ end
 
 if __name__ == "__main__":
     test_forever_collections()
+    test_unit_mount_previews()
+    test_stock_mount_previews()
     test_forever_tab_hover()
     print("Forever tab hover and Pets & Mounts checks passed")

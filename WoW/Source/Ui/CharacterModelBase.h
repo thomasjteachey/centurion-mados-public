@@ -31,7 +31,7 @@ class CGCharacterModelBase : public CSimpleModel {
     /* 0370 */ uint32_t m_sequenceSet;
     /* 0374 */ uint32_t m_sequenceResetTime;
     /* 0378 */ CreatureStats_C* m_creatureStats;
-    /* 037C */ uint32_t unused_037C;
+    /* 037C */ uint32_t m_creatureDisplayId = 0;
 
     ~CGCharacterModelBase() override;
     int32_t GetScriptMetaTable() override;
@@ -49,8 +49,8 @@ class CGCharacterModelBase : public CSimpleModel {
     void ConfigureCamera();
     void RefreshUnit(WOWGUID guid);
     void SetUpModel(CGUnit_C* unit);
-    void SetUpModel(CreatureStats_C* stats);
-    void SetCreature(CreatureStats_C* stats);
+    void SetUpCreatureModel();
+    void SetCreature(CreatureStats_C* stats, uint32_t displayId = 0);
     void RotateModel(float facing);
 };
 

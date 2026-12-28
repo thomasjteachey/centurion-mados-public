@@ -60,6 +60,12 @@ class CGSpellBook {
     static void CompanionCallback(int32_t id, const WOWGUID& guid, void* param, bool success);
     static int32_t GetSpellProgressionRank(const SpellRec* spell);
     static int32_t GetCompanionType(const SpellRec* spell);
+    // Stock FrameXML keys selection by creature ID. These mounts use the
+    // negative spell ID so neither can alias a real creature (or each other).
+    static constexpr int32_t BeastRider = 89799;
+    static constexpr int32_t Plainsrunning = 89153;
+    static bool IsUnitMount(int32_t id) { return id == BeastRider || id == Plainsrunning; }
+    static const char* GetCompanionName(const SpellRec& spell);
     static int32_t FindCompanionSlotByID(int32_t spellId, int32_t type);
     static TSGrowableArray<int32_t> m_totemSpells[4];
     static uint32_t m_interruptSchoolMask;

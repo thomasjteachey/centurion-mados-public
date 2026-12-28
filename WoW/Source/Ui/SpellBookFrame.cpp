@@ -495,17 +495,23 @@ void CGSpellBook::AddKnownSpell(int32_t spellId, int32_t notify, int32_t replace
             CGTutorial::TriggerTutorial(52);
         }
 
-        WOWGUID requester = { 0 };
-        requester.m_guid = static_cast<uint32_t>(spellId) | 0x1FE0000000000000ULL;
-        CreatureStats_C* creature = g_creatureDBCache.GetRecord(spell.m_effectMiscValue[0], requester, CGSpellBook::CompanionCallback, reinterpret_cast<void*>(static_cast<intptr_t>(notify)), false);
+        // Plainsrunning has no creature to query. Beast Rider's creature
+        // is just the server fallback for a hunter without a living pet.
+        const char* name = spell.m_name;
+        if (!IsUnitMount(spellId)) {
+            WOWGUID requester = { 0 };
+            requester.m_guid = static_cast<uint32_t>(spellId) | 0x1FE0000000000000ULL;
+            CreatureStats_C* creature = g_creatureDBCache.GetRecord(spell.m_effectMiscValue[0], requester, CGSpellBook::CompanionCallback, reinterpret_cast<void*>(static_cast<intptr_t>(notify)), false);
 
-        if (!creature) {
-            s_pendingCompanions++;
-            return;
+            if (!creature) {
+                s_pendingCompanions++;
+                return;
+            }
+            name = creature->GetName(0);
         }
 
         if (notify) {
-            CGGameUI::DisplayError(ERR_LEARN_COMPANION_S, creature->m_name[0]);
+            CGGameUI::DisplayError(ERR_LEARN_COMPANION_S, name);
             CGSpellBook::UpdateCompanions();
             FrameScript_SignalEvent(SCRIPT_EVENT_COMPANION_LEARNED, nullptr);
         }
@@ -912,28 +918,26 @@ int __cdecl SortSpellUsableInfo(const void* a, const void* b) {
     return 2 * (spellA.m_stanceBarOrder >= spellB.m_stanceBarOrder) - 1;
 }
 
+const char* CGSpellBook::GetCompanionName(const SpellRec& spell) {
+    if (IsUnitMount(spell.m_id)) {
+        return spell.m_name;
+    }
+
+    CreatureStats_C* creature = g_creatureDBCache.GetRecord(spell.m_effectMiscValue[0], WOWGUID(), nullptr, nullptr, false);
+    return creature ? creature->GetName(0) : nullptr;
+}
+
 // VERIFY: 19695381 auto
 // OFFSET: 0x0053C7C0
 int __cdecl SortCompanions(const void* a, const void* b) {
-    CreatureStats_C* creatureA = nullptr;
-    CreatureStats_C* creatureB = nullptr;
     SpellRec spell;
-
-    if (g_spellDB.GetRecord(*static_cast<const int32_t*>(a), &spell)) {
-        WOWGUID requester = WOWGUID();
-        creatureA = g_creatureDBCache.GetRecord(spell.m_effectMiscValue[0], requester, nullptr, nullptr, false);
+    const char* nameA = g_spellDB.GetRecord(*static_cast<const int32_t*>(a), &spell) ? CGSpellBook::GetCompanionName(spell) : nullptr;
+    const char* nameB = g_spellDB.GetRecord(*static_cast<const int32_t*>(b), &spell) ? CGSpellBook::GetCompanionName(spell) : nullptr;
+    if (nameA && nameB) {
+        return SStrSortUTF8I(nameA, nameB, STORM_MAX_STR);
     }
 
-    if (g_spellDB.GetRecord(*static_cast<const int32_t*>(b), &spell)) {
-        WOWGUID requester = WOWGUID();
-        creatureB = g_creatureDBCache.GetRecord(spell.m_effectMiscValue[0], requester, nullptr, nullptr, false);
-    }
-
-    if (creatureA && creatureB) {
-        return SStrSortUTF8I(creatureA->m_name[0], creatureB->m_name[0], STORM_MAX_STR);
-    }
-
-    return static_cast<int>(creatureB - creatureA);
+    return (nameB != nullptr) - (nameA != nullptr);
 }
 
 // VERIFY: d0921763 manual

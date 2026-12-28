@@ -1,3 +1,74 @@
+-- Both journals pass the selection from GetCompanionInfo to SetCreature.
+-- A summoned pet is available immediately. For a dismissed pet, ask the
+-- realm which display Beast Rider would use, only while previewing it.
+local BEAST_RIDER = -89799;
+local function WatchBeastRider(model)
+	local watcher = CreateFrame("Frame", nil, model);
+	watcher:SetAllPoints();
+	watcher:Hide();
+	local empty = watcher:CreateFontString(nil, "OVERLAY", "GameFontHighlight");
+	empty:SetPoint("CENTER");
+	empty:SetText("No living pet");
+	local display, dead, waiting;
+	local function RefreshPet()
+		display, waiting = nil, false;
+		dead = UnitIsDead("pet");
+		model:SetCreature(BEAST_RIDER);
+		if dead then empty:Show(); return; end
+		empty:Hide();
+		-- The pet token may refer to a vehicle or charm instead.
+		local file = model:GetModel();
+		if type(file) == "string" then return; end
+		local name = UnitName("player");
+		if name then
+			waiting = true;
+			SendAddonMessage("CCGAMEREQ", "BEASTRIDER", "WHISPER", name);
+		end
+	end
+	watcher:SetScript("OnShow", function(self)
+		self:RegisterEvent("CHAT_MSG_ADDON");
+		self:RegisterEvent("UNIT_PET");
+		self:RegisterEvent("UNIT_HEALTH");
+		self:RegisterEvent("UNIT_MODEL_CHANGED");
+		self:RegisterEvent("PET_STABLE_UPDATE");
+		RefreshPet();
+	end);
+	watcher:SetScript("OnHide", function(self)
+		self:UnregisterAllEvents();
+		display, waiting = nil, false;
+	end);
+	watcher:SetScript("OnEvent", function(self, event, unit, text)
+		if event == "CHAT_MSG_ADDON" then
+			if not waiting or unit ~= "CCGAME" or not text then return; end
+			local id = tonumber(string.match(text, "^BEASTRIDER:(%d+)$"));
+			if not id then return; end
+			display, waiting = id, false;
+			model:SetCreature(BEAST_RIDER, display);
+			if id == 0 then empty:Show(); else empty:Hide(); end
+		elseif (event == "UNIT_PET" and unit == "player") or event == "PET_STABLE_UPDATE"
+			or (unit == "pet" and (event == "UNIT_MODEL_CHANGED" or UnitIsDead("pet") ~= dead)) then
+			RefreshPet();
+		end
+	end);
+	return function(creature)
+		if creature ~= BEAST_RIDER then
+			watcher:Hide();
+		elseif not watcher:IsShown() then
+			watcher:Show();
+		elseif display then
+			model:SetCreature(BEAST_RIDER, display);
+		end
+	end
+end
+
+if CompanionModelFrame then
+	local watch = WatchBeastRider(CompanionModelFrame);
+	hooksecurefunc("PetPaperDollFrame_UpdateCompanionPreview", function()
+		local pane = PetPaperDollFrameCompanionFrame;
+		watch(pane.mode == "MOUNT" and pane.idMount);
+	end);
+end
+
 -- The Forever side panes translate the 3.3.5 client lists to the same
 -- scrollable rows and selection-driven detail pane used by the character UI.
 function CenturionForeverCreateSubpanes(window, ui)
@@ -81,11 +152,34 @@ function CenturionForeverCreateSubpanes(window, ui)
 	local model = CreateFrame("PlayerModel", nil, collection);
 	Size(model, RIGHT - 28, 240);
 	model:SetPoint("TOP", 0, -97);
+	local watch = WatchBeastRider(model);
+	local rotation, dragX = 0;
+	local function StopRotation(self)
+		dragX = nil;
+		self:SetScript("OnUpdate", nil);
+	end
+	local function Rotate(self)
+		if not IsMouseButtonDown("LeftButton") then StopRotation(self); return; end
+		local x = GetCursorPosition();
+		rotation = rotation + (x - dragX) / 90;
+		dragX = x;
+		self:SetRotation(rotation);
+	end
+	model:EnableMouse(true);
+	model:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" or CursorHasItem() then return; end
+		dragX = GetCursorPosition();
+		self:SetScript("OnUpdate", Rotate);
+	end);
+	model:SetScript("OnMouseUp", function(self, button)
+		if button == "LeftButton" then StopRotation(self); end
+	end);
+	model:SetScript("OnHide", StopRotation);
 	local summon = Button(collection, "Heading", 156, 26, 38, -352, "Summon or dismiss",
 		function(self) UseCompanion(self.entry); end);
 	local action = Label(summon, "GameFontHighlight", "CENTER", 0, 0);
 	local hint = Label(collection, "GameFontHighlightSmall", "TOP", 0, -390);
-	hint:SetText("Drag an icon to your action bar.");
+	hint:SetText("Drag the model to rotate.\nDrag an icon to your action bar.");
 
 	local function ShowDetail(entry)
 		Show(collection, entry and entry.kind);
@@ -96,9 +190,15 @@ function CenturionForeverCreateSubpanes(window, ui)
 		detailName:SetText(entry.name);
 		detailValue:SetText(entry.detailValue or entry.value);
 		if entry.kind then
+			if not summon.entry or summon.entry.key ~= entry.key then
+				StopRotation(model);
+				rotation = 0;
+			end
 			summon.entry = entry;
 			model:ClearModel();
 			if entry.creature then model:SetCreature(entry.creature); end
+			model:SetRotation(rotation);
+			watch(entry.creature);
 			local mount = entry.kind == "MOUNT";
 			if entry.active then
 				action:SetText(mount and BINDING_NAME_DISMOUNT or PET_DISMISS);
