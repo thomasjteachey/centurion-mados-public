@@ -2006,6 +2006,11 @@ static int32_t Script_GetZonePVPInfo(lua_State* L) {
         flags = area ? area->m_flags : 0;
     }
 
+    // Centurion: a battleground on a copied zone (Tanaris) has that zone's towns, but no sanctuary: the server gives none there.
+    if (MapRec* map = g_mapDB.GetRecord(CGGameUI::m_iCurrentMapID); map && (map->m_instanceType == 3 || map->m_instanceType == 4)) {
+        flags &= ~0x800;
+    }
+
     const char* type = nullptr;
 
     if (flags & 0x800) {
