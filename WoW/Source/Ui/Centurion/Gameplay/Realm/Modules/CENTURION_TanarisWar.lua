@@ -5,13 +5,12 @@
 --     RTS:OFF
 --     RTS:S:<supplies>:<a minute>:<melee>:<ranged>:<healers>:<in training>:<workshops>:<army cap>
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
---          :<1 while you stand in one of your workshops, where soldiers are hired | 0>
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
 --     RTS:B:<W workshop | C cannon>,<x>,<y>;...   what your side has built
 --     RTS:P:<why the workshop cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
 --     RTS:CHECK:<x>:<y>   where the workshop's preview is, in tenths of a yard
---     RTS:SYNC   RTS:TRAIN:<kind 0-2>   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
+--     RTS:SYNC   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
 -- Objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells.
 --
 -- It lies along the bottom like a strategy game's: the battlefield on the left of the action
@@ -47,8 +46,7 @@ local OWN, ENEMY, NOBODY = { 0.25, 1.0, 0.25 }, { 1.0, 0.25, 0.2 }, { 1.0, 0.85,
 local PIN = { core = 0, well = 1, shop = 2, gun = 3, dot = 4, ring = 5 };
 
 local side, spell, costs;                -- nil side: no war
-local supplies, workshops, armySize = 0, 0, 0;
-local inside;                            -- in one of our workshops: soldiers can be hired
+local supplies, armySize = 0, 0;
 local distances = {};                    -- [row] = yards; rows: own Core, enemy Core, the wells
 local selected = { true, true, true };   -- the squads that take orders
 local counts = { 0, 0, 0 };
@@ -320,23 +318,8 @@ local defend = CommandButton(4, 2, "Ability_Warrior_DefensiveStance");
 defend:SetScript("OnClick", function(self) Order(self, "A", 1); end);
 defend:SetScript("OnEnter", function() Tooltip("Defend your Core", "Your soldiers go home and fight whatever is there. If the Core falls, you lose."); end);
 
--- Third row: hire. Each soldier is a playerbot.
-local hire = {};
-for kind, info in ipairs(UNITS) do
-	local button = CommandButton(kind, 3, info.icon);
-	button:SetScript("OnClick", function()
-		Send("TRAIN:"..(kind - 1));
-		PlaySound("igMainMenuOptionCheckBoxOn");
-	end);
-	button:SetScript("OnEnter", function()
-		Tooltip("Hire a "..string.lower(info.name), info.about..(workshops == 0 and "\n\n|cffff4030You need a Goblin Workshop first.|r"
-			or not inside and "\n\n|cffff4030Go inside one of your workshops to hire.|r" or ""), costs and costs[kind]);
-	end);
-	hire[kind] = button;
-end
-
--- Fourth row: build.
-local workshop = CommandButton(1, 4, "INV_Misc_Gear_01");
+-- Third row: build. Soldiers are hired from the workshop's own bar, by whoever sits in it.
+local workshop = CommandButton(1, 3, "INV_Misc_Gear_01");
 workshop:SetScript("OnClick", function()
 	if ( SpellIsTargeting() ) then
 		SpellStopTargeting();
@@ -345,9 +328,9 @@ workshop:SetScript("OnClick", function()
 	end
 end);
 workshop:SetScript("OnEnter", function()
-	Tooltip("Goblin Workshop", "Your soldiers are hired inside it. Click, then click the ground where it should stand: its gate opens toward you. A workshop near the front saves your army the walk.", costs and costs.workshop);
+	Tooltip("Goblin Workshop", "Click, then click the ground where it should stand: its gate opens toward you. Right-click it to climb in and hire soldiers from its bar. A workshop near the front saves your army the walk.", costs and costs.workshop);
 end);
-local cannon = CommandButton(2, 4, "Ability_Vehicle_SiegeEngineCannon");
+local cannon = CommandButton(2, 3, "Ability_Vehicle_SiegeEngineCannon");
 cannon:SetScript("OnClick", function()
 	Send("CANNON");
 	PlaySound("igMainMenuOptionCheckBoxOn");
@@ -627,9 +610,6 @@ function Refresh()
 	if ( costs ) then
 		Price(workshop, costs.workshop, true);
 		Price(cannon, costs.cannon, true);
-		for kind, button in ipairs(hire) do
-			Price(button, costs[kind], inside);
-		end
 	end
 end
 
@@ -646,9 +626,6 @@ local function DrawState(line)
 		return;
 	end
 	supplies = tonumber(field[1]) or 0;
-	workshops = tonumber(field[7]) or 0;
-	-- a server from before the rule does not say
-	inside = workshops > 0 and field[13] ~= "0";
 	supplyField.text:SetText(string.format("%d |cff40ff40+%s|r", supplies, field[2]));
 	local training = tonumber(field[6]) or 0;
 	armySize = 0;
