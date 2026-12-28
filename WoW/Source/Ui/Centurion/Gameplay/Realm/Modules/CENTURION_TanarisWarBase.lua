@@ -559,7 +559,10 @@ function War.on.K(line)
 	War.Refresh();
 end
 
+-- The map shows them too.
+local MinesOnMap = War.on.M;
 function War.on.M(line)
+	MinesOnMap(line);
 	mines = {};
 	for x, y, gold, owner, peons in string.gmatch(line, "(%-?%d+),(%-?%d+),(%d+),(%u),(%d+)") do
 		table.insert(mines, { x = tonumber(x), y = tonumber(y), gold = tonumber(gold), owner = owner, peons = tonumber(peons) });

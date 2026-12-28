@@ -25,6 +25,9 @@
 --          id (2), x and y (2 each, steps of 2 yards from -9600 -4700), kind 0-2 * 12 + class (1),
 --          health in 35ths (1), order (1: H F A M T S P, see CMD; small while it fights)
 --     RTS:V:<likewise>  RTS:E:<likewise>   your side's others, and the enemies it sees; 8 letters, no order
+--     RTS:Y:<likewise>  RTS:Z:<likewise>   your side's peons, and the enemy's that it sees; 8 letters, and for kind and
+--          class the mine it digs at (11 none), 12 more when it carries gold
+--     RTS:C:<id>,<health %>,<0 | 1 under attack | 2 going up>;...   your Cores and the enemy's that you see
 --     RTS:X:<level>:<experience>:<needed for the next, 0 at the last>:<points to spend>:<a rank digit for each power>
 --          :<seconds until you are back, 0 while you live>   you, the hero; the powers are spells 95550-95553
 --     RTS:N:<size 1-4>,<x>,<y>,<1 it stands, as far as your side knows | 0>;...   the neutral camps
@@ -35,7 +38,9 @@
 --     RTS:LEARN:<0 Battle Cry | 1 War Banner | 2 Bombardment>   a point for it
 --     RTS:CMD:<order>:<1 after what they do now | 0>:<x>:<y>:<target>:<soldiers' ids>
 --          orders: M move, A attack-move, T attack the target, H hold, S stop, P patrol, F follow
---          targets: e<id of a soldier or player>, b<id of a building>, k the enemy Core, - none
+--          targets: e<id of a soldier or player>, p<id of a peon>, b<id of a building>, k the enemy Core
+--          where each side has only one, - none
+--     RTS:WORK:<mine, 0-6 as in M>:<peons' ids>   they dig there from now on
 --     RTS:RALLY:<building's id>[:<x>:<y>]   where its new soldiers go; without a place: to you
 --     RTS:ORDER:<kind mask>:<H|F|A>:<objective>   a standing order per kind; the console no longer uses it
 --          objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells
@@ -192,11 +197,35 @@ local function CoreField(left, text, color)
 	field.value = Label(bar, "GameFontHighlightSmall", "RIGHT");
 	field.value:SetPoint("RIGHT", -5, 0);
 	field.bar = bar;
+	field.one, field.count, field.percent, field.hot = text, 1, 100, 0;
 	return field;
 end
 
+-- Losing health in the last ten seconds, its name is red and the bar beats.
+local HOT = 10;
+local function Beat(self, elapsed)
+	self.hot = self.hot - elapsed;
+	if ( self.hot <= 0 ) then
+		self:SetScript("OnUpdate", nil);
+		self.name:SetTextColor(1, 1, 1);
+		self.bar:SetAlpha(1);
+		return;
+	end
+	self.bar:SetAlpha(0.7 + 0.3 * math.cos(self.hot * 6));
+end
+
+local function CoreTip(field, last)
+	return function()
+		if ( field.count == 1 ) then
+			return field.one, last;
+		end
+		return field.one.."s", last:gsub("^If it falls", "If the last of the "..field.count.." falls"):gsub("^Destroy it", "Destroy all "..field.count)
+			.." The bar is the health of the one under attack, or else of the weakest.";
+	end
+end
+
 local ownCore = CoreField(14, "Your Core", OWN);
-TopTip(ownCore, "Your Core", "If it falls, your side loses.");
+TopTip(ownCore, CoreTip(ownCore, "If it falls, your side loses."));
 local supplyField = Field(142, 104, "INV_Misc_Coin_02");
 TopTip(supplyField, function()
 	if ( War.money == "gold" ) then
@@ -209,7 +238,8 @@ end);
 local armyField = Field(254, 104, "INV_Misc_GroupLooking");
 TopTip(armyField, "Army", "The soldiers you have, and the most you can have. In brackets: still on their way.");
 local enemyCore = CoreField(366, "Enemy Core", ENEMY);
-TopTip(enemyCore, "Enemy Core", "Destroy it to win.");
+TopTip(enemyCore, CoreTip(enemyCore, "Destroy it to win."));
+War.ownCore, War.enemyCore = ownCore, enemyCore;
 
 -- ------------------------------------------------------------------- the buttons
 
@@ -402,7 +432,15 @@ function Refresh()
 end
 War.Refresh = Refresh;
 
-local function DrawCore(field, row, percent, color)
+local function DrawCore(field, row, percent, color, count)
+	-- With another Core under attack the number is that one's: only a drop with as many as before is a blow.
+	if ( percent < field.percent and count == field.count ) then
+		field.hot = HOT;
+		field.name:SetTextColor(1, 0.35, 0.25);
+		field:SetScript("OnUpdate", Beat);
+	end
+	field.percent, field.count = percent, count;
+	field.name:SetText(count == 1 and field.one or field.one.."s "..count);
 	field.bar:SetValue(percent);
 	field.value:SetText(percent.."%");
 	War.DrawCoreMark(row, percent, color);
@@ -422,8 +460,8 @@ local function DrawState(line)
 		armySize = armySize + (tonumber(field[2 + kind]) or 0);
 	end
 	armyField.text:SetText(string.format("%d/%s%s", armySize, field[8], training > 0 and string.format(" |cffffd100(+%d)|r", training) or ""));
-	DrawCore(ownCore, 1, tonumber(field[9]) or 0, OWN);
-	DrawCore(enemyCore, 2, tonumber(field[10]) or 0, ENEMY);
+	DrawCore(ownCore, 1, tonumber(field[9]) or 0, OWN, tonumber(field[13]) or 1);
+	DrawCore(enemyCore, 2, tonumber(field[10]) or 0, ENEMY, tonumber(field[14]) or 1);
 	War.DrawWells(field[11], field[12]);
 	Refresh();
 end
