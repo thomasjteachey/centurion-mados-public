@@ -582,7 +582,7 @@ std::vector<uint32_t> Spread(const Sheet& sheet, const std::vector<float>& reach
 }
 
 uint32_t M2ClothRig::SlotCount() const {
-    uint32_t count = this->m_soft.m_count;
+    uint32_t count = this->m_soft.Slots();
 
     for (uint32_t slots : this->m_slots) {
         count += slots;
@@ -621,7 +621,7 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
         rig->m_soft = *soft;
     }
 
-    rig->m_firstSlot = data.m_bones.m_count + rig->m_soft.m_count;
+    rig->m_firstSlot = data.m_bones.m_count + rig->m_soft.Slots();
     rig->m_partner.assign(sectionCount, 0xFFFF);
 
     // First what each piece looks like; its place among the slots depends on them all.
@@ -696,6 +696,8 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
             bones = std::max<uint32_t>(bones, static_cast<uint32_t>(used.size()));
         }
 
+        bones += rig->m_soft.Slots() - rig->m_soft.m_count;     // the pushes a chest gives what lies on it
+
         if (bones + 8 > kMaxPalette) {
             continue;
         }
@@ -741,6 +743,7 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
             node.bind = sheet.spot[spot];
             node.faced = false;
             node.reach = sheet.fixed[spot] ? 0.0f : kFar;
+            node.push = rig->m_soft.m_push.empty() ? 0.0f : rig->m_soft.m_push[sheet.source[spot]].weight / 255.0f;
 
             for (uint32_t k = 0; k < 4; k++) {
                 node.bone[k] = vertex.m_indices.b[k] < data.m_bones.m_count ? vertex.m_indices.b[k] : 0;
@@ -968,6 +971,18 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
                             at.b[k] = entry(static_cast<uint16_t>(slot + around[k].second));
                             influences = std::max(influences, k + 1);
                         }
+                    }
+                }
+
+                // Claude SOFT: what lies on a chest gives way to it, swinging or not.
+                if (!rig->m_soft.m_push.empty() && rig->m_soft.m_push[skin.m_vertices[j]].weight) {
+                    const M2SoftRig::Push& push = rig->m_soft.m_push[skin.m_vertices[j]];
+                    const uint32_t place = M2SoftRig::MakeRoom(vertex.m_weights);
+
+                    if (place < 4) {
+                        vertex.m_weights.b[place] = push.weight;
+                        at.b[place] = entry(static_cast<uint16_t>(data.m_bones.m_count + rig->m_soft.m_count + push.part));
+                        influences = std::max(influences, place + 1);
                     }
                 }
 

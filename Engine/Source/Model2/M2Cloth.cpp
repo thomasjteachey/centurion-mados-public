@@ -30,6 +30,11 @@ constexpr float kMaxDrive = 20.0f;          // yd/s: faster than this the cloth 
 constexpr float kMaxLag = 7.0f;             // rad/s: and turning faster than this
 constexpr float kMaxSpeed = 45.0f;
 constexpr float kFadeSpeed = 3.5f;          // 1/s
+constexpr float kBefore = 0.02f;            // in body sizes: hair this little behind the chest's front hangs before it
+constexpr float kSpare = 0.010f;            // it stops this far before the chest at least: between the nodes it is not looked at
+constexpr float kThick = 0.06f;             // and this far at most, a thick braid's middle
+constexpr float kWide = 0.040f;             // a strand is this wide to either side of its nodes
+constexpr float kOut = 0.20f, kPast = 0.02f;    // how deep in it may be to be brought out: what hangs before it, the rest
 
 struct Stuff {
     float stiffness;        // of the pull back to its place, 1: a hanging sheet
@@ -380,6 +385,26 @@ void CM2Cloth::Apply(C44Matrix* bones, const C44Matrix& root, const C44Matrix& v
         this->m_limbsBefore = this->m_limbs;
     }
 
+    // Claude SOFT: the chest is in the way of her hair, whatever size the character was made with.
+    this->m_grown = this->m_rig->m_soft.m_push.empty() ? -1.0f : this->m_model->m_bodyShape.load(std::memory_order_relaxed);
+
+    if (this->m_grown >= 0.0f) {
+        const C44Matrix chest = this->m_rig->m_soft.ChestBone(bones);
+        const C3Vector a = Turn(C3Vector(chest.a0, chest.a1, chest.a2), viewInv), b = Turn(C3Vector(chest.b0, chest.b1, chest.b2), viewInv);
+        const C3Vector c = Turn(C3Vector(chest.c0, chest.c1, chest.c2), viewInv), d = Turn(Sub(C3Vector(chest.d0, chest.d1, chest.d2), home), viewInv);
+        C44Matrix& m = this->m_chest;
+        m.a0 = a.x; m.a1 = a.y; m.a2 = a.z; m.a3 = 0.0f;
+        m.b0 = b.x; m.b1 = b.y; m.b2 = b.z; m.b3 = 0.0f;
+        m.c0 = c.x; m.c1 = c.y; m.c2 = c.z; m.c3 = 0.0f;
+        m.d0 = d.x; m.d1 = d.y; m.d2 = d.z; m.d3 = 1.0f;
+        const float size = m.Determinant();
+        this->m_grown = fabsf(size) > 1.0e-9f ? this->m_grown : -1.0f;
+
+        if (this->m_grown >= 0.0f) {
+            this->m_chestInv = m.Inverse(size);
+        }
+    }
+
     for (uint32_t kind = 0; kind < M2ClothRig::Kinds; kind++) {
         Moving& cloth = this->m_moving[kind];
 
@@ -661,6 +686,32 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
 
             if (length > cloth.tether[n]) {
                 p = Add(anchor, Mul(away, cloth.tether[n] / length));
+            }
+
+            // In front of the chest, not in it. What it gives way anyhow comes on top of where the node is (M2SoftRig::Drape).
+            if (this->m_grown >= 0.0f && piece.kind == M2ClothRig::Hair) {
+                const M2SoftRig& soft = this->m_rig->m_soft;
+                const float push = node.push * M2SoftRig::kPush * soft.m_size * this->m_grown;
+                const C3Vector q = Move(p, this->m_chestInv);
+                float front = -1.0e9f, own, here;
+
+                for (const float aside : {0.0f, -kWide, kWide}) {
+                    if (soft.Front(C3Vector(q.x, q.y + aside * soft.m_size, q.z), this->m_grown, here)) {
+                        front = std::max(front, here);
+                    }
+                }
+
+                if (q.x + push < front + kThick * soft.m_size) {
+                    // As far before it as the animation holds it before the chest it was made for: a braid is thick.
+                    const C3Vector t = Move(target, this->m_chestInv);
+                    const float clear = soft.Front(t, 0.0f, own) ? t.x - own : -1.0f;
+                    const bool before = clear > -kBefore * soft.m_size;
+                    const float in = front + std::min(std::max(clear, kSpare * soft.m_size), kThick * soft.m_size) - q.x - push;
+
+                    if (in > 0.0f && in < (before ? kOut : kPast) * soft.m_size) {
+                        p = Add(p, Turn(C3Vector(in, 0.0f, 0.0f), this->m_chest));
+                    }
+                }
             }
 
             if (p.z < floor) {

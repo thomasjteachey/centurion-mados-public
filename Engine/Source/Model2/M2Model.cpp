@@ -7606,7 +7606,7 @@ int32_t CM2Model::InitializeLoaded() {
 
         // Claude SOFT: its matrices hold what is added to a place; until the first Animate, nothing.
         if (shared->m_clothRig && shared->m_clothRig->m_soft.m_count) {
-            memset(static_cast<void*>(&this->m_boneMatrices[data->m_bones.m_count]), 0, shared->m_clothRig->m_soft.m_count * sizeof(C44Matrix));
+            memset(static_cast<void*>(&this->m_boneMatrices[data->m_bones.m_count]), 0, shared->m_clothRig->m_soft.Slots() * sizeof(C44Matrix));
         }
     }
 

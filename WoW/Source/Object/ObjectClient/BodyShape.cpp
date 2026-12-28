@@ -61,7 +61,8 @@ int32_t Script_QaBodyShape(lua_State* L) {
 
     for (uint32_t i = 0; rig.m_count && i < skin->m_skinSections.m_count; i++) {
         const M2SkinSection& section = skin->m_skinSections[i];
-        sections += data->m_boneCombos[section.m_boneComboIndex + section.m_boneCount - 1] == data->m_bones.m_count + rig.m_count - 1;
+        const uint32_t last = data->m_boneCombos[section.m_boneComboIndex + section.m_boneCount - 1];
+        sections += last >= data->m_bones.m_count && last < data->m_bones.m_count + rig.Slots();
     }
 
     lua_pushnumber(L, rig.m_count);

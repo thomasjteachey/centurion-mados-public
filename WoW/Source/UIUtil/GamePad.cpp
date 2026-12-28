@@ -465,7 +465,8 @@ int32_t Script_QaPad(lua_State* L) {
 }
 
 // MadosQAPadState() -> "own" | "possessed" | "vehicle" | "other" | "none", facing, camera yaw, x, y,
-// movement flags, whether the pad waits for its sticks to be let go
+// movement flags, whether the pad waits for its sticks to be let go, the camera's height, its height
+// over the player, whether it is on the player, its distance
 int32_t Script_QaPadState(lua_State* L) {
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     CGUnit_C* mover = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPEMASK_UNIT, __FILE__, __LINE__));
@@ -484,7 +485,13 @@ int32_t Script_QaPadState(lua_State* L) {
     lua_pushnumber(L, position.y);
     lua_pushnumber(L, mover->m_movement->m_flags);
     lua_pushboolean(L, needNeutral);
-    return 7;
+    // Where the camera is, and whether it is on the player themselves.
+    const float height = camera->m_position.z;
+    lua_pushnumber(L, height);
+    lua_pushnumber(L, height - player->GetPosition().z);
+    lua_pushboolean(L, camera->m_targetGUID == player->m_obj->m_guid);
+    lua_pushnumber(L, camera->m_distance);
+    return 11;
 }
 #endif
 
