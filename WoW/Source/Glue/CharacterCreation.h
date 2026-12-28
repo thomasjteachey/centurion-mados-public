@@ -14,7 +14,9 @@ struct CharacterPreferences;
 
 class CCharacterCreation {
     public:
-    static CharacterPreferences* m_charPreferences[22][2];
+    // Claude RACES: by race id. 22 stock; a race mask has room for 32, and Eternity's Skyborne are 23 and 24.
+    static constexpr uint32_t kRaceSlots = 32;
+    static CharacterPreferences* m_charPreferences[kRaceSlots][2];
     static CCharacterComponent* m_character;
     static CNameGen m_nameGen;
     static CSimpleModelFFX* m_charCustomizeFrame;
