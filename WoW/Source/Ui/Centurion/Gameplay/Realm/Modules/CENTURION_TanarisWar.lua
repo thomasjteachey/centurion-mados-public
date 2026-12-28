@@ -7,7 +7,9 @@
 --          :<own Core %>:<enemy Core %>:<wells, O own E enemy N nobody>:<wells being taken, likewise>
 --     RTS:D:<bearing>,<yards>;...   own Core, enemy Core, the five wells; hundredths of a radian
 --     RTS:B:<W workshop | C cannon>,<x>,<y>;...   what your side has built
+--     RTS:P:<why the workshop cannot stand where its preview is; nothing: it can>
 --   out (SendAddonMessage CCGAMEREQ):
+--     RTS:CHECK:<x>:<y>   where the workshop's preview is, in tenths of a yard
 --     RTS:SYNC   RTS:TRAIN:<kind 0-2>   RTS:CANNON   RTS:ORDER:<kind mask>:<H|F|A>:<objective>
 -- Objectives: 0 the Alliance Core, 1 the Horde Core, 2-6 the wells.
 --
@@ -546,7 +548,8 @@ local function Layout()
 	local left, right = MiddleBar(boxes, width / 2);
 	local mapLeft = math.floor(math.max(0, left - 6 - BLOCK_W));
 	local cardLeft = math.floor(math.min(width - BLOCK_W, right + 6));
-	local mapBottom, cardBottom = Above(boxes, mapLeft), Above(boxes, cardLeft);
+	local mapBottom = math.max(Above(boxes, mapLeft), Above(boxes, cardLeft));    -- level with each other
+	local cardBottom = mapBottom;
 	local now = table.concat({ mapLeft, math.floor(mapBottom), cardLeft, math.floor(cardBottom) }, " ");
 	if ( now == laid ) then
 		return;
@@ -662,9 +665,54 @@ local function Tint(texture, color)
 	texture:SetVertexColor(color[1], color[2], color[3]);
 end
 
+-- While the workshop is being placed the server is asked about the spot under the cursor. Where
+-- it would refuse, the preview is red and the reason stands beside the cursor.
+local why = CreateFrame("Frame", nil, console);
+why:SetFrameStrata("TOOLTIP");
+why:SetWidth(1);
+why:SetHeight(1);
+why.text = why:CreateFontString(nil, "OVERLAY", "GameFontNormal");
+why.text:SetPoint("BOTTOMLEFT", 24, 8);
+why.text:SetTextColor(1.0, 0.25, 0.2);
+local refusal, askedAt, askedX, askedY, waiting = nil, 0, nil, nil, nil;
+console.why = why.text;
+
+local function WatchPlacement()
+	local placing, x, y, inRange;
+	if ( CenturionPlacement ) then
+		placing, x, y, inRange = CenturionPlacement();
+	end
+	if ( not placing or placing ~= spell ) then
+		why:Hide();
+		if ( not SpellIsTargeting() ) then
+			refusal, askedX, waiting = nil, nil, nil;
+		end
+		return;
+	end
+	local now = GetTime();
+	local moved = not askedX or math.abs(x - askedX) + math.abs(y - askedY) > 0.5;
+	-- one question at a time, ten a second at most; a still preview is asked about again, for things change
+	if ( (not waiting or now - askedAt > 1) and now - askedAt > (moved and 0.1 or 0.5) ) then
+		askedAt, askedX, askedY, waiting = now, x, y, true;
+		Send(string.format("CHECK:%d:%d", math.floor(x * 10 + 0.5), math.floor(y * 10 + 0.5)));
+	end
+	CenturionPlacement(refusal ~= nil);
+	local text = not inRange and "Out of range." or refusal;
+	if ( text ) then
+		local cursorX, cursorY = GetCursorPosition();
+		local scale = why:GetEffectiveScale();
+		why:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", cursorX / scale, cursorY / scale);
+		why.text:SetText(text);
+		why:Show();
+	else
+		why:Hide();
+	end
+end
+
 local sinceUnits, sinceLayout = 0, 0;
 console:SetScript("OnUpdate", function(self, elapsed)
 	sinceUnits, sinceLayout = sinceUnits + elapsed, sinceLayout + elapsed;
+	WatchPlacement();
 	if ( sinceLayout > 1 ) then
 		sinceLayout = 0;
 		Layout();
@@ -701,6 +749,10 @@ console:SetScript("OnUpdate", function(self, elapsed)
 		end
 	end
 end);
+
+-- The Cores' health is in the top bar: the battleground's own score lines would show it again beneath.
+console:SetScript("OnShow", function() if ( WorldStateAlwaysUpFrame ) then WorldStateAlwaysUpFrame:SetAlpha(0); end end);
+console:SetScript("OnHide", function() if ( WorldStateAlwaysUpFrame ) then WorldStateAlwaysUpFrame:SetAlpha(1); end end);
 
 local function Dress()
 	local letter = side == 1 and "H" or "A";
@@ -758,6 +810,9 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		console:Hide();
 	elseif ( what == "S" and side ) then
 		DrawState(rest);
+	elseif ( what == "P" ) then
+		waiting = nil;
+		refusal = rest ~= "" and rest or nil;
 	elseif ( what == "B" and side ) then
 		DrawBuildings(rest);
 	elseif ( what == "D" and side ) then

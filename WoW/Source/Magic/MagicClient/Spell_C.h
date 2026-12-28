@@ -169,6 +169,17 @@ int32_t Packet_SMSG_MEETINGSTONE_IN_PROGRESS(void* param, NETMESSAGE msgId, uint
 int32_t Packet_SMSG_UNIT_SPELLCAST_START(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 CMapEntity* Spell_C_GetSpellWorldObject();
 bool Spell_C_CursorWorldObjectKeepsReticle();
+// Centurion: what the cursor of a spell being aimed is over this frame.
+enum CursorSpot : uint8_t {
+    CursorSpotNone,
+    CursorSpotInRange,
+    CursorSpotOutOfRange,
+};
+void Spell_C_SetCursorSpot(CursorSpot spot);
+CursorSpot Spell_C_GetCursorSpot();
+void Spell_C_RefuseCursorSpot(bool refused);
+bool Spell_C_IsCursorSpotRefused();
+bool Spell_C_HasCenturionPreview();
 void Spell_C_UpdateInTransitList();
 bool Spell_C_CanTargetTerrain();
 bool Spell_C_CanTargetUnits();

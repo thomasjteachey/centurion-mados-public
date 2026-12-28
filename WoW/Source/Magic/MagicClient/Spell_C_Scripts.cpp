@@ -28,6 +28,30 @@ static int32_t Script_SpellIsTargeting(lua_State* L) {
     return 1;
 }
 
+// Centurion: spell, x, y, inRange = CenturionPlacement() while a spell that shows
+// what it will place is over the ground, else nil. CenturionPlacement(refused)
+// turns that preview red, or back.
+static int32_t Script_CenturionPlacement(lua_State* L) {
+    if (lua_gettop(L) > 0) {
+        Spell_C_RefuseCursorSpot(lua_toboolean(L, 1) != 0);
+        return 0;
+    }
+
+    const CursorSpot spot = Spell_C_GetCursorSpot();
+
+    if (spot == CursorSpotNone || !Spell_C_HasCenturionPreview()) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    const C3Vector& position = Spell_C_GetCursorWorldObjectPosition();
+    lua_pushnumber(L, Spell_C_GetTargetingSpell());
+    lua_pushnumber(L, position.x);
+    lua_pushnumber(L, position.y);
+    lua_pushboolean(L, spot == CursorSpotInRange);
+    return 4;
+}
+
 // VERIFY: 2d5e9a32 auto
 // OFFSET: 0x007FDD10
 static int32_t Script_SpellCanTargetItem(lua_State* L) {
@@ -286,6 +310,7 @@ static int32_t Script_CancelUnitBuff(lua_State* L) {
 // STATIC: 0x00AF51C8
 static FrameScript_Method s_ScriptFunctions[] = {
     { "SpellIsTargeting", &Script_SpellIsTargeting },
+    { "CenturionPlacement", &Script_CenturionPlacement },
     { "SpellCanTargetItem", &Script_SpellCanTargetItem },
     { "SpellTargetItem", &Script_SpellTargetItem },
     { "SpellCanTargetUnit", &Script_SpellCanTargetUnit },

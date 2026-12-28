@@ -178,6 +178,8 @@ enum CursorWorldObjectAim : uint8_t {
 };
 static CursorWorldObjectAim s_cursorWorldObjectAim;
 static bool s_cursorWorldObjectKeepsReticle;
+static CursorSpot s_cursorSpot;
+static bool s_cursorSpotRefused;
 
 // STATIC: 0x00AF5270
 static TSList<SpellInTransit, TSGetLink<SpellInTransit>> s_spellsInTransit;
@@ -4610,6 +4612,35 @@ bool Spell_C_CursorWorldObjectKeepsReticle() {
     return s_cursorWorldObjectKeepsReticle;
 }
 
+bool Spell_C_HasCenturionPreview() {
+    return s_cursorWorldObjectAim != CursorAimCasterFacing;
+}
+
+// Centurion: a preview over a spot where the spell will not work, out of range
+// or refused by the UI (CenturionPlacement), is red.
+void Spell_C_SetCursorSpot(CursorSpot spot) {
+    s_cursorSpot = spot;
+
+    if (s_spellWorldModel && s_cursorWorldObjectAim != CursorAimCasterFacing) {
+        const bool red = spot == CursorSpotOutOfRange || s_cursorSpotRefused;
+        s_spellWorldModel->m_diffuseTintG = red ? 0.12f : 1.0f;
+        s_spellWorldModel->m_diffuseTintB = red ? 0.12f : 1.0f;
+        s_spellWorldModel->m_emissiveTintR = red ? 0.45f : 0.0f;
+    }
+}
+
+CursorSpot Spell_C_GetCursorSpot() {
+    return s_targetingSpell ? s_cursorSpot : CursorSpotNone;
+}
+
+void Spell_C_RefuseCursorSpot(bool refused) {
+    s_cursorSpotRefused = refused;
+}
+
+bool Spell_C_IsCursorSpotRefused() {
+    return s_cursorSpotRefused;
+}
+
 // VERIFY: 78608420 manual
 // OFFSET: 0x00802A50
 void SpellHistory::ClearAll() {
@@ -8820,6 +8851,8 @@ bool Spell_C_CastSpell(CGUnit_C* caster, int32_t spellId, const CGItem_C* item, 
         s_cursorWorldObjectScale = 1.0f;
         s_cursorWorldObjectAim = CursorAimCasterFacing;
         s_cursorWorldObjectKeepsReticle = false;
+        s_cursorSpot = CursorSpotNone;
+        s_cursorSpotRefused = false;
 
         // Centurion: Wall of Faith raises its wall from a script, so the spell
         // names no object. Show the wall it will raise in place of the reticle.
