@@ -527,6 +527,32 @@ static int32_t Script_PetFollow(lua_State* L) {
     return 0;
 }
 
+// Centurion: active, x, y = CenturionGroundOrder(). CenturionGroundOrder(true) puts
+// the Move To reticle on the ground for an order of the UI's own; it is active until
+// the click, whose place is told once, or until Escape or CenturionGroundOrder(false).
+static int32_t Script_CenturionGroundOrder(lua_State* L) {
+    if (lua_gettop(L) > 0) {
+        if (lua_toboolean(L, 1)) {
+            CGPetInfo::StartGroundOrder();
+        } else if (CGPetInfo::IsGroundOrder()) {
+            CGPetInfo::StopMoveToTargeting();
+        }
+
+        return 0;
+    }
+
+    lua_pushboolean(L, CGPetInfo::IsGroundOrder());
+    C3Vector point;
+
+    if (!CGPetInfo::TakeGroundClick(point)) {
+        return 1;
+    }
+
+    lua_pushnumber(L, point.x);
+    lua_pushnumber(L, point.y);
+    return 3;
+}
+
 // Centurion: PetMoveTo() puts the Move To reticle on the ground, like pressing
 // the pet bar button.
 static int32_t Script_PetMoveTo(lua_State* L) {
@@ -557,6 +583,24 @@ static int32_t Script_PetMoveTo(lua_State* L) {
         lua_tainted = aimTaint;
         return 0;
     }
+    // PetMoveTo('click', x, y, z) clicks that spot for the spell being aimed.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "click", STORM_MAX_STR)) {
+        if (lua_isnumber(L, 2) && lua_isnumber(L, 3) && lua_isnumber(L, 4)) {
+            const char* clickTaint = lua_tainted;
+            const int clickClosure = lua_taintedclosure;
+            lua_tainted = nullptr;
+            lua_taintedclosure = 0;
+            CTerrainClickEvent click;
+            click.m_guid = WOWGUID();
+            click.m_point = C3Vector(static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)), static_cast<float>(lua_tonumber(L, 4)));
+            click.m_button = MOUSE_BUTTON_LEFT;
+            CGGameUI::HandleTerrainClick(click);
+            lua_taintedclosure = clickClosure;
+            lua_tainted = clickTaint;
+        }
+
+        return 0;
+    }
     // PetMoveTo('ahead', yards) holds the reticle that far in front of the player, at the player's
     // height (flat ground), for the Move To order and for a spell being aimed.
     if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "ahead", STORM_MAX_STR)) {
@@ -582,6 +626,22 @@ static int32_t Script_PetMoveTo(lua_State* L) {
             CGPetInfo::QaSetHover(nullptr);
         }
 
+        return 0;
+    }
+
+    // PetMoveTo('click', x, y, z) clicks the ground there, for the spell being aimed.
+    if (lua_type(L, 1) == LUA_TSTRING && !SStrCmp(lua_tostring(L, 1), "click", STORM_MAX_STR)) {
+        const char* clickTaint = lua_tainted;
+        const int clickClosure = lua_taintedclosure;
+        lua_tainted = nullptr;
+        lua_taintedclosure = 0;
+        CTerrainClickEvent click;
+        click.m_guid = WOWGUID();
+        click.m_point = C3Vector(static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)), static_cast<float>(lua_tonumber(L, 4)));
+        click.m_button = MOUSE_BUTTON_LEFT;
+        CGGameUI::HandleTerrainClick(click);
+        lua_taintedclosure = clickClosure;
+        lua_tainted = clickTaint;
         return 0;
     }
 
@@ -836,6 +896,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "PetWait", &Script_PetWait },
     { "PetFollow", &Script_PetFollow },
     { "PetMoveTo", &Script_PetMoveTo },
+    { "CenturionGroundOrder", &Script_CenturionGroundOrder },
     { "PetAttack", &Script_PetAttack },
     { "PetStopAttack", &Script_PetStopAttack },
     { "PetAbandon", &Script_PetAbandon },
