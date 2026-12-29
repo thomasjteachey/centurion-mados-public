@@ -1292,13 +1292,25 @@ void CCharacterComponent::CreateRequestHA() {
     }
 }
 
+// HD Tauren faces leave a transparent strip for the coat at the horn sockets
+// and ears. Seed both head sections from the skin before layering the face.
+// Setting 0x8 on the record instead would make SetFace skip the face entirely.
+static void* HeadBaseTexture(CCharacterComponent& component) {
+    const auto* skin = component.GetSectionsRecord(VARIATION_SKIN, 0, component.m_data.m_preferences.m_skinID, nullptr);
+    if (!skin) {
+        return nullptr;
+    }
+
+    const char* path = skin->m_textureName[0];
+    const bool hdTauren = skin->m_raceID == 6 && path && (SStrStrI(path, "\\hd\\") || SStrStrI(path, "/hd/"));
+    return ((skin->m_flags & 0x8) || hdTauren) ? component.m_baseVariation[VARIATION_SKIN].m_texture[0] : nullptr;
+}
+
 // VERIFY: 8b4affb8 auto
 // OFFSET: 0x004E8FF0
 void CCharacterComponent::CreateRequestHU() {
-    CharSectionsRec* skinRec = ComponentGetSectionsRecord(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, VARIATION_SKIN, 0, this->m_data.m_preferences.m_skinID, nullptr);
-
-    if (skinRec && (skinRec->m_flags & 0x8)) {
-        this->m_request->m_baseTextures[SECTION_HEAD_UPPER] = TextureCacheCopyTexture(this->m_baseVariation[VARIATION_SKIN].m_texture[0]);
+    if (void* base = HeadBaseTexture(*this)) {
+        this->m_request->m_baseTextures[SECTION_HEAD_UPPER] = TextureCacheCopyTexture(base);
     }
 
     if (this->m_baseVariation[VARIATION_FACE].m_texture[1]) {
@@ -1317,10 +1329,8 @@ void CCharacterComponent::CreateRequestHU() {
 // VERIFY: 6b9fa30d auto
 // OFFSET: 0x004E90E0
 void CCharacterComponent::CreateRequestHL() {
-    CharSectionsRec* skinRec = ComponentGetSectionsRecord(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, VARIATION_SKIN, 0, this->m_data.m_preferences.m_skinID, nullptr);
-
-    if (skinRec && (skinRec->m_flags & 0x8)) {
-        this->m_request->m_baseTextures[SECTION_HEAD_LOWER] = TextureCacheCopyTexture(this->m_baseVariation[VARIATION_SKIN].m_texture[0]);
+    if (void* base = HeadBaseTexture(*this)) {
+        this->m_request->m_baseTextures[SECTION_HEAD_LOWER] = TextureCacheCopyTexture(base);
     }
 
     if (this->m_baseVariation[VARIATION_FACE].m_texture[0]) {
@@ -4891,10 +4901,8 @@ void CCharacterComponent::RenderPrepHA() {
 // VERIFY: ba0a1b45 auto
 // OFFSET: 0x004F0AD0
 void CCharacterComponent::RenderPrepHU() {
-    CharSectionsRec* skinRec = ComponentGetSectionsRecord(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, VARIATION_SKIN, 0, this->m_data.m_preferences.m_skinID, nullptr);
-
-    if (skinRec && (skinRec->m_flags & 0x8)) {
-        CCharacterComponent::PasteFromSkin(SECTION_HEAD_UPPER, this->m_baseVariation[VARIATION_SKIN].m_texture[0], CCharacterComponent::s_textureBuffer);
+    if (void* base = HeadBaseTexture(*this)) {
+        CCharacterComponent::PasteFromSkin(SECTION_HEAD_UPPER, base, CCharacterComponent::s_textureBuffer);
     }
 
     if (this->m_baseVariation[VARIATION_FACE].m_texture[1]) {
@@ -4916,10 +4924,8 @@ void CCharacterComponent::RenderPrepHU() {
 // VERIFY: 617f148e auto
 // OFFSET: 0x004F0B70
 void CCharacterComponent::RenderPrepHL() {
-    CharSectionsRec* skinRec = ComponentGetSectionsRecord(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, VARIATION_SKIN, 0, this->m_data.m_preferences.m_skinID, nullptr);
-
-    if (skinRec && (skinRec->m_flags & 0x8)) {
-        CCharacterComponent::PasteFromSkin(SECTION_HEAD_LOWER, this->m_baseVariation[VARIATION_SKIN].m_texture[0], CCharacterComponent::s_textureBuffer);
+    if (void* base = HeadBaseTexture(*this)) {
+        CCharacterComponent::PasteFromSkin(SECTION_HEAD_LOWER, base, CCharacterComponent::s_textureBuffer);
     }
 
     if (this->m_baseVariation[VARIATION_FACE].m_texture[0]) {
