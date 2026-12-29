@@ -584,8 +584,8 @@ for index, route in ipairs(routes) do
     for i = 1, #route-1 do
         local a,b = route[i],route[i+1]
         local jump = b[4] > 0
-        local gap = (route.key == "agy" or route.key == "agy2") and b[4] == 9.1
-        a.aim = gap and 4 or (i == 1 and 2 or 1.1)
+        a.gap = (route.key == "agy" or route.key == "agy2") and b[4] == 9.1
+        a.aim = a.gap and 4 or (i == 1 and 2 or 1.1)
         a.travel = math.sqrt((b[1]-a[1])^2+(b[2]-a[2])^2) / math.abs(b[4])
         a.yaw = heading(a,b)
         a.step = #route.jumps+1
@@ -718,6 +718,17 @@ button(300, 112, "Full route", function() selectLine(index) end, 33)
 local function setupHint(a,b,x,y,z,yaw,radius,runSpeed)
     local d = math.sqrt(distance2(a,x,y,z))
     local delta = (a.yaw-yaw+math.pi) % (2*math.pi) - math.pi
+    -- One successful normal-speed lineup, measured against the original
+    -- ghost. Distance alone cannot locate the runner on the ledge.
+    if a.gap then
+        local example = "100% example   0.529 yd away, facing 11.9 degrees left of ghost"
+        if d > 3 then return bearing(a,x,y,z,yaw,d).."\n"..example end
+        local left = -delta*180/math.pi
+        local speedText = runSpeed and ("%.0f%%"):format(runSpeed*100/7) or ""
+        local now = ("You %s   %.3f yd away, facing %.1f degrees %s of ghost"):format(
+            speedText,d,math.abs(left),left >= 0 and "left" or "right")
+        return now.."\n"..example
+    end
     local line = ("Takeoff %.3f yd away. Turn %s %.1f degrees."):format(
         d,delta > 0 and "left" or "right",math.abs(delta)*180/math.pi)
     if d > 3 then line = bearing(a,x,y,z,yaw,d) end
@@ -761,9 +772,13 @@ panel:SetScript("OnUpdate", function(_,dt)
         return
     end
     current = i
-    local a,b = route[i],route[i+1]
+    -- A walk-up and the following jump share one step number. Keep the
+    -- alignment reference on the actual launch, including during the walk.
+    local takeoffIndex = route.jumps[route[i].step]
+    local a,b = route[takeoffIndex],route[takeoffIndex+1]
     local color = action == "JUMP" and "|cffffd45c" or "|cff68eaff"
     local pace = math.abs(b[4]) == 2.5 and "Walk" or ("%.0f%%"):format(math.abs(b[4])*100/7)
+    if a.gap then pace = "Ghost "..pace end
     cue:SetText(("%s%s|r   %s %d/%d   %s"):format(color,action,
         single and "Loop" or "Jump",a.step,#route.jumps,pace))
     hint:SetText(setupHint(a,b,x,y,z,yaw,radius,runSpeed))
