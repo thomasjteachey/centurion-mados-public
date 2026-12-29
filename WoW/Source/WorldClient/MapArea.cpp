@@ -1,4 +1,5 @@
 #include "MapArea.h"
+#include "ExtendedGround.h"
 #include <cstring>
 #include <string>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -242,6 +243,10 @@ CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
     chunk->m_sOffset.y = 8 * (chunkY + this->m_tileChunkIndex.y);
     chunk->Create(reinterpret_cast<SIffChunk*>(static_cast<uint8_t*>(this->m_fileBuffer) + this->m_chunkInfo[index].m_offset), firstUse);
 
+    chunk->m_extendedGround = nullptr;
+    if ((CMap::header.m_flags & 4) && !this->m_header->m_mampValue && chunk->m_header->m_nLayers == 4) {
+        chunk->m_extendedGround = ExtendedGround::Find(this->m_fileBuffer, this->m_fileSize, index, this->m_textures.Count());
+    }
     return chunk;
 }
 

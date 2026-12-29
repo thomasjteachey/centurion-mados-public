@@ -351,7 +351,33 @@ bool FixedHair(const Body& body, const C3Vector& p) {
     return z > -0.25f ? round < 1.9f || z > 0.35f : round < 0.95f;
 }
 
-void FixSheet(Sheet& sheet, M2ClothRig::Kind kind, const Body& body) {
+// Tauren use the hair geosets for horns. Their mane is in the extra skin texture (8)
+// on geoset zero. The stock tail and hooves can use the same texture below the waist.
+bool ManeSection(const M2Data& data, const M2SkinProfile& skin, uint32_t index, const Body& body) {
+    const M2SkinSection& section = skin.m_skinSections[index];
+    if (section.m_skinSectionId != 0) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < skin.m_batches.m_count; i++) {
+        const M2Batch& batch = skin.m_batches[i];
+        if (batch.m_skinSectionIndex != index || !batch.m_textureCount || batch.m_textureComboIndex >= data.m_textureCombos.m_count) {
+            continue;
+        }
+        const uint16_t texture = data.m_textureCombos[batch.m_textureComboIndex];
+        if (texture >= data.m_textures.m_count || data.m_textures[texture].m_type != 8) {
+            continue;
+        }
+        for (uint32_t j = section.m_vertexStart; j < uint32_t(section.m_vertexStart) + section.m_vertexCount; j++) {
+            if (data.m_vertices[skin.m_vertices[j]].m_position.z > body.neck) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void FixSheet(Sheet& sheet, M2ClothRig::Kind kind, const Body& body, bool mane) {
     float top = -FLT_MAX, bottom = FLT_MAX;
 
     for (const C3Vector& p : sheet.spot) {
@@ -365,7 +391,10 @@ void FixSheet(Sheet& sheet, M2ClothRig::Kind kind, const Body& body) {
     for (uint32_t s = 0; s < sheet.spot.size(); s++) {
         const C3Vector& p = sheet.spot[s];
 
-        if (kind == M2ClothRig::Hair) {
+        if (mane) {
+            // Keep the crest and face on their bones. The HD tail shares this very section.
+            sheet.fixed[s] = p.z >= top - 0.17f * body.size || p.x >= -0.12f * body.size || p.z <= 1.34f * body.size;
+        } else if (kind == M2ClothRig::Hair) {
             sheet.fixed[s] = FixedHair(body, p);
         } else {
             sheet.fixed[s] = p.z > top - kFixed[kind] * height
@@ -582,7 +611,7 @@ std::vector<uint32_t> Spread(const Sheet& sheet, const std::vector<float>& reach
 }
 
 uint32_t M2ClothRig::SlotCount() const {
-    uint32_t count = this->m_soft.m_count;
+    uint32_t count = this->m_soft.Slots();
 
     for (uint32_t slots : this->m_slots) {
         count += slots;
@@ -603,25 +632,33 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
         return nullptr;
     }
 
+    const bool tauren = data.m_name.m_count >= 6 && (!std::memcmp(data.m_name.Data(), "Tauren", 6) || !std::memcmp(data.m_name.Data(), "tauren", 6));
     std::map<uint32_t, std::vector<uint16_t>> geosets;
 
     for (uint32_t i = 0; i < sectionCount; i++) {
         const M2SkinSection& section = skin.m_skinSections[i];
         Kind kind;
 
-        if (section.m_vertexCount && section.m_indexCount && KindOf(section.m_skinSectionId, kind)
-            && uint32_t(section.m_vertexStart) + section.m_vertexCount <= skin.m_vertices.m_count) {
+        if (!section.m_vertexCount || !section.m_indexCount || uint32_t(section.m_vertexStart) + section.m_vertexCount > skin.m_vertices.m_count) {
+            continue;
+        }
+        if (tauren && section.m_skinSectionId < 100) {
+            if (ManeSection(data, skin, i, body)) {
+                geosets[0].push_back(static_cast<uint16_t>(i));
+            }
+        } else if (KindOf(section.m_skinSectionId, kind)) {
             geosets[section.m_skinSectionId].push_back(static_cast<uint16_t>(i));
         }
     }
 
     M2ClothRig* rig = new M2ClothRig();
+    rig->m_size = body.size;
 
     if (soft) {
         rig->m_soft = *soft;
     }
 
-    rig->m_firstSlot = data.m_bones.m_count + rig->m_soft.m_count;
+    rig->m_firstSlot = data.m_bones.m_count + rig->m_soft.Slots();
     rig->m_partner.assign(sectionCount, 0xFFFF);
 
     // First what each piece looks like; its place among the slots depends on them all.
@@ -638,13 +675,18 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
 
     for (const auto& geoset : geosets) {
         Draft draft;
-        KindOf(geoset.first, draft.piece.kind);
+        const bool mane = geoset.first == 0;
+        if (mane) {
+            draft.piece.kind = Hair;
+        } else {
+            KindOf(geoset.first, draft.piece.kind);
+        }
         draft.piece.geoset = geoset.first;
         draft.piece.sections = geoset.second;
         const Kind kind = draft.piece.kind;
         draft.sheet = MakeSheet(data, skin, geoset.second, body.size);
         Sheet& sheet = draft.sheet;
-        FixSheet(sheet, kind, body);
+        FixSheet(sheet, kind, body, mane);
 
         std::vector<uint32_t> fixed;
 
@@ -696,6 +738,8 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
             bones = std::max<uint32_t>(bones, static_cast<uint32_t>(used.size()));
         }
 
+        bones += rig->m_soft.Slots() - rig->m_soft.m_count;     // the pushes a chest gives what lies on it
+
         if (bones + 8 > kMaxPalette) {
             continue;
         }
@@ -706,7 +750,8 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
                 + kApart * body.size * Unlike(data.m_vertices[sheet.source[a]], data.m_vertices[sheet.source[b]]);
         };
 
-        draft.chosen = Spread(sheet, reach, std::min(kMaxNodes[kind], kMaxPalette - bones), kSpacing[kind] * body.size, apart);
+        const uint32_t budget = mane ? 16u : kMaxNodes[kind];
+        draft.chosen = Spread(sheet, reach, std::min(budget, kMaxPalette - bones), kSpacing[kind] * body.size, apart);
 
         if (draft.chosen.size() < 4) {
             continue;
@@ -741,6 +786,7 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
             node.bind = sheet.spot[spot];
             node.faced = false;
             node.reach = sheet.fixed[spot] ? 0.0f : kFar;
+            node.push = rig->m_soft.m_push.empty() ? 0.0f : rig->m_soft.m_push[sheet.source[spot]].weight / 255.0f;
 
             for (uint32_t k = 0; k < 4; k++) {
                 node.bone[k] = vertex.m_indices.b[k] < data.m_bones.m_count ? vertex.m_indices.b[k] : 0;
@@ -968,6 +1014,18 @@ M2ClothRig* M2ClothRig::Build(const M2Data& data, const M2SkinProfile& skin, M2C
                             at.b[k] = entry(static_cast<uint16_t>(slot + around[k].second));
                             influences = std::max(influences, k + 1);
                         }
+                    }
+                }
+
+                // Claude SOFT: what lies on a chest gives way to it, swinging or not.
+                if (!rig->m_soft.m_push.empty() && rig->m_soft.m_push[skin.m_vertices[j]].weight) {
+                    const M2SoftRig::Push& push = rig->m_soft.m_push[skin.m_vertices[j]];
+                    const uint32_t place = M2SoftRig::MakeRoom(vertex.m_weights);
+
+                    if (place < 4) {
+                        vertex.m_weights.b[place] = push.weight;
+                        at.b[place] = entry(static_cast<uint16_t>(data.m_bones.m_count + rig->m_soft.m_count + push.part));
+                        influences = std::max(influences, place + 1);
                     }
                 }
 

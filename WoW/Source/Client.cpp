@@ -1021,6 +1021,7 @@ static void InitializeClient() {
     ClientRegisterConsoleCommands();
     CenturionGraphicsPacks::TraceStartup("Loading client tables");
     ClientDBInitialize();
+    CenturionGraphicsPacks::ApplyRealmPlayerModels(CenturionGraphicsPacks::Active());
     CenturionGraphicsPacks::TraceStartup("Client tables loaded");
     LoadingScreenInitialize();
     FrameScript_Initialize(0);

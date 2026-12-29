@@ -425,7 +425,7 @@ namespace World {
     int32_t QueryMapId();
     void UpdateObjectFadeouts();
     void Update(const C3Vector& position);
-    int32_t QueryOutdoors(CMapEntity* entity);
+    int32_t QueryOutdoors(CMapEntity* entity, int32_t spellId = 0);
     int32_t QueryObjectLiquid(CMapEntity* entity, int32_t* liquidType, float* height, int32_t* a4);
     void NewFootprint(int32_t textureId, const float* size, const C3Vector* position, float facing, int32_t left, int32_t terrainType, int32_t activePlayer);
     int32_t QueryGroundType(CMapEntity* entity, int32_t* groundType);

@@ -876,6 +876,11 @@ void CGlueMgr::UpdateCurrentScreen(const char* screen) {
 // VERIFY: 7d4f3c79 manual
 // OFFSET: 0x004D8540
 void CGlueMgr::HandleScreenshot(int32_t success) {
+    // A login-screen JPEG can finish after the player has entered the world.
+    if (!CGlueMgr::m_initialized || CGlueMgr::m_suspended) {
+        return;
+    }
+
     if (success) {
         FrameScript_SignalEvent(GLUE_EVENT_GLUE_SCREENSHOT_SUCCEEDED, nullptr);
     } else {
@@ -2355,6 +2360,7 @@ void CGlueMgr::UpdateWaitQueue(int32_t position) {
 
 // Claude SOFT: the body shape behind the stock fields of the paid changes. The answer does not repeat it.
 static uint8_t s_customizedShape = 0;
+static uint8_t s_customizedEyes = 0;
 
 // VERIFY: 13f80fa2 manual
 // OFFSET: 0x004D8E10
@@ -2377,6 +2383,7 @@ void CGlueMgr::CustomizeCharacter(WOWGUID guid, const CHARACTER_CREATE_INFO* inf
     msg.Put(info->m_facialHairStyleID);
     msg.Put(info->m_faceID);
     msg.Put(s_customizedShape = info->m_outfitID); // Claude SOFT
+    msg.Put(s_customizedEyes = info->m_eyeColor);
     msg.Finalize();
     ClientServices::Send2(&msg);
 }
@@ -2403,6 +2410,7 @@ void CGlueMgr::FactionChange(WOWGUID guid, const CHARACTER_CREATE_INFO* info) {
     msg.Put(info->m_faceID);
     msg.Put(info->m_raceID);
     msg.Put(s_customizedShape = info->m_outfitID); // Claude SOFT
+    msg.Put(s_customizedEyes = info->m_eyeColor);
     msg.Finalize();
     ClientServices::Send2(&msg);
 }
@@ -2429,6 +2437,7 @@ void CGlueMgr::RaceChange(WOWGUID guid, const CHARACTER_CREATE_INFO* info) {
     msg.Put(info->m_faceID);
     msg.Put(info->m_raceID);
     msg.Put(s_customizedShape = info->m_outfitID); // Claude SOFT
+    msg.Put(s_customizedEyes = info->m_eyeColor);
     msg.Finalize();
     ClientServices::Send2(&msg);
 }
@@ -2520,7 +2529,7 @@ int32_t CGlueMgr::OnCharCustomizeResult(void* param, NETMESSAGE msgId, uint32_t 
         return 1;
     }
 
-    CCharacterSelection::UpdateCharacterInfo(guid, name, sexID, skinID, faceID, hairStyleID, hairColorID, facialHairStyleID, 0, s_customizedShape);
+    CCharacterSelection::UpdateCharacterInfo(guid, name, sexID, skinID, faceID, hairStyleID, hairColorID, facialHairStyleID, 0, s_customizedShape, s_customizedEyes);
     FrameScript_SignalEvent(GLUE_EVENT_CLOSE_STATUS_DIALOG, nullptr);
     FrameScript_SignalEvent(GLUE_EVENT_SET_GLUE_SCREEN, "%s", "charselect");
     return 1;
@@ -2560,7 +2569,7 @@ int32_t CGlueMgr::OnCharFactionChangeResult(void* param, NETMESSAGE msgId, uint3
 
     switch (result) {
         case 0:
-            CCharacterSelection::UpdateCharacterInfo(guid, name, sexID, skinID, faceID, hairStyleID, hairColorID, facialHairStyleID, raceID, s_customizedShape);
+            CCharacterSelection::UpdateCharacterInfo(guid, name, sexID, skinID, faceID, hairStyleID, hairColorID, facialHairStyleID, raceID, s_customizedShape, s_customizedEyes);
             FrameScript_SignalEvent(GLUE_EVENT_CLOSE_STATUS_DIALOG, nullptr);
             CGlueMgr::SetScreen("charselect");
             return 1;

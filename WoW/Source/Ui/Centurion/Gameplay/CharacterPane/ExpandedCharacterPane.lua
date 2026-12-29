@@ -6,6 +6,7 @@ local LEFT_WIDTH, RIGHT_WIDTH, HEIGHT = 398, 233, 488;
 local ROW_WIDTH, ROW_HEIGHT = 193, 22;
 local TOP_CONTROL_Y = -16;
 local SIDEBAR_TAB_SIZE = 42;
+local MODE_TAB_WIDTH = 55;
 -- The window's border covers the sidebar's first 18 units. The icons and the
 -- level line stand in what is left of the banner, with the same gap around them.
 local SIDEBAR_TAB_Y = -22;
@@ -49,6 +50,7 @@ local modeNames = {
 	character = CHARACTER or "Character", reputation = REPUTATION or "Reputation",
 	skills = SKILLS or "Skills", pvp = PVP or "PvP",
 	currency = CURRENCY or "Currency", statistics = STATISTICS or "Statistics",
+	collections = "Pets & Mounts",
 };
 
 local function ShowWhen(frame, shown)
@@ -93,9 +95,9 @@ local function FrameSprite(parent, key, layer, width, height, x, y, corner, cut)
 	end
 end
 
-local function Tip(button, text)
+local function Tip(button, text, offset)
 	button:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT", offset or 0, offset or 0);
 		GameTooltip:SetText(text);
 		GameTooltip:Show();
 	end);
@@ -191,7 +193,7 @@ local function RefreshStats()
 	local isHunter = class == "HUNTER";
 	local usesRanged = isHunter or class == "ROGUE" or class == "WARRIOR";
 	local hasRanged = usesRanged and GetInventoryItemLink("player", 18);
-	local _, power = UnitPowerType("player");
+	local powerType, power = UnitPowerType("player");
 	SetStat(meters.health, HEALTH, UnitHealthMax("player"));
 	SetStat(meters.power, _G[power or "MANA"] or MANA, UnitPowerMax("player"));
 
@@ -204,6 +206,9 @@ local function RefreshStats()
 		hitDetail = "Ranged  "..rangedHit.."\n"..hitDetail;
 		critDetail = "Ranged  "..rangedCrit.."\n"..critDetail;
 	end
+	if CENTURION_FOREVER_ITEM_STATS and spell[4].tooltip2 then
+		critDetail = critDetail.."\n"..spell[4].tooltip2;
+	end
 	local isCaster = class == "MAGE" or class == "PRIEST" or class == "WARLOCK";
 	local hitCap = isHunter and ranged[4].tooltip2 or isCaster and spell[3].tooltip2 or melee[4].tooltip2;
 	SetStat(meters.hit, "Hit Chance", isHunter and rangedHit or isCaster and spellHit or meleeHit,
@@ -212,7 +217,7 @@ local function RefreshStats()
 	local haste = GetCombatRatingBonus(isHunter and CR_HASTE_RANGED or isCaster and CR_HASTE_SPELL or CR_HASTE_MELEE);
 	SetStat(meters.haste, "Haste", format("%.2f%%", haste));
 	PaperDollFrame_SetExpertise(meters.expertise);
-	local armorPen = GetCombatRatingBonus(CR_ARMOR_PENETRATION);
+	local armorPen = CENTURION_FOREVER_ITEM_STATS and GetArmorPenetration() or GetCombatRatingBonus(CR_ARMOR_PENETRATION);
 	SetStat(meters.armorPen, "Armor Penetration", format("%.2f%%", armorPen));
 
 	melee[1].label:SetText("Main Hand:");
@@ -262,20 +267,35 @@ local function RefreshStats()
 	add(melee[3], positive(melee[3]));
 	add(ranged[3], hasRanged ~= nil and hasRanged ~= false);
 	category("Modifiers");
-	add(meters.hit, positive(meters.hit));
-	add(meters.crit, positive(meters.crit));
+	-- A hybrid can have a spell-only bonus even when the headline melee value is zero.
+	local showHit, showCrit = positive(meters.hit), positive(meters.crit);
+	if CENTURION_FOREVER_ITEM_STATS then
+		showHit = positive(melee[4]) or positive(spell[3]) or (usesRanged and positive(ranged[4]));
+		showCrit = positive(melee[5]) or positive(spell[4]) or spell[4].tooltip2 ~= nil or (usesRanged and positive(ranged[5]));
+	end
+	add(meters.hit, showHit);
+	add(meters.crit, showCrit);
 	add(meters.haste, haste > 0);
 	add(meters.expertise, positive(meters.expertise));
 	add(meters.armorPen, armorPen > 0);
-	add(spell[1], positive(spell[1]));
+	add(spell[1], positive(spell[1]) or (spell[1].maxModifier or 0) > 0);
 	add(spell[2], positive(spell[2]));
 	add(spell[6], positive(spell[6]));
+	if CENTURION_FOREVER_ITEM_STATS and powerType == 0 then add(spell[5]); end
 	category("Defense");
 	add(defense[2]);
 	add(defense[3], positive(defense[3]));
 	add(defense[5], positive(defense[5]));
 	add(defense[4], positive(defense[4]));
 	add(defense[1]);
+	if CENTURION_FOREVER_ITEM_STATS then
+		for school = 2, 6 do
+			local _, resistance = UnitResistance("player", school);
+			local row = meters[school];
+			SetStat(row, _G["RESISTANCE"..school.."_NAME"], resistance, BCS:ResistanceDetail(resistance));
+			add(row, resistance > 0);
+		end
+	end
 	SetSizeAndScroll(y + 6);
 end
 
@@ -303,7 +323,9 @@ local function RefreshHeader()
 	levelText:SetFormattedText("Level %d |cff%02x%02x%02x%s|r", UnitLevel("player"),
 		tint.r * 255, tint.g * 255, tint.b * 255, className);
 	SetPortraitTexture(headerPortrait, "player");
-	SetPortraitTexture(modeTabs.portrait, "player");
+	for _, part in ipairs(modeTabs.character.iconParts) do
+		SetPortraitTexture(part, "player");
+	end
 	SetPortraitTexture(statTabs.stats.icon, "player");
 	if UnitExists("pet") then SetPortraitTexture(statTabs.pet.icon, "pet"); end
 	Paint(classBackground, ART[class] and class or "StatsBackground");
@@ -336,7 +358,7 @@ local function UpdateSidebarTabs()
 	for i, key in ipairs(SIDEBAR_TABS) do
 		local button = statTabs[key];
 		button:SetPoint("TOPLEFT", sidebar, "TOPLEFT", left + (i - 1) * SIDEBAR_TAB_SIZE, SIDEBAR_TAB_Y);
-		Paint(button.art, key == view and "StatsSelected" or "StatsTab");
+		ShowWhen(button.selected, key == view);
 	end
 	ShowWhen(statTabs.pet, hasPet);
 end
@@ -362,7 +384,7 @@ local function UpdateModeWidth()
 	local width = LEFT_WIDTH + (details and RIGHT_WIDTH or 0);
 	window:SetWidth(width);
 	ShowWhen(sidebar, mode == "character" and not collapsed);
-	local panelWidth = width + 53;
+	local panelWidth = width + MODE_TAB_WIDTH;
 	if CharacterFrame:GetAttribute("UIPanelLayout-width") ~= panelWidth then
 		CharacterFrame:SetAttribute("UIPanelLayout-width", panelWidth);
 		UpdateUIPanelPositions(CharacterFrame);
@@ -534,6 +556,11 @@ local function CreateStats()
 		end
 	end
 	meters = {};
+	if CENTURION_FOREVER_ITEM_STATS then
+		for school = 2, 6 do
+			meters[school] = MakeStat(statContent, "CenturionForeverResistance"..school);
+		end
+	end
 	for _, key in ipairs({ "health", "power", "offhand", "hit", "crit", "haste", "expertise", "armorPen" }) do
 		meters[key] = MakeStat(statContent, "CenturionForeverStat"..key);
 	end
@@ -664,16 +691,21 @@ local function CreateSidebar()
 
 	levelText = Label(sidebar, "GameFontNormalLarge", "TOP", 0, LEVEL_TEXT_Y);
 	statTabs = {};
-	local labels = { stats = "Character Stats", gear = EQUIPMENT_MANAGER, titles = TITLES or "Titles", pet = PET or "Pet" };
+	local labels = { stats = PAPERDOLL_SIDEBAR_STATS or "Character Stats",
+		gear = PAPERDOLL_EQUIPMENTMANAGER or EQUIPMENT_MANAGER or "Equipment Manager",
+		titles = PAPERDOLL_SIDEBAR_TITLES or TITLES or "Titles", pet = PET or "Pet" };
 	for _, key in ipairs(SIDEBAR_TABS) do
 		local button = ArtButton(sidebar, "StatsTab", SIDEBAR_TAB_SIZE, SIDEBAR_TAB_SIZE, 0, SIDEBAR_TAB_Y,
 			labels[key], function() SelectView(key); end);
 		button:SetFrameLevel(sidebar:GetFrameLevel() + 4);
 		button.icon = button:CreateTexture(nil, "BORDER");
-		button.icon:SetPoint("TOPLEFT", 3, -3);
-		button.icon:SetPoint("BOTTOMRIGHT", -3, 3);
+		Size(button.icon, 36, (key == "stats" or key == "titles") and 33 or 36);
+		button.icon:SetPoint("CENTER", 0, 0);
+		button.selected = Sprite(button, "StatsSelected", "OVERLAY", SIDEBAR_TAB_SIZE, SIDEBAR_TAB_SIZE, "CENTER", 0, 0);
+		ShowWhen(button.selected, key == view);
 		statTabs[key] = button;
 	end
+	statTabs.stats.icon:SetTexCoord(0.03125, 0.96875, 0.03125, 0.96875);
 	statTabs.gear.icon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01");
 	Paint(statTabs.titles.icon, "Titles");
 
@@ -693,27 +725,90 @@ local function CreateSidebar()
 	sidebar.managerHint:SetWidth(RIGHT_WIDTH - 26);
 end
 
+-- The 3.3.5 renderer has no mask textures. Tile the visible part of the
+-- 50x50 icon with one rectangle and half-unit rows at the two chamfers.
+-- Only the UVs move on press, so the cutout stays fixed against the frame.
+local function CreateModeIcon(button, key, artKey)
+	local path, left, right, top, bottom = nil, 0, 1, 0, 1;
+	local width = 50;
+	if key == "collections" then
+		local a = CenturionGamePadRadialArt.Icon_collections;
+		path = "Interface\\Centurion\\GamePadRadial\\"..a[1];
+		left, right, top, bottom = a[2] / a[6], a[3] / a[6], a[4] / a[7], a[5] / a[7];
+		width = 50 * a[8] / a[9];
+	elseif artKey then
+		local a = ART[artKey];
+		path = ASSETS..a[1];
+		left, right, top, bottom = a[2] / a[6], a[4] / a[6], a[3] / a[7], a[5] / a[7];
+	end
+
+	-- Forever trims 1/32 on each edge and centers the icon four units left.
+	local du, dv = (right - left) * 0.9375 / width, (bottom - top) * 0.9375 / 50;
+	local centerU, centerV = (left + right) / 2, (top + bottom) / 2;
+	local parts = {};
+	button.iconParts = parts;
+	local function Strip(y, w, h)
+		local part = button:CreateTexture(nil, "ARTWORK");
+		if path then part:SetTexture(path); end
+		Size(part, w, h);
+		part:SetPoint("TOPLEFT", button, "LEFT", 2, -y);
+		part.y, part.w, part.h = y, w, h;
+		parts[#parts + 1] = part;
+	end
+	Strip(-15, 44.5, 30);
+	for i = 0, 13 do
+		Strip(-22 + i / 2, 37.5 + i / 2, 0.5);
+		Strip(21.5 - i / 2, 37.5 + i / 2, 0.5);
+	end
+
+	local pressed;
+	local function SetPressed(down)
+		if pressed == down then return; end
+		pressed = down;
+		local shift = down and 1 or 0;
+		local u = centerU - (21.5 + shift) * du;
+		for _, part in ipairs(parts) do
+			local v = centerV + (part.y - shift) * dv;
+			part:SetTexCoord(u, u + part.w * du, v, v + part.h * dv);
+		end
+	end
+	SetPressed(false);
+	button:SetScript("OnMouseDown", function(_, mouse)
+		if mouse == "LeftButton" then SetPressed(true); end
+	end);
+	button:SetScript("OnMouseUp", function(_, mouse)
+		if mouse == "LeftButton" then SetPressed(false); end
+	end);
+	button:SetScript("OnHide", function() SetPressed(false); end);
+end
+
 local function CreateModeTabs()
 	modeTabs = CreateFrame("Frame", nil, window);
-	modeTabs:SetPoint("TOPLEFT", window, "TOPRIGHT", -3, -30);
+	modeTabs:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, -30);
 	modeTabs:SetFrameLevel(window:GetFrameLevel() + 2);
-	Size(modeTabs, 55, 344);
 	local tabs = {
 		{ "character" }, { "reputation", "Reputation" }, { "skills", "Skills" },
 		{ "pvp", UnitFactionGroup("player") == "Horde" and "HonorHorde" or "HonorAlliance" },
 		{ "currency", "Currency" }, { "statistics", "Statistics" },
+		{ "collections" },
 	};
+	-- The art includes five units of vertical padding outside the hit area.
+	local width, height, step = MODE_TAB_WIDTH, 55, 57;
+	Size(modeTabs, width, (#tabs - 1) * step + height);
 	for i, tab in ipairs(tabs) do
 		local key = tab[1];
-		local button = ArtButton(modeTabs, key == mode and "SideSelected" or "SideTab",
-			55, 60, 0, -(i - 1) * 56, modeNames[key], function() SetMode(key); end);
+		local button = CreateFrame("Button", nil, modeTabs);
+		Size(button, width, height);
+		button:SetPoint("TOPLEFT", 0, -(i - 1) * step);
+		button:EnableMouse(true);
+		button:SetScript("OnClick", function() SetMode(key); end);
+		Tip(button, modeNames[key], -4);
+		Sprite(button, "SideTab", "BACKGROUND", width, 60, "CENTER", 0, 0);
+		CreateModeIcon(button, key, tab[2]);
+		button.selected = Sprite(button, "SideSelected", "OVERLAY", width, 60, "CENTER", 0, 0);
+		ShowWhen(button.selected, key == mode);
+		Sprite(button, "SideHover", "HIGHLIGHT", width, 60, "CENTER", 0, 0);
 		modeTabs[key] = button;
-		local icon = button:CreateTexture(nil, "OVERLAY");
-		Size(icon, 43, 43);
-		icon:SetPoint("CENTER", -1, 0);
-		if tab[2] then Paint(icon, tab[2]); else modeTabs.portrait = icon; end
-		button:HookScript("OnEnter", function() Paint(button.art, "SideHover"); end);
-		button:HookScript("OnLeave", function() Paint(button.art, key == mode and "SideSelected" or "SideTab"); end);
 	end
 end
 
@@ -724,7 +819,7 @@ SetMode = function(nextMode)
 	ShowWhen(preview, mode == "character");
 	subpanes:Select(mode);
 	for key in pairs(modeNames) do
-		Paint(modeTabs[key].art, key == mode and "SideSelected" or "SideTab");
+		ShowWhen(modeTabs[key].selected, key == mode);
 	end
 	RefreshHeaderName();
 	UpdateModeWidth();
@@ -804,6 +899,10 @@ local function CreateWindow()
 		end
 		dirty = true;
 	end);
+	if CENTURION_FOREVER_ITEM_STATS then
+		window:RegisterEvent("SKILL_LINES_CHANGED");
+		window:RegisterEvent("UPDATE_SHAPESHIFT_FORM");
+	end
 	for _, event in ipairs({ "UNIT_PET", "UNIT_STATS", "UNIT_RESISTANCES", "UNIT_AURA",
 		"UNIT_LEVEL", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE", "UNIT_MAXHEALTH", "UNIT_MAXMANA",
 		"PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "KNOWN_TITLES_UPDATE" }) do

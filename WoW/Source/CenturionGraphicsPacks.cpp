@@ -4,6 +4,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string_view>
@@ -11,6 +12,7 @@
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/Os/OsFile.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 
 namespace CenturionGraphicsPacks {
@@ -46,7 +48,8 @@ constexpr std::array<PackArchive, 13> Archives{{
     {"stock.MPQ", 0, HD_Creatures | HD_Players, true, "patch-Z.MPQ"},
     {"original.MPQ", HD_Creatures, HD_Players, true, "patch-Z.MPQ"},
     {"all.MPQ", HD_Players, 0, true, "patch-Z.MPQ"},
-    {"players.MPQ", HD_Players, HD_Creatures, true, "patch-~.MPQ"},
+    // Stable sorting keeps the players-only overrides above all.MPQ but below realm tables.
+    {"players.MPQ", HD_Players, HD_Creatures, true, "patch-Z.MPQ"},
 }};
 
 constexpr std::array<std::pair<std::string_view, uint32_t>, 8> PackNames{{
@@ -73,6 +76,8 @@ static_assert(EnablePack(Forever_Skyboxes | HD_Battlegrounds, Alt_World) == Alt_
 static_assert(EnablePack(HD_Battlegrounds, Forever_Skyboxes) == (HD_Battlegrounds | Forever_Skyboxes));
 
 std::vector<SAssetPackArchive> s_rules;
+SArchive* s_playerProfile = nullptr;
+bool s_realmMounted = false;
 bool s_available = false;
 uint32_t s_supported = 0;
 uint32_t s_active = 0;
@@ -151,7 +156,8 @@ bool BuildMountPlan(std::vector<Mount>& mounts) {
     }
     // Discard stale copies before selecting archives, even if a pack is missing.
     mounts.erase(std::remove_if(mounts.begin(), mounts.end(), [](const Mount& mount) {
-        return SStrCmpI(mount.slot.c_str(), "Data/patch-L.MPQ", STORM_MAX_STR) == 0;
+        return SStrCmpI(mount.slot.c_str(), "Data/patch-L.MPQ", STORM_MAX_STR) == 0
+            || SStrCmpI(mount.slot.c_str(), "Data/patch-~.MPQ", STORM_MAX_STR) == 0;
     }), mounts.end());
 
     std::vector<Mount> managed;
@@ -198,11 +204,19 @@ bool BuildMountPlan(std::vector<Mount>& mounts) {
         if (!WriteSelection(s_active)) s_status = "The initial graphics packs could not be saved.";
     }
     s_available = true;
+    s_playerProfile = nullptr;
+    s_realmMounted = false;
     s_rules.clear();
     return true;
 }
 
 void RegisterArchive(SArchive* archive, const Mount& mount) {
+    if (SStrCmpI(mount.slot.c_str(), "Data/patch-{.MPQ", STORM_MAX_STR) == 0) {
+        s_realmMounted = true;
+    }
+    if (mount.required == HD_Players && FileName(mount.path) == "all.MPQ") {
+        s_playerProfile = archive;
+    }
     if (s_available && (mount.required || mount.excluded)) {
         s_rules.push_back({archive, mount.required, mount.excluded});
     }
@@ -212,6 +226,107 @@ void FinishMounts() {
     if (s_available) {
         SFile::SetAssetPackArchiveRules(s_rules.data(), s_rules.size());
         SFile::SetAssetPackSelection(s_active);
+    }
+}
+
+namespace {
+struct PlayerProfile {
+    WowClientDB<CreatureDisplayInfoRec> displays;
+    WowClientDB<CreatureModelDataRec> models;
+    WowClientDB<CharSectionsRec> sections;
+
+    explicit PlayerProfile(SArchive* archive) {
+        displays.LoadFromArchive(archive, __FILE__, __LINE__);
+        models.LoadFromArchive(archive, __FILE__, __LINE__);
+        sections.LoadFromArchive(archive, __FILE__, __LINE__);
+    }
+};
+
+std::map<int32_t, int32_t> IndexPlayerModels(const PlayerProfile& profile) {
+    auto& realm = g_creatureModelDataDB;
+    std::map<int32_t, int32_t> replacements;
+    for (int32_t i = 0; i < g_chrRacesDB.m_numRecords; ++i) {
+        const auto& race = g_chrRacesDB.m_records[i];
+        for (int32_t id : {race.m_maleDisplayID, race.m_femaleDisplayID}) {
+            const auto* display = g_creatureDisplayInfoDB.GetRecord(id);
+            const auto* replacement = profile.displays.GetRecord(id);
+            if (!display || !replacement || display->m_modelID == replacement->m_modelID) {
+                continue;
+            }
+            const auto* current = realm.GetRecord(display->m_modelID);
+            const auto* stock = profile.models.GetRecord(display->m_modelID);
+            auto* hd = profile.models.GetRecord(replacement->m_modelID);
+            if (!current || !stock || !hd || !SStrStrI(hd->m_modelName, "\\hd\\")
+                || SStrCmpI(current->m_modelName, stock->m_modelName, STORM_MAX_STR) != 0
+                || hd->m_id < realm.m_minID || realm.GetRecord(hd->m_id)) {
+                continue;
+            }
+            // Only extend the lookup index. The realm still owns its original contiguous rows.
+            if (hd->m_id > realm.m_maxID) {
+                auto** index = new (__FILE__, __LINE__) CreatureModelDataRec*[profile.models.m_maxID - realm.m_minID + 1]();
+                std::copy_n(realm.m_recordsById, realm.m_maxID - realm.m_minID + 1, index);
+                delete[] realm.m_recordsById;
+                realm.m_recordsById = index;
+                realm.m_maxID = profile.models.m_maxID;
+            }
+            realm.m_recordsById[hd->m_id - realm.m_minID] = hd;
+            replacements[current->m_id] = hd->m_id;
+        }
+    }
+    return replacements;
+}
+} // namespace
+
+// Realm packs can replace complete display, model and customization tables. Borrow
+// only the player changes. The profile owns the borrowed rows and texture strings
+// for the lifetime of all cached variants.
+void ApplyRealmPlayerModels(uint32_t selection) {
+    if (!s_realmMounted || !s_playerProfile || !(selection & HD_Players)) {
+        return;
+    }
+    static const PlayerProfile profile(s_playerProfile);
+    const auto replacements = IndexPlayerModels(profile);
+    if (replacements.empty()) {
+        return; // Includes returning to a previously prepared table variant.
+    }
+
+    for (int32_t i = 0; i < g_creatureDisplayInfoDB.m_numRecords; ++i) {
+        auto& display = g_creatureDisplayInfoDB.m_records[i];
+        const auto replacement = replacements.find(display.m_modelID);
+        if (replacement == replacements.end()) {
+            continue;
+        }
+        // Baked NPC skins and explicit texture variations use the original UV layout.
+        const auto* extra = g_creatureDisplayInfoExtraDB.GetRecord(display.m_extendedDisplayInfoID);
+        if ((display.m_extendedDisplayInfoID && (!extra || *extra->m_bakeName))
+            || *display.m_textureVariation[0] || *display.m_textureVariation[1] || *display.m_textureVariation[2]) {
+            continue;
+        }
+        display.m_modelID = replacement->second;
+    }
+
+    for (int32_t i = 0; i < g_charSectionsDB.m_numRecords; ++i) {
+        auto& row = g_charSectionsDB.m_records[i];
+        const auto* source = profile.sections.GetRecord(row.m_id);
+        if (!source || row.m_raceID != source->m_raceID || row.m_sexID != source->m_sexID
+            || row.m_baseSection != source->m_baseSection || row.m_variationIndex != source->m_variationIndex
+            || row.m_colorIndex != source->m_colorIndex) {
+            continue;
+        }
+        const auto* race = g_chrRacesDB.GetRecord(row.m_raceID);
+        if (!race) {
+            continue;
+        }
+        const auto* display = g_creatureDisplayInfoDB.GetRecord(row.m_sexID ? race->m_femaleDisplayID : race->m_maleDisplayID);
+        const auto* model = display ? profile.models.GetRecord(display->m_modelID) : nullptr;
+        if (!model || g_creatureModelDataDB.GetRecord(model->m_id) != model) {
+            continue;
+        }
+        for (int j = 0; j < 3; ++j) {
+            if (SStrStrI(source->m_textureName[j], "\\hd\\")) {
+                row.m_textureName[j] = source->m_textureName[j];
+            }
+        }
     }
 }
 

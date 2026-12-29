@@ -162,12 +162,13 @@ void CGCharacterModelBase::OnModelLoaded(CM2Model* model) {
 
 // VERIFY: ab38d930 manual
 // OFFSET: 0x00597840
-void CGCharacterModelBase::SetCreature(CreatureStats_C* stats) {
+void CGCharacterModelBase::SetCreature(CreatureStats_C* stats, uint32_t displayId) {
     this->m_unitGuid = WOWGUID();
     this->m_creatureStats = stats;
+    this->m_creatureDisplayId = stats ? stats->m_displayId[0] : displayId;
 
-    if (this->m_isVisible && stats) {
-        this->SetUpModel(stats);
+    if (this->m_isVisible) {
+        this->SetUpCreatureModel();
     }
 }
 
@@ -182,8 +183,8 @@ int32_t CGCharacterModelBase::ShowThis() {
                 this->SetUpModel(unit);
                 return CSimpleFrame::ShowThis();
             }
-        } else if (this->m_creatureStats) {
-            this->SetUpModel(this->m_creatureStats);
+        } else if (this->m_creatureDisplayId) {
+            this->SetUpCreatureModel();
         }
     }
 
@@ -233,6 +234,7 @@ void CGCharacterModelBase::RotateModel(float facing) {
 void CGCharacterModelBase::RefreshUnit(WOWGUID guid) {
     this->m_unitGuid = guid;
     this->m_creatureStats = nullptr;
+    this->m_creatureDisplayId = 0;
 
     if (this->m_isVisible) {
         CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPEMASK_UNIT, __FILE__, __LINE__));
@@ -284,14 +286,11 @@ void CGCharacterModelBase::SetUpModel(CGUnit_C* unit) {
 
 // VERIFY: 5476abab auto
 // OFFSET: 0x00597700
-void CGCharacterModelBase::SetUpModel(CreatureStats_C* stats) {
-    if (!stats) {
-        return;
-    }
-
-    CreatureDisplayInfoRec* displayRec = g_creatureDisplayInfoDB.GetRecord(stats->m_displayId[0]);
+void CGCharacterModelBase::SetUpCreatureModel() {
+    CreatureDisplayInfoRec* displayRec = this->m_creatureDisplayId ? g_creatureDisplayInfoDB.GetRecord(this->m_creatureDisplayId) : nullptr;
 
     if (!displayRec) {
+        this->SetModel(static_cast<CM2Model*>(nullptr));
         return;
     }
 

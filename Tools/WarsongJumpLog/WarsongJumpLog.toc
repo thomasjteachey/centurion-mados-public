@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: Warsong Jump Log
+## Notes: Use /wsglog coach for landing cues and time between hops.
+## SavedVariablesPerCharacter: WarsongJumpLogDB
+WarsongJumpLog.lua

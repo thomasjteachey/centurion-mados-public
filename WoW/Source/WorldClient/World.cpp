@@ -11,6 +11,8 @@
 #include "WoW/Source/WorldClient/HD/HdSky.h" // Claude BLZ1
 #include "WoW/Source/WorldClient/HD/HdTerrain.h" // Claude BLZ1
 #include "World.h"
+#include "EternityTravelForm.h"
+#include "WoW/Common/CenturionClient.h"
 #include "Engine/Source/Model2/HdExtraLamps.h" // HD: hdExtraLampsObjects
 #include "WoW/Source/WorldClient/HD/HdCataViewDistance.h" // HD: Cata view policy
 #include "WoW/Source/WorldClient/HD/HdTime.h" // HD: hdSunGlareDim
@@ -5935,7 +5937,7 @@ void World::NewFootprint(int32_t textureId, const float* size, const C3Vector* p
 
 // VERIFY: 04260407 manual
 // OFFSET: 0x0077FBF0
-int32_t World::QueryOutdoors(CMapEntity* entity) {
+int32_t World::QueryOutdoors(CMapEntity* entity, int32_t spellId) {
     if (!entity) {
         return 1;
     }
@@ -5947,6 +5949,14 @@ int32_t World::QueryOutdoors(CMapEntity* entity) {
 
     if (entity->GetMapObjAndGroup(&mapObjDef, &mapObj, &mapObjDefGroup, &mapObjGroup, 0)) {
         int32_t outdoors = (mapObjGroup->m_flags >> 3) & 1;
+        // Only Travel Form uses Forever's outdoor overrides. Mounts and
+        // IsOutdoors() macros retain the regular WMOAreaTable result.
+        if (spellId == EternityTravelForm::SpellId && CenturionClient::Build() == CenturionClient::EternityBuild
+            && EternityTravelForm::Allows(mapObj->m_header->m_wmoID, mapObjDef->m_nameSet,
+                mapObjGroup->m_wmoGroupId, mapObjGroup->m_flags)) {
+            return 1;
+        }
+
         WMOAreaTableRec* rec = GetWMOAreaRec(mapObj->m_header->m_wmoID, mapObjDef->m_nameSet, mapObjGroup->m_wmoGroupId);
 
         if (!rec) {

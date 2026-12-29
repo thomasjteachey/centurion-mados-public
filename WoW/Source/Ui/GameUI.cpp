@@ -5,6 +5,7 @@
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
+#include "WarsongGhost.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
 #include "CenturionGameplay.h"
@@ -2103,7 +2104,9 @@ int32_t CGGameUI::Idle(const void* data, void* param) {
     }
 
     if (!CGGameUI::m_reloadUIRequested && !CGGameUI::m_inCinematic) {
-        CenturionGraphicsPacks::ApplyPending();
+        if (CenturionGraphicsPacks::ApplyPending()) {
+            WarsongGhost::Clear();
+        }
     }
 
     if (CGGameUI::m_reloadUIRequested && !CGGameUI::m_inCinematic) {
@@ -7580,6 +7583,7 @@ void TaintEventCallback(lua_State* L, int32_t event, const char* name, const cha
 // VERIFY: 559cc5a7 manual
 // OFFSET: 0x00528F00
 void CGGameUI::Shutdown() {
+    WarsongGhost::Clear();
     CGGameUI::m_accountDataGeneration++;
     g_theGxDevicePtr->RemoveTextureRecreationCallback(UpdateAllPortraits);
     g_theGxDevicePtr->RemoveDeviceRestoredCallback(UpdateAllPortraits);
@@ -8317,6 +8321,7 @@ void CGGameUI::LeaveWorld() {
 
     CGGameUI::s_inWorld = 0;
     CenturionGraphicsProfile::OnLeaveWorld();
+    WarsongGhost::Clear();
 
     if (CGGameUI::m_inCinematic) {
         FrameScript_SignalEvent(SCRIPT_EVENT_CINEMATIC_STOP, nullptr);

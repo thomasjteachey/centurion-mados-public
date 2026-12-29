@@ -10,8 +10,7 @@
 -- the page files after it) draws from it and listens through CenturionLegacy.Listen.
 --
 -- Rules for placing points, the same ones the server checks on Apply:
---   * a rank costs one point; an account's points can be spent by each of its characters, up to
---     the cap;
+--   * a rank costs one point. Tournament characters get the full cap even on a new account.
 --   * a perk behind a gate needs that many points in perks of its tree that stand before the gate;
 --   * a perk with arrows pointing at it needs one of those perks at full rank. An arrow from a
 --     perk that is not for sale is drawn but asks for nothing.
@@ -169,6 +168,12 @@ local function FinishState()
 	newState = nil;
 	if ( not s ) then
 		return;
+	end
+	-- The server counts committed ranks in spent. Keep them in the budget when
+	-- previewing refunds, even if the account itself has earned no points.
+	s.budget = math.min(s.cap, s.available + s.spent);
+	if ( state and s.budget < state.budget ) then
+		staged, cascade = {}, nil;
 	end
 	state = s;
 	off = nil;
@@ -345,9 +350,12 @@ function Legacy.IsActive()
 	return defs ~= nil and state ~= nil and not off;
 end
 
--- The window opens with the account's first point, as Forever's does.
+function Legacy.HasTournamentPoints()
+	return state and state.budget > state.earned;
+end
+
 function Legacy.IsUnlocked()
-	return Legacy.IsActive() and state.level > 0;
+	return Legacy.IsActive() and (state.level > 0 or state.budget > 0);
 end
 
 function Legacy.GetTrees()
@@ -478,7 +486,7 @@ function Legacy.GetAvailable()
 	if ( not state ) then
 		return 0;
 	end
-	return math.max(0, math.min(state.earned, state.cap) - Legacy.GetSpent());
+	return math.max(0, state.budget - Legacy.GetSpent());
 end
 
 -- Points still missing before the perk's gate.

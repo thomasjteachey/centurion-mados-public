@@ -899,7 +899,7 @@ bool Spell_C_IsUsableAction(CGUnit_C* unit, const SpellRec* spell, const WOWGUID
     }
 
     if (spell->m_attributes & 0xC000) {
-        if (unit->IsOutdoors()) {
+        if (World::QueryOutdoors(unit->m_worldObject, spell->m_id)) {
             if (spell->m_attributes & 0x4000) {
                 return false;
             }

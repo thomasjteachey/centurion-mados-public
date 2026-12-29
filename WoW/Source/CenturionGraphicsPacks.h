@@ -31,6 +31,7 @@ struct Mount {
 bool BuildMountPlan(std::vector<Mount>& mounts);
 void RegisterArchive(SArchive* archive, const Mount& mount);
 void FinishMounts();
+void ApplyRealmPlayerModels(uint32_t selection);
 bool Available();
 uint32_t Supported();
 uint32_t Active();

@@ -65,5 +65,5 @@ namespace wxlvk::vk::shaders
      *        characters, e.g. "translated/vertex/0123...cdef.spv"
      * @return VkShaderModule module : as Get()
      */
-    VkShaderModule GetPath(const char* relative);
+    VkShaderModule GetPath(const char* relative, bool extendedTerrain = false);
 }

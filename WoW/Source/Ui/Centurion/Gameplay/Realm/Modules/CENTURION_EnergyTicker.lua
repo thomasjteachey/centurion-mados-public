@@ -6,6 +6,10 @@
 -- Shows ONLY for: Rogues, or Druids in Cat Form
 -- Move it in Edit Mode (Escape > Edit Mode).
 
+if string.lower(GetRealmName() or "") == "eternity" then
+    return
+end
+
 local ADDON_NAME = "CENTURION_EnergyTicker" -- a literal: FrameXML passes no addon name
 local ET = CreateFrame("Frame", "EnergyTickerFrame", UIParent)
 

@@ -1,4 +1,5 @@
 #include "Player_C.h"
+#include "WoW/Common/CenturionClient.h"
 #include <malloc.h>
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -540,6 +541,9 @@ static int32_t OnUpdatePlayerSkinID(WOWGUID guid, uint32_t fieldOffset, uint32_t
 
     if (player) {
         if (player->m_characterComponent) {
+            // Centurion: the face too. A paid appearance change can alter it, and a player who logs back in is
+            // often still in memory here, so only what these handlers apply reaches the model.
+            player->m_characterComponent->m_data.m_preferences.m_faceId = player->m_player->m_playerBytes[1];
             player->m_characterComponent->SetSkinColor(player->m_player->m_playerBytes[0], true, false, nullptr);
         }
 
@@ -596,6 +600,10 @@ static int32_t OnUpdatePlayerFacialStyle(WOWGUID guid, uint32_t fieldOffset, uin
         CCharacterComponent* component = player->m_characterComponent;
 
         if (component) {
+            // Claude SOFT: the size as well, for the same reason as the face in OnUpdatePlayerSkinID.
+            component->m_data.m_preferences.m_bodyShape = player->m_player->m_playerBytes2[1] & 7u;
+            component->ApplyBodyShape();
+            component->SetEyeColor(player->m_player->m_playerBytes2[1] >> 3);
             component->SetBeardStyle(player->m_player->m_playerBytes2[0], true, nullptr);
 
             if (!(player->m_player->m_playerFlags & 0x400) && (!activePlayer || !CGBarberShop::m_barberShopEnabled)) {
@@ -828,8 +836,8 @@ void CGPlayer_C::Initialize() {
     ClntObjMgrSetTypeMirrorHandler(ID_PLAYER, offsetof(CGPlayerData, m_playerChosenTitle), sizeof(uint32_t), OnUpdatePVPTitle, nullptr, static_cast<HANDLER_PRIORITY>(0), 0);
     ClntObjMgrSetTypeMirrorHandler(ID_PLAYER, offsetof(CGPlayerData, m_playerBytes) + 3, sizeof(uint8_t), OnUpdatePlayerHairColor, nullptr, static_cast<HANDLER_PRIORITY>(0), 0);
     ClntObjMgrSetTypeMirrorHandler(ID_PLAYER, offsetof(CGPlayerData, m_playerBytes) + 2, sizeof(uint8_t), OnUpdatePlayerHairStyle, nullptr, static_cast<HANDLER_PRIORITY>(0), 0);
-    ClntObjMgrSetTypeMirrorHandler(ID_PLAYER, offsetof(CGPlayerData, m_playerBytes2), sizeof(uint8_t), OnUpdatePlayerFacialStyle, nullptr, static_cast<HANDLER_PRIORITY>(0), 0);
-    ClntObjMgrSetTypeMirrorHandler(ID_PLAYER, offsetof(CGPlayerData, m_playerBytes), sizeof(uint8_t), OnUpdatePlayerSkinID, nullptr, static_cast<HANDLER_PRIORITY>(0), 0);
+    ClntObjMgrSetTypeMirrorHandler(ID_PLAYER, offsetof(CGPlayerData, m_playerBytes2), 2 * sizeof(uint8_t), OnUpdatePlayerFacialStyle, nullptr, static_cast<HANDLER_PRIORITY>(0), 0);
+    ClntObjMgrSetTypeMirrorHandler(ID_PLAYER, offsetof(CGPlayerData, m_playerBytes), 2 * sizeof(uint8_t), OnUpdatePlayerSkinID, nullptr, static_cast<HANDLER_PRIORITY>(0), 0);
 }
 
 // VERIFY: 22f04900 manual
@@ -12165,7 +12173,9 @@ int32_t OnUpdateShapeshiftForm(WOWGUID guid, uint32_t offset, uint32_t count, co
                 CGGameUI::ClearInteractTarget(CGGameUI::m_interactTarget, 0);
             }
 
-            if (!CGMinimapFrame::s_trackingSpell && !CGMinimapFrame::s_trackingInfo) {
+            // On Eternity entering Cat Form must leave tracking to the player.
+            bool const manualTracking = unit->GetShapeshiftForm() == 1 && CenturionClient::Build() == CenturionClient::EternityBuild;
+            if (!manualTracking && !CGMinimapFrame::s_trackingSpell && !CGMinimapFrame::s_trackingInfo) {
                 int32_t shapeshift = unit->GetShapeshiftForm();
                 SpellRec spell;
 
@@ -13703,7 +13713,9 @@ void CGPlayer_C::GetDefenseSkillRank(int32_t& rank, int32_t& bonus) const {
         this->GetExpandedSkillRank(ability->m_skillLine, rank, bonus);
     }
 
-    bonus += static_cast<int32_t>(const_cast<CGPlayer_C*>(this)->GetCombatRatingPct(1) - 0.5f);
+    // Eternity's GetDefenseSkillValue truncates the bonus directly, including whole points.
+    float rating = const_cast<CGPlayer_C*>(this)->GetCombatRatingPct(1);
+    bonus += static_cast<int32_t>(CenturionClient::Build() == CenturionClient::EternityBuild ? rating : rating - 0.5f);
 }
 
 // VERIFY: 7a00b174 manual

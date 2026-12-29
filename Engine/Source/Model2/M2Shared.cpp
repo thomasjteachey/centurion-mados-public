@@ -1,3 +1,4 @@
+#include "HdPlayerEyes.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -1366,7 +1367,14 @@ void CM2Shared::AddCloth() {
 
     M2ClothMesh mesh;
     M2SoftRig soft;
-    soft.Find(M2SoftRig::KindOf(this->m_fileName), *data, *skin); // Claude SOFT
+
+    // Claude SOFT
+    if (soft.Find(M2SoftRig::KindOf(this->m_fileName), *data, *skin)) {
+        const std::vector<std::vector<C44Matrix>> poses = M2SoftRig::Poses(*data);
+        soft.Settle(*data, *skin, poses);
+        soft.Drape(*data, *skin, poses);
+    }
+
     M2ClothRig* rig = M2ClothRig::Build(*data, *skin, mesh, &soft);
 
     if (!rig) {
@@ -1474,6 +1482,34 @@ int32_t CM2Shared::FinishLoadingSkinProfile(uint32_t size) {
     if (!M2Init(base, size, *data, skinData->m_vertices) || !M2Init(base, size, *data, skinData->m_indices) || !M2Init(base, size, *data, skinData->m_bones) || !M2Init(base, size, *data, skinData->m_skinSections) || !M2Init(base, size, *data, skinData->m_batches)) {
         DebugLog("Corrupt skin profile data: %s", this->m_fileName);
         return 0;
+    }
+
+    // The HD conversion folded both human eyes onto one painted iris.
+    // Give the second eye a separate, unused patch of the lower face. Only
+    // touch the known eye batch and UV window, before vertex buffers exist.
+    bool const female = HdPlayerEyes::Matches(m_fileName, 1, 1);
+    if (female || HdPlayerEyes::Matches(m_fileName, 1, 0)) {
+        for (uint32_t i = 0; i < skinData->m_batches.m_count; ++i) {
+            auto const& batch = skinData->m_batches[i];
+            if (batch.m_textureComboIndex != 3 || batch.m_skinSectionIndex >= skinData->m_skinSections.m_count)
+                continue;
+            auto const& section = skinData->m_skinSections[batch.m_skinSectionIndex];
+            uint32_t const end = section.m_vertexStart + section.m_vertexCount;
+            if (section.m_skinSectionId || section.m_vertexCount != (female ? 170 : 110) || end > skinData->m_vertices.m_count)
+                continue;
+            for (uint32_t j = section.m_vertexStart; j < end; ++j) {
+                uint32_t const index = skinData->m_vertices[j];
+                if (index >= data->m_vertices.m_count) continue;
+                auto& vertex = data->m_vertices[index];
+                auto& uv = vertex.m_texcoord[0];
+                float const x = uv.x * 512 - (female ? 154 : 218);
+                float const y = uv.y * 512 - (female ? 479 : 473);
+                if (vertex.m_position.y > 0 && x >= -24 && x <= 24 && y >= -25 && y <= 25) {
+                    uv.x += HdPlayerEyes::HumanOffsetX(female) / 512.0f;
+                    uv.y += HdPlayerEyes::HumanOffsetY(female) / 512.0f;
+                }
+            }
+        }
     }
 
     this->AddCloth(); // Claude CLOTH

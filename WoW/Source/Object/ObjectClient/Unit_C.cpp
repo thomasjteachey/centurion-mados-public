@@ -1,4 +1,5 @@
 #include "Unit_C.h"
+#include "WoW/Common/CenturionClient.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include <algorithm>
@@ -13956,7 +13957,8 @@ int32_t CGUnit_C::InitializeExtendedDisplay(CGPlayer_C* player, int32_t hasDispl
         data.m_preferences.m_hairStyleId = player->m_player->m_playerBytes[2];
         data.m_preferences.m_hairColorId = player->m_player->m_playerBytes[3];
         data.m_preferences.m_facialHairId = player->m_player->m_playerBytes2[0];
-        data.m_preferences.m_bodyShape = player->m_player->m_playerBytes2[1]; // Claude SOFT
+        data.m_preferences.m_bodyShape = player->m_player->m_playerBytes2[1] & 7u;
+        data.m_preferences.m_eyeColor = player->m_player->m_playerBytes2[1] >> 3;
     } else {
         data.m_preferences.m_skinID = this->m_displayInfoExtra->m_skinID;
         data.m_preferences.m_faceId = this->m_displayInfoExtra->m_faceID;
@@ -13964,17 +13966,13 @@ int32_t CGUnit_C::InitializeExtendedDisplay(CGPlayer_C* player, int32_t hasDispl
         data.m_preferences.m_hairColorId = this->m_displayInfoExtra->m_hairColorID;
         data.m_preferences.m_facialHairId = this->m_displayInfoExtra->m_facialHairID;
 
-        if (!CGPlayer_C::IsXRayVisionActive() || !this->UsesNpcBakedTexture()) {
-            if (!this->m_displayInfoExtra) {
-                return 0;
-            }
+        const char* bakeName = this->m_displayInfoExtra->m_bakeName;
 
-            const char* bakeName = this->m_displayInfoExtra->m_bakeName;
-
-            if (!bakeName || !*bakeName) {
-                return 0;
-            }
-
+        // Centurion: the original returns 0 here for a person without a baked skin, and leaves the new
+        // component on the unit without a model. The next frame queues it and GeosRenderPrep reads the
+        // missing model: a crash as soon as such an NPC is near (Lothos Riftwaker on Eternity). Without
+        // the flag the skin is put together from race, face and worn items instead, as a player's is.
+        if ((!CGPlayer_C::IsXRayVisionActive() || !this->UsesNpcBakedTexture()) && bakeName && *bakeName) {
             data.m_flags |= 0x1;
             SStrPrintf(data.m_npcSkinTexture, sizeof(data.m_npcSkinTexture), "%s%s", "Textures\\BakedNpcTextures\\", bakeName);
         }
@@ -16531,6 +16529,12 @@ float CGUnit_C::GetSpellChanceToCrit() const {
     }
 
     int32_t intellect = this->m_unit->m_unitFieldStat[3];
+    // Eternity supplies the slope in its realm table. The stock class base is
+    // unrelated to Intellect and the server already includes its own in total crit.
+    if (!this->m_unit->m_unitFieldPetnumber && CenturionClient::Build() == CenturionClient::EternityBuild) {
+        return (ratio * 100.0f) * (intellect < 0 ? 0 : intellect);
+    }
+
     return (ratio * (intellect < 0 ? 0 : intellect) + base) * 100.0f;
 }
 
@@ -19906,6 +19910,11 @@ float CGUnit_C::GetMeleeChanceToCrit() const {
     }
 
     int32_t agility = this->m_unit->m_unitFieldStat[1] < 0 ? 0 : this->m_unit->m_unitFieldStat[1];
+    // Eternity's Agility contribution has no class offset.
+    if (!this->m_unit->m_unitFieldPetnumber && CenturionClient::Build() == CenturionClient::EternityBuild) {
+        return (ratio * 100.0f) * agility;
+    }
+
     return (ratio * agility + base) * 100.0f;
 }
 
@@ -23931,11 +23940,6 @@ void CGUnit_C::OnReceiveMirrorImageDataFromServer(CDataStore* msg) {
     } else if (this->m_displayInfoExtra) {
         this->m_characterComponent = CCharacterComponent::AllocComponent();
         const char* bakeName = this->GetDisplayBakeName();
-
-        if (!bakeName || !*bakeName) {
-            return;
-        }
-
         CreatureDisplayInfoExtraRec* extra = this->m_displayInfoExtra;
         data.m_preferences.m_raceID = extra->m_displayRaceID;
         data.m_preferences.m_sexID = extra->m_displaySexID;
@@ -23944,11 +23948,18 @@ void CGUnit_C::OnReceiveMirrorImageDataFromServer(CDataStore* msg) {
         data.m_preferences.m_faceId = extra->m_faceID;
         data.m_preferences.m_hairStyleId = extra->m_hairStyleID;
         data.m_preferences.m_hairColorId = extra->m_hairColorID;
-        data.m_flags |= 0x1;
         data.m_preferences.m_facialHairId = extra->m_facialHairID;
-        SStrPrintf(data.m_npcSkinTexture, sizeof(data.m_npcSkinTexture), "%s%s", "Textures\\BakedNpcTextures\\", bakeName);
         data.m_model = this->m_worldModel;
         data.m_model->m_refCount++;
+
+        // Centurion: without a baked skin put it together, see InitializeExtendedDisplay
+        if (bakeName && *bakeName) {
+            data.m_flags |= 0x1;
+            SStrPrintf(data.m_npcSkinTexture, sizeof(data.m_npcSkinTexture), "%s%s", "Textures\\BakedNpcTextures\\", bakeName);
+        } else {
+            CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_2);
+        }
+
         this->m_characterComponent->Init(&data, nullptr);
 
         if (this->m_characterComponent && this->m_displayInfoExtra) {

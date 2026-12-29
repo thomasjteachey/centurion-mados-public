@@ -1,3 +1,6 @@
+#include "WoW/Common/ComponentCore/EyeColors.h"
+#include "WoW/Common/ComponentCore/CharacterComponent.h"
+#include "WoW/Source/Object/Player.h"
 #include "BarberShop.h"
 #include <cstdint>
 #include "Engine/Source/FrameScript/FrameScript.h"
@@ -16,6 +19,24 @@
 static int32_t Script_CanAlterSkin(lua_State* L) {
     lua_pushboolean(L, CGBarberShop::m_currentSkinColor != 0);
     return 1;
+}
+
+static int32_t Script_GetBarberEyeColor(lua_State* L) {
+    auto* player = CGBarberShop::m_barberShopEnabled ? ClntObjMgrGetActivePlayerObj() : nullptr;
+    auto* character = player ? player->m_characterComponent : nullptr;
+    uint32_t const count = character ? character->EyeColorCount() : 0;
+    if (!count) return 0;
+    uint32_t const current = character->EffectiveEyeColor();
+    int const index = luaL_optint(L, 1, int(current));
+    if (index <= 0 || index > int(count)) return 0;
+    auto const& p = character->m_data.m_preferences;
+    uint32_t const rgb = EyeColors::For(p.m_raceID).rgb[index - 1];
+    lua_pushinteger(L, current);
+    lua_pushinteger(L, count);
+    lua_pushinteger(L, rgb);
+    lua_pushinteger(L, p.m_raceID == 1 && index == 19 ? 0x5c836c : rgb);
+    lua_pushboolean(L, CGBarberShop::IsCurrentStyle(4));
+    return 5;
 }
 
 // VERIFY: edda00c4 manual
@@ -104,9 +125,9 @@ static int32_t Script_SetNextBarberShopStyle(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
 
-    if (index <= 3 && (index != 3 || CGBarberShop::m_currentSkinColor)) {
+    if (index <= 4 && (index != 3 || CGBarberShop::m_currentSkinColor)) {
         bool backward = StringToBOOL(L, 2, 0) != 0;
-        CGBarberShop::SetNextBarberShopStyle(index, backward);
+        CGBarberShop::SetNextBarberShopStyle(index, backward, static_cast<uint32_t>(luaL_optint(L, 3, 0)));
     }
 
     return 0;
@@ -128,6 +149,7 @@ static int32_t Script_GetFacialHairCustomization(lua_State* L) {
 
 // STATIC: 0x00ACC790
 static FrameScript_Method s_ScriptFunctions[] = {
+    { "GetBarberEyeColor", &Script_GetBarberEyeColor },
     { "GetBarberShopStyleInfo", &Script_GetBarberShopStyleInfo },
     { "SetNextBarberShopStyle", &Script_SetNextBarberShopStyle },
     { "GetBarberShopTotalCost", &Script_GetBarberShopTotalCost },

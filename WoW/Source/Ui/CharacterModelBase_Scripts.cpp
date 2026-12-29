@@ -5,6 +5,8 @@
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
+#include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 
@@ -31,16 +33,26 @@ static int32_t Script_SetCreature(lua_State* L) {
         return 0;
     }
 
-    WOWGUID guid = WOWGUID();
-    CreatureStats_C* stats = g_creatureDBCache.GetRecord(lua_tointeger(L, 2), guid, nullptr, nullptr, false);
+    int32_t id = lua_tointeger(L, 2);
+    if (id == -CGSpellBook::Plainsrunning) {
+        model->RefreshUnit(GetGuidByKeyword("player"));
+        return 0;
+    }
 
-    if (stats) {
-        model->m_unitGuid = WOWGUID();
-        model->m_creatureStats = stats;
-
-        if (model->m_isVisible) {
-            model->SetUpModel(stats);
+    if (id == -CGSpellBook::BeastRider) {
+        // Use the pet's exact skin. A dismissed pet has no unit, so the
+        // journal supplies its native display from the realm's stable.
+        CGUnit_C* pet = nullptr;
+        uint32_t displayId = lua_tointeger(L, 3);
+        if (GetUnitByKeyword("pet", &pet, false) && pet && pet->m_unit->m_unitFieldPetnumber) {
+            displayId = pet->m_unit->m_unitFieldHealth ? pet->m_unit->m_unitFieldNativedisplayid : 0;
         }
+        model->SetCreature(nullptr, displayId);
+        return 0;
+    }
+
+    if (CreatureStats_C* stats = g_creatureDBCache.GetRecord(id, WOWGUID(), nullptr, nullptr, false)) {
+        model->SetCreature(stats);
     }
 
     return 0;

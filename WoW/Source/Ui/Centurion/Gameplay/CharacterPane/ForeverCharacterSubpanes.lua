@@ -1,10 +1,82 @@
+-- Both journals pass the selection from GetCompanionInfo to SetCreature.
+-- A summoned pet is available immediately. For a dismissed pet, ask the
+-- realm which display Beast Rider would use, only while previewing it.
+local BEAST_RIDER = -89799;
+local function WatchBeastRider(model)
+	local watcher = CreateFrame("Frame", nil, model);
+	watcher:SetAllPoints();
+	watcher:Hide();
+	local empty = watcher:CreateFontString(nil, "OVERLAY", "GameFontHighlight");
+	empty:SetPoint("CENTER");
+	empty:SetText("No living pet");
+	local display, dead, waiting;
+	local function RefreshPet()
+		display, waiting = nil, false;
+		dead = UnitIsDead("pet");
+		model:SetCreature(BEAST_RIDER);
+		if dead then empty:Show(); return; end
+		empty:Hide();
+		-- The pet token may refer to a vehicle or charm instead.
+		local file = model:GetModel();
+		if type(file) == "string" then return; end
+		local name = UnitName("player");
+		if name then
+			waiting = true;
+			SendAddonMessage("CCGAMEREQ", "BEASTRIDER", "WHISPER", name);
+		end
+	end
+	watcher:SetScript("OnShow", function(self)
+		self:RegisterEvent("CHAT_MSG_ADDON");
+		self:RegisterEvent("UNIT_PET");
+		self:RegisterEvent("UNIT_HEALTH");
+		self:RegisterEvent("UNIT_MODEL_CHANGED");
+		self:RegisterEvent("PET_STABLE_UPDATE");
+		RefreshPet();
+	end);
+	watcher:SetScript("OnHide", function(self)
+		self:UnregisterAllEvents();
+		display, waiting = nil, false;
+	end);
+	watcher:SetScript("OnEvent", function(self, event, unit, text)
+		if event == "CHAT_MSG_ADDON" then
+			if not waiting or unit ~= "CCGAME" or not text then return; end
+			local id = tonumber(string.match(text, "^BEASTRIDER:(%d+)$"));
+			if not id then return; end
+			display, waiting = id, false;
+			model:SetCreature(BEAST_RIDER, display);
+			if id == 0 then empty:Show(); else empty:Hide(); end
+		elseif (event == "UNIT_PET" and unit == "player") or event == "PET_STABLE_UPDATE"
+			or (unit == "pet" and (event == "UNIT_MODEL_CHANGED" or UnitIsDead("pet") ~= dead)) then
+			RefreshPet();
+		end
+	end);
+	return function(creature)
+		if creature ~= BEAST_RIDER then
+			watcher:Hide();
+		elseif not watcher:IsShown() then
+			watcher:Show();
+		elseif display then
+			model:SetCreature(BEAST_RIDER, display);
+		end
+	end
+end
+
+if CompanionModelFrame then
+	local watch = WatchBeastRider(CompanionModelFrame);
+	hooksecurefunc("PetPaperDollFrame_UpdateCompanionPreview", function()
+		local pane = PetPaperDollFrameCompanionFrame;
+		watch(pane.mode == "MOUNT" and pane.idMount);
+	end);
+end
+
 -- The Forever side panes translate the 3.3.5 client lists to the same
 -- scrollable rows and selection-driven detail pane used by the character UI.
 function CenturionForeverCreateSubpanes(window, ui)
 	local Size, Sprite, Label, Paint = ui.Size, ui.Sprite, ui.Label, ui.Paint;
 	local Button, Show = ui.Button, ui.Show;
 	local LEFT, RIGHT, HEIGHT = 398, 233, 464;
-	local ROW_WIDTH, ROW_HEIGHT, VISIBLE = 352, 28, 14;
+	local LIST_TOP, LIST_WIDTH, ROW_HEIGHT, VISIBLE = 44, LEFT - 32, 28, 14;
+	local SCROLL_SPACE, CAP_WIDTH = 18, 10;
 
 	local left = CreateFrame("Frame", "CenturionForeverSubpanes", window);
 	Size(left, LEFT, HEIGHT);
@@ -13,10 +85,10 @@ function CenturionForeverCreateSubpanes(window, ui)
 	left:EnableMouseWheel(true);
 	Sprite(left, "PreviewBackground", "BACKGROUND", LEFT, HEIGHT, "TOPLEFT", 0, 0);
 	local list = CreateFrame("Frame", nil, left);
-	Size(list, ROW_WIDTH, ROW_HEIGHT * VISIBLE);
-	list:SetPoint("TOPLEFT", 12, -40);
-	Sprite(list, "ListRule", "ARTWORK", 384, 8, "TOP", 4, 0);
-	Sprite(list, "ListRule", "ARTWORK", 384, 8, "BOTTOM", 4, -2);
+	Size(list, LIST_WIDTH, ROW_HEIGHT * VISIBLE);
+	list:SetPoint("TOP", 0, -LIST_TOP);
+	Sprite(list, "ListRule", "ARTWORK", LIST_WIDTH, 8, "TOP", 0, 5);
+	Sprite(list, "ListRule", "ARTWORK", LIST_WIDTH, 8, "BOTTOM", 0, -5);
 
 	local right = CreateFrame("Frame", "CenturionForeverSubpaneDetails", window);
 	Size(right, RIGHT, HEIGHT);
@@ -69,13 +141,69 @@ function CenturionForeverCreateSubpanes(window, ui)
 		bar.text:SetText(entry.value);
 	end
 
+	local function UseCompanion(entry)
+		local _, _, spell, _, active = GetCompanionInfo(entry.kind, entry.index);
+		if spell ~= entry.key then Refresh(); return; end
+		if active then DismissCompanion(entry.kind); else CallCompanion(entry.kind, entry.index); end
+	end
+
+	local collection = CreateFrame("Frame", nil, right);
+	collection:SetAllPoints();
+	local model = CreateFrame("PlayerModel", nil, collection);
+	Size(model, RIGHT - 28, 240);
+	model:SetPoint("TOP", 0, -97);
+	local watch = WatchBeastRider(model);
+	local rotation, dragX = 0;
+	local function StopRotation(self)
+		dragX = nil;
+		self:SetScript("OnUpdate", nil);
+	end
+	local function Rotate(self)
+		if not IsMouseButtonDown("LeftButton") then StopRotation(self); return; end
+		local x = GetCursorPosition();
+		rotation = rotation + (x - dragX) / 90;
+		dragX = x;
+		self:SetRotation(rotation);
+	end
+	model:EnableMouse(true);
+	model:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" or CursorHasItem() then return; end
+		dragX = GetCursorPosition();
+		self:SetScript("OnUpdate", Rotate);
+	end);
+	model:SetScript("OnMouseUp", function(self, button)
+		if button == "LeftButton" then StopRotation(self); end
+	end);
+	model:SetScript("OnHide", StopRotation);
+	local summon = Button(collection, "Heading", 156, 26, 38, -352, "Summon or dismiss",
+		function(self) UseCompanion(self.entry); end);
+	local action = Label(summon, "GameFontHighlight", "CENTER", 0, 0);
+
 	local function ShowDetail(entry)
+		Show(collection, entry and entry.kind);
 		if not entry then
 			right:Hide();
 			return;
 		end
 		detailName:SetText(entry.name);
 		detailValue:SetText(entry.detailValue or entry.value);
+		if entry.kind then
+			if not summon.entry or summon.entry.key ~= entry.key then
+				StopRotation(model);
+				rotation = 0;
+			end
+			summon.entry = entry;
+			model:ClearModel();
+			if entry.creature then model:SetCreature(entry.creature); end
+			model:SetRotation(rotation);
+			watch(entry.creature);
+			local mount = entry.kind == "MOUNT";
+			if entry.active then
+				action:SetText(mount and BINDING_NAME_DISMOUNT or PET_DISMISS);
+			else
+				action:SetText(mount and MOUNT or SUMMON);
+			end
+		end
 		description:SetText(entry.description or "");
 		unlearn.entry = entry;
 		Show(unlearn, entry.unlearn);
@@ -116,8 +244,8 @@ function CenturionForeverCreateSubpanes(window, ui)
 	end
 
 	local bar = CreateFrame("Slider", nil, left);
-	Size(bar, 9, ROW_HEIGHT * VISIBLE - 21);
-	bar:SetPoint("TOPRIGHT", -19, -50);
+	Size(bar, 9, ROW_HEIGHT * VISIBLE - 22);
+	bar:SetPoint("TOPRIGHT", list, "TOPRIGHT", -3, -11);
 	bar:SetOrientation("VERTICAL");
 	bar:SetMinMaxValues(0, 0);
 	bar:SetValueStep(1);
@@ -130,15 +258,20 @@ function CenturionForeverCreateSubpanes(window, ui)
 	left:SetScript("OnMouseWheel", function(_, delta)
 		if mode ~= "pvp" then Scroll(-delta * 3); end
 	end);
-	local up = Button(left, "ScrollUp", 16, 11, LEFT - 31, -39, "Scroll up", function() Scroll(-1); end);
-	local down = Button(left, "ScrollDown", 16, 11, LEFT - 31, -428, "Scroll down", function() Scroll(1); end);
+	local up = Button(left, "ScrollUp", 16, 11, LEFT - 31, -LIST_TOP, "Scroll up", function() Scroll(-1); end);
+	local down = Button(left, "ScrollDown", 16, 11, LEFT - 31, -LIST_TOP - ROW_HEIGHT * VISIBLE + 11,
+		"Scroll down", function() Scroll(1); end);
 
 	local empty = Label(list, "GameFontDisable", "TOP", 0, -34);
 	empty:SetText("No entries");
 
-	local function Choose(row)
+	local function Choose(row, button)
 		local entry = row.entry;
 		if not entry then return; end
+		if button == "RightButton" then
+			if entry.kind then UseCompanion(entry); end
+			return;
+		end
 		if entry.details then
 			selected[mode] = selected[mode] ~= entry.key and entry.key or nil;
 			if entry.select then entry.select(selected[mode] ~= nil); end
@@ -148,16 +281,26 @@ function CenturionForeverCreateSubpanes(window, ui)
 		Refresh();
 	end
 
+	local function RowFill(row, key, layer, inset)
+		local texture = row:CreateTexture(nil, layer);
+		Paint(texture, key);
+		texture:SetPoint("TOPLEFT", row, "TOPLEFT", inset, 0);
+		texture:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -inset, 0);
+		return texture;
+	end
+
 	for i = 1, VISIBLE do
 		local row = CreateFrame("Button", nil, list);
-		Size(row, ROW_WIDTH, ROW_HEIGHT);
+		Size(row, LIST_WIDTH, ROW_HEIGHT);
 		row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT);
-		row.group = Sprite(row, "GroupBar", "BACKGROUND", ROW_WIDTH, 25, "TOPLEFT", 0, -2);
-		row.stripe = Sprite(row, "StatStripe", "BACKGROUND", ROW_WIDTH, ROW_HEIGHT, "TOPLEFT", 0, 0);
-		row.highlight = Sprite(row, "ListHover", "BORDER", ROW_WIDTH, ROW_HEIGHT, "TOPLEFT", 0, 0);
+		-- Preserve the bevel and shadow at both ends of the 64px atlas strip.
+		row.groupLeft = Sprite(row, "GroupBarLeft", "BACKGROUND", CAP_WIDTH, ROW_HEIGHT, "LEFT", 0, 0);
+		row.groupMiddle = RowFill(row, "GroupBarMiddle", "BACKGROUND", CAP_WIDTH);
+		row.groupRight = Sprite(row, "GroupBarRight", "BACKGROUND", CAP_WIDTH, ROW_HEIGHT, "RIGHT", 0, 0);
+		row.stripe = RowFill(row, "StatStripe", "BACKGROUND", 0);
+		row.highlight = RowFill(row, "ListHover", "BORDER", 0);
 		row.toggle = CreateFrame("Button", nil, row);
 		Size(row.toggle, 24, ROW_HEIGHT);
-		row.toggle:SetPoint("LEFT", 5, 0);
 		row.arrow = Sprite(row.toggle, "GroupClosed", "ARTWORK", 21, 21, "CENTER", 0, 0);
 		row.toggle:SetScript("OnClick", function()
 			if row.entry and row.entry.expand then row.entry.expand(); Refresh(); end
@@ -167,9 +310,14 @@ function CenturionForeverCreateSubpanes(window, ui)
 		row.icon:SetPoint("LEFT", 11, 0);
 		row.label = Label(row, "GameFontHighlight", "LEFT", 12, 0);
 		row.label:SetJustifyH("LEFT");
-		row.label:SetWidth(199);
 		row.value = Label(row, "GameFontHighlight", "RIGHT", -9, 0);
 		row.progress = Bar(row, 143, 17, "RIGHT", -7, 0);
+		row:RegisterForClicks("LeftButtonUp", "RightButtonUp");
+		row:RegisterForDrag("LeftButton");
+		row:SetScript("OnDragStart", function(self)
+			local entry = self.entry;
+			if entry and entry.kind then PickupCompanion(entry.kind, entry.index); end
+		end);
 		row:SetScript("OnClick", Choose);
 		row:SetScript("OnEnter", function(self)
 			self.highlight:Show();
@@ -196,27 +344,35 @@ function CenturionForeverCreateSubpanes(window, ui)
 
 	Render = function()
 		local offset = math.floor(bar:GetValue());
+		local width = LIST_WIDTH - (#records > VISIBLE and SCROLL_SPACE or 0);
+		local valueWidth = mode == "statistics" and 108 or 76;
 		for i, row in ipairs(rowFrames) do
 			local entry = records[offset + i];
 			row.entry = entry;
 			if entry then
 				local header = not not entry.expand;
-				Show(row.group, header);
+				row:SetWidth(width);
+				Show(row.groupLeft, header);
+				Show(row.groupMiddle, header);
+				Show(row.groupRight, header);
 				Show(row.stripe, not header and (offset + i) % 2 == 1);
 				Show(row.highlight, entry.details and entry.key == selected[mode]);
 				Show(row.toggle, header);
-				if header then Paint(row.arrow, entry.open and "GroupOpen" or "GroupClosed"); end
+				local indent = entry.indent or 0;
+				if header then
+					row.toggle:SetPoint("LEFT", row, "LEFT", 5 + indent, 0);
+					Paint(row.arrow, entry.open and "GroupOpen" or "GroupClosed");
+				end
 				Show(row.icon, entry.icon);
 				if entry.icon then row.icon:SetTexture(entry.icon); end
-				local indent = entry.indent or 0;
 				local inset = header and 31 or entry.icon and 37 or 12;
 				row.label:SetPoint("LEFT", row, "LEFT", inset + indent, 0);
-				local rightWidth = mode == "statistics" and 115 or 81;
-				row.label:SetWidth(entry.maximum and 199 - indent or ROW_WIDTH - inset - indent - rightWidth);
+				local rightWidth = entry.maximum and 156 or entry.value and (valueWidth + 14) or 12;
+				row.label:SetWidth(width - inset - indent - rightWidth);
 				row.label:SetText(entry.name);
 				row.label:SetTextColor(1, header and 0.82 or 1, header and 0 or 1);
 				row.value:SetText(entry.maximum and "" or entry.value);
-				row.value:SetWidth(mode == "statistics" and 108 or 76);
+				row.value:SetWidth(valueWidth);
 				row.value:SetJustifyH("RIGHT");
 				if entry.maximum then SetBar(row.progress, entry); end
 				Show(row.progress, entry.maximum);
@@ -326,6 +482,35 @@ function CenturionForeverCreateSubpanes(window, ui)
 		return result;
 	end
 
+	local collectionOpen = { MOUNT = true, CRITTER = true };
+	local function CollectionRows()
+		local result = {};
+		local function Group(kind, title)
+			local count = GetNumCompanions(kind);
+			if count == 0 then return; end
+			local open = collectionOpen[kind];
+			result[#result + 1] = {
+				name = title, value = count, open = open,
+				expand = function() collectionOpen[kind] = not open; end,
+			};
+			if not open then return; end
+			for index = 1, count do
+				local creature, name, spell, icon, active = GetCompanionInfo(kind, index);
+				if spell then
+					result[#result + 1] = {
+						name = name or GetSpellInfo(spell) or UNKNOWN, icon = icon, key = spell,
+						kind = kind, index = index, creature = creature, active = active,
+						value = active and (ACTIVE or "Active") or "", details = true, detailValue = title,
+						tooltip = function(tip) tip:SetHyperlink("spell:"..spell); end,
+					};
+				end
+			end
+		end
+		Group("MOUNT", MOUNTS or "Mounts");
+		Group("CRITTER", COMPANIONS or "Companions");
+		return result;
+	end
+
 	local function StatisticRows()
 		local result, children, present = {}, {}, {};
 		local ids = GetStatisticsCategoryList() or {};
@@ -394,7 +579,8 @@ function CenturionForeverCreateSubpanes(window, ui)
 		function() TogglePVPFrame(); end);
 	Label(bg, "GameFontHighlight", "CENTER", 0, 0):SetText(BATTLEGROUNDS or "Battlegrounds");
 
-	local providers = {reputation = ReputationRows, skills = SkillRows, currency = CurrencyRows, statistics = StatisticRows};
+	local providers = {reputation = ReputationRows, skills = SkillRows, currency = CurrencyRows,
+		statistics = StatisticRows, collections = CollectionRows};
 	Refresh = function()
 		local provider = providers[mode];
 		if mode == "pvp" then
@@ -417,6 +603,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 		Show(bar, maximum > 0);
 		Show(up, maximum > 0);
 		Show(down, maximum > 0);
+		empty:SetText(mode == "collections" and "No mounts or companion pets learned yet." or "No entries");
 		Show(empty, #records == 0);
 		Render();
 		ui.Resize();
@@ -426,6 +613,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 		UPDATE_FACTION = "reputation", SKILL_LINES_CHANGED = "skills",
 		CURRENCY_DISPLAY_UPDATE = "currency", CRITERIA_UPDATE = "statistics",
 		HONOR_CURRENCY_UPDATE = "pvp", PLAYER_PVP_RANK_CHANGED = "pvp",
+		COMPANION_LEARNED = "collections", COMPANION_UNLEARNED = "collections", COMPANION_UPDATE = "collections",
 	};
 	for event in pairs(updates) do left:RegisterEvent(event); end
 	left:SetScript("OnEvent", function(_, event)

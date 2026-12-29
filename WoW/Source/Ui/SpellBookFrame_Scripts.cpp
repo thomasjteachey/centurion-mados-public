@@ -8,8 +8,6 @@
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/SkillLineRec.h"
 #include "WoW/Source/DB/Rec/SpellIconRec.h"
-#include "WoW/Source/DB/DBClient/DBCacheInstances.h"
-#include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/Rec/ChrClassesRec.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -222,15 +220,8 @@ static int32_t Script_GetCompanionInfo(lua_State* L) {
         return 0;
     }
 
-    int32_t creatureId = spell.m_effectMiscValue[0];
-    lua_pushinteger(L, creatureId);
-    CreatureStats_C* stats = g_creatureDBCache.GetRecord(creatureId, WOWGUID(), nullptr, nullptr, false);
-
-    if (stats) {
-        lua_pushstring(L, stats->GetName(0));
-    } else {
-        lua_pushnil(L);
-    }
+    lua_pushinteger(L, CGSpellBook::IsUnitMount(spell.m_id) ? -spell.m_id : spell.m_effectMiscValue[0]);
+    lua_pushstring(L, CGSpellBook::GetCompanionName(spell));
 
     lua_pushinteger(L, spell.m_id);
     bool active = Spell_C_IsActiveSpell(&spell, ClntObjMgrGetActivePlayerObj());

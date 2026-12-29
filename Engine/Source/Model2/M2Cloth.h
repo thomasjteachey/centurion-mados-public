@@ -51,6 +51,7 @@ class M2ClothRig {
         uint16_t anchor;        // that place
         uint16_t up;            // the neighbour on the way there (itself for a fixed node)
         bool faced;             // it has triangles: its normal is the cloth's
+        float push;             // how much of a chest's push its place takes, 0 to 1 (M2SoftRig::Drape)
     };
 
     struct Link {
@@ -89,6 +90,7 @@ class M2ClothRig {
     uint16_t Partner(uint32_t section) const;
 
     std::vector<Piece> m_pieces;
+    float m_size = 1.0f;                   // body size in the bind pose
     std::vector<Limb> m_limbs;              // the legs
     std::vector<uint16_t> m_partner;
     M2SoftRig m_soft;                       // Claude SOFT: its matrices come first, right behind the bones
@@ -148,6 +150,14 @@ class CM2Cloth {
         std::vector<uint16_t> order;        // the nodes, from the roots to the ends
     };
 
+    struct Contact {
+        uint16_t strand;
+        uint16_t cape[3];
+        float weight[3];
+    };
+    std::vector<Contact> m_contacts;
+    void MatchCape();
+    void SeparateHair(float scale);
     void Simulate(Moving& cloth, float dt, const C3Vector& moved, float turned, float scale);
     void Write(Moving& cloth, C44Matrix* out, const C44Matrix& root, const C44Matrix& view, const C44Matrix& viewInv);
 
@@ -157,6 +167,9 @@ class CM2Cloth {
     Moving m_moving[M2ClothRig::Kinds];
     std::vector<C3Vector> m_limbs;          // two ends each, this frame
     std::vector<C3Vector> m_limbsBefore;
+    C44Matrix m_chest;                      // Claude SOFT: the chest's bind pose -> seen from the root, this frame
+    C44Matrix m_chestInv;
+    float m_grown = -1.0f;                  // the chest's size; less than 0: no hair of this model hangs before it
     C3Vector m_place;                       // the root in the world, last frame
     C3Vector m_velocity;
     float m_facing = 0.0f;

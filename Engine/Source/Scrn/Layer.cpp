@@ -1,6 +1,12 @@
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <future>
 #include <new>
+#include <vector>
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/Event/EvtPerf.h" // HD: hdCataRenderPerf
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -35,34 +41,68 @@ static TSExplicitList<CILayer, offsetof(CILayer, m_zorderlink)> s_zorderlist;
 // STATIC: 0x00B49A10
 static float s_elapsedSec;
 
-// STATIC: 0x00B49A14
-static void (*s_screenshotCallback)(int32_t success);
-
 // STATIC: 0x00B49A18
 static int32_t s_noPresent;
 
-// STATIC: 0x00B49A1C
-static uint8_t* s_screenshotData;
+struct ScreenshotRequest {
+    void (*callback)(int32_t);
+    uint8_t stamp[128]; // ImageWriter's maximum. GetClientStamp reuses its buffer.
+    uint32_t size;
+};
 
-// STATIC: 0x00B49A20
-static uint32_t s_screenshotDataSize;
+struct ScreenshotJpeg {
+    ScreenshotRequest request;
+    char fileName[260];
+    uint32_t width, height, quality;
+    bool embed;
+    std::vector<CImVector> pixels;
+};
 
-// VERIFY: 87ac0fd7 manual
-// OFFSET: 0x004A8420
-static void* LAYER_MemAlloc(size_t bytes) {
-    return SMemAlloc(bytes, __FILE__, __LINE__, 0);
+// One frame per paint, with a bound on the number of full-resolution copies.
+static constexpr size_t kMaxScreenshots = 4;
+static std::deque<ScreenshotRequest> s_requests;
+static std::deque<ScreenshotJpeg> s_jpegs;
+static std::future<int32_t> s_write;
+
+static int32_t WriteScreenshotJpeg(ScreenshotJpeg& shot) {
+    // Only the worker touches ImageWriter's global encoder. Use its default
+    // malloc/free pair so the worker needs no game or graphics context.
+    if (!ImageWriterInitialize(shot.request.size, nullptr, nullptr, 0)) {
+        return 0;
+    }
+
+    if (shot.embed) {
+        ImageWriterEmbedData(shot.pixels.data(), shot.width, shot.height, 4, shot.request.stamp, shot.request.size);
+    }
+    int32_t success = ImageWriterWriteJpeg(shot.fileName, shot.pixels.data(), shot.width, shot.height, 4, shot.quality);
+    ImageWriterShutdown();
+    return success;
 }
 
-// VERIFY: fb9e21ad manual
-// OFFSET: 0x004A8440
-static void LAYER_MemFree(void* ptr) {
-    SMemFree(ptr, __FILE__, __LINE__, 0);
+static void StartScreenshotWrite() {
+    // Appending to a deque keeps the active frame's address stable until get().
+    try {
+        s_write = std::async(std::launch::async, WriteScreenshotJpeg, std::ref(s_jpegs.front()));
+    } catch (const std::system_error&) {
+        // If the worker cannot start, keep the shot and save it on the next idle.
+        s_write = std::async(std::launch::deferred, WriteScreenshotJpeg, std::ref(s_jpegs.front()));
+    }
 }
 
 // VERIFY: cbcfc981 auto
 // OFFSET: 0x004A8460
 static int32_t OnIdle(const void* data, void* param) {
     s_elapsedSec += static_cast<const EVENT_DATA_IDLE*>(data)->m_elapsedSec;
+
+    if (s_write.valid() && s_write.wait_for(std::chrono::seconds(0)) != std::future_status::timeout) {
+        int32_t success = s_write.get();
+        auto callback = s_jpegs.front().request.callback;
+        s_jpegs.pop_front();
+        if (!s_jpegs.empty()) {
+            StartScreenshotWrite();
+        }
+        callback(success); // Lua events stay on the main thread.
+    }
 
     return 1;
 }
@@ -106,61 +146,74 @@ void ScrnLayerSetFlags(HLAYER layer, uint32_t flags) {
 // VERIFY: 2c71a8fb auto
 // OFFSET: 0x004A8550
 void ScrnScreenshot(void (*callback)(int32_t success), uint8_t* data, uint32_t size) {
-    s_screenshotCallback = callback;
-    s_screenshotData = data;
-    s_screenshotDataSize = size;
+    if (!callback) {
+        return;
+    }
+    ScreenshotRequest request{};
+    if (size > sizeof(request.stamp) || (size && !data) || s_requests.size() + s_jpegs.size() >= kMaxScreenshots) {
+        callback(0);
+        return;
+    }
+    request.callback = callback;
+    request.size = size;
+    if (size) {
+        std::memcpy(request.stamp, data, size);
+    }
+    s_requests.push_back(request);
 }
 
-// VERIFY: 90b31936 auto
 // OFFSET: 0x004A8570
-static int32_t CaptureScreen() {
-    uint32_t width;
-    uint32_t height;
+static void CaptureScreen(ScreenshotRequest const& request) {
+    uint32_t width, height;
     const CImVector* pixels;
-
     g_theGxDevicePtr->DeviceReadScreenShot(width, height, pixels);
-
-    if (pixels && ImageWriterInitialize(s_screenshotDataSize, LAYER_MemAlloc, LAYER_MemFree, 0)) {
-        OsCreateDirectory("Screenshots", 0);
-
-        char timeStamp[260];
-        OsGetTimeStamp(timeStamp, sizeof(timeStamp));
-
-        // Claude: the stamp counts seconds, so a second screenshot within one used to overwrite the first.
-        static char s_lastStamp[260];
-        static uint32_t s_sameStamp;
-
-        if (SStrCmp(s_lastStamp, timeStamp, STORM_MAX_STR)) {
-            SStrCopy(s_lastStamp, timeStamp, sizeof(s_lastStamp));
-            s_sameStamp = 0;
-        } else {
-            SStrPrintf(timeStamp, sizeof(timeStamp), "%s_%02u", s_lastStamp, ++s_sameStamp + 1);
-        }
-
-        if (SStrCmpI(s_screenshotFormat, "tga", STORM_MAX_STR) && SStrCmpI(s_screenshotFormat, "png", STORM_MAX_STR) && s_screenshotQuality < 100) {
-            ImageWriterEmbedData(pixels, width, height, 4, s_screenshotData, s_screenshotDataSize);
-        }
-
-        char fileName[260];
-
-        if (!SStrCmpI(s_screenshotFormat, "tga", STORM_MAX_STR)) {
-            SStrPrintf(fileName, sizeof(fileName), "%s\\WoWScrnShot_%s.tga", "Screenshots", timeStamp);
-
-            CTgaFile tga;
-            tga.SetImage(pixels, width, height, 32, 0, 1, 0);
-            tga.RemoveAlphaChannels();
-            tga.Compress();
-            tga.Write(fileName);
-            tga.Close();
-        } else {
-            SStrPrintf(fileName, sizeof(fileName), "%s\\WoWScrnShot_%s.jpg", "Screenshots", timeStamp);
-            ImageWriterWriteJpeg(fileName, pixels, width, height, 4, s_screenshotQuality);
-        }
-
-        ImageWriterShutdown();
+    if (!pixels || !width || !height) {
+        request.callback(0);
+        return;
     }
 
-    return pixels != nullptr;
+    OsCreateDirectory("Screenshots", 0);
+    char timeStamp[260];
+    OsGetTimeStamp(timeStamp, sizeof(timeStamp));
+
+    // Assign names at capture time, including distinct names for rapid shots.
+    static char s_lastStamp[260];
+    static uint32_t s_sameStamp;
+    if (SStrCmp(s_lastStamp, timeStamp, STORM_MAX_STR)) {
+        SStrCopy(s_lastStamp, timeStamp, sizeof(s_lastStamp));
+        s_sameStamp = 0;
+    } else {
+        SStrPrintf(timeStamp, sizeof(timeStamp), "%s_%02u", s_lastStamp, ++s_sameStamp + 1);
+    }
+
+    if (!SStrCmpI(s_screenshotFormat, "tga", STORM_MAX_STR)) {
+        char fileName[260];
+        SStrPrintf(fileName, sizeof(fileName), "%s\\WoWScrnShot_%s.tga", "Screenshots", timeStamp);
+        CTgaFile tga;
+        int32_t success = tga.SetImage(pixels, width, height, 32, 8, 1, 0) && tga.RemoveAlphaChannels()
+            && tga.Compress() && tga.Write(fileName);
+        tga.Close();
+        request.callback(success);
+        return;
+    }
+
+    ScreenshotJpeg& shot = s_jpegs.emplace_back();
+    shot.request = request;
+    SStrPrintf(shot.fileName, sizeof(shot.fileName), "%s\\WoWScrnShot_%s.jpg", "Screenshots", timeStamp);
+    shot.width = width;
+    shot.height = height;
+    shot.quality = s_screenshotQuality;
+    shot.embed = SStrCmpI(s_screenshotFormat, "png", STORM_MAX_STR) && shot.quality < 100;
+    try {
+        shot.pixels.assign(pixels, pixels + static_cast<size_t>(width) * height);
+    } catch (const std::bad_alloc&) {
+        s_jpegs.pop_back();
+        request.callback(0);
+        return;
+    }
+    if (!s_write.valid()) {
+        StartScreenshotWrite();
+    }
 }
 
 // VERIFY: 52c6418c manual
@@ -224,13 +277,14 @@ static int32_t OnPaint(const void* data, void* param) {
         GxuFontUpdate();
 
         if (!s_noPresent) {
-            if (s_screenshotCallback) {
+            if (!s_requests.empty()) {
+                ScreenshotRequest request = s_requests.front();
+                s_requests.pop_front();
                 g_theGxDevicePtr->DeviceTakeScreenShot();
                 GxScenePresent();
-                s_screenshotCallback(CaptureScreen());
+                CaptureScreen(request);
                 g_theGxDevicePtr->DeviceClearScreenShot();
                 s_elapsedSec = 0.0f;
-                s_screenshotCallback = nullptr;
 
                 return 1;
             }
@@ -310,6 +364,16 @@ CILayer::~CILayer() {
 void ILayerDestroy() {
     EventUnregister(EVENT_ID_IDLE, OnIdle);
     EventUnregister(EVENT_ID_PAINT, OnPaint);
+    // Finish captured frames before teardown without calling a destroyed UI.
+    s_requests.clear();
+    if (s_write.valid()) {
+        s_write.get();
+        s_jpegs.pop_front();
+    }
+    for (ScreenshotJpeg& shot : s_jpegs) {
+        WriteScreenshotJpeg(shot);
+    }
+    s_jpegs.clear();
 }
 
 // VERIFY: 867daeb1 auto

@@ -34,7 +34,7 @@ class CCharacterCreation {
 
     static void CalcClasses(int32_t raceID);
     static void CreateCharacter(const char* name);
-    static void CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, int32_t delta);
+    static void CycleCharCustomization(CHAR_CUSTOMIZATION_TYPE type, int32_t delta, uint32_t eyeChoice = 0);
     static void Dress();
     static int32_t GetExistingClassIndex();
     static int32_t GetExistingRaceIndex();

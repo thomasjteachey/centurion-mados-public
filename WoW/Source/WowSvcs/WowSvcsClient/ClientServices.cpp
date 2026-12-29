@@ -1366,6 +1366,7 @@ void ClientConnection::RequestCharacterCreate(const CHARACTER_CREATE_INFO& info)
     msg.Put(info.m_hairColorID);
     msg.Put(info.m_facialHairStyleID);
     msg.Put(info.m_outfitID);
+    msg.Put(info.m_eyeColor);
     msg.Finalize();
     this->Send(&msg);
 }

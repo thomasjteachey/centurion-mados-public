@@ -34,6 +34,7 @@ end
 -- Builds the textures on one health bar and returns its redraw function.
 -- getAbsorb() says how much to draw right now.
 local function CreateOverlay(bar, unit, getAbsorb)
+	local prediction = CenturionHealPrediction[bar]
 	-- On the health bar itself, so it sits above the health fill but under the
 	-- frame border, which lives on a higher frame.
 	local fill = bar:CreateTexture(nil, "OVERLAY")
@@ -86,8 +87,30 @@ local function CreateOverlay(bar, unit, getAbsorb)
 		local shieldWidth = math.max(1, math.min(absorb / range, 1) * width)
 		local left = healthWidth
 		local overflow = healthWidth + shieldWidth > width + 0.5
-		if overflow then
+		if prediction and prediction.healEnd then
+			-- Incoming healing has priority. Only the shield that still fits
+			-- follows it, with a glow at the cap even if none of it fits.
+			left = prediction.healEnd
+			overflow = left + shieldWidth >= width
+			shieldWidth = math.min(shieldWidth, width - left)
+		elseif overflow then
 			left = width - shieldWidth
+		end
+
+		if overflow then
+			glow:ClearAllPoints()
+			glow:SetPoint("CENTER", bar, "RIGHT", 0, 0)
+			glow:SetHeight(height * 2.2)
+			glow:Show()
+		else
+			glow:Hide()
+		end
+
+		if shieldWidth <= 0 then
+			fill:Hide()
+			edge:Hide()
+			text:Hide()
+			return
 		end
 
 		fill:ClearAllPoints()
@@ -100,15 +123,6 @@ local function CreateOverlay(bar, unit, getAbsorb)
 		edge:SetPoint("TOPLEFT", bar, "TOPLEFT", left, 0)
 		edge:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", left, 0)
 		edge:Show()
-
-		if overflow then
-			glow:ClearAllPoints()
-			glow:SetPoint("CENTER", bar, "RIGHT", 0, 0)
-			glow:SetHeight(height * 2.2)
-			glow:Show()
-		else
-			glow:Hide()
-		end
 
 		-- Centred on the segment, but kept inside the bar when the segment is
 		-- too narrow to hold it.
@@ -127,6 +141,7 @@ local function CreateOverlay(bar, unit, getAbsorb)
 		bar:HookScript("OnMinMaxChanged", Update)
 	end
 
+	if prediction then prediction.updateShield = Update end
 	return Update
 end
 

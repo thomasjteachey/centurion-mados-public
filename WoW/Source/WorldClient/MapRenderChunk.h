@@ -140,6 +140,9 @@ class CMapRenderChunk {
     /* 0088 */ CTexture* m_shadowTexture;
     /* 008C */ CMapChunkBuf* m_chunkBuf;
     /* 0090 */ CGxBatch m_batch;
+    CTexture* m_extendedTextures[8] = {}; // borrowed from the area
+    CTexture* m_extendedBlend[2] = {};
+    bool DrawExtendedGround();
 
     ~CMapRenderChunk();
     CMapRenderChunk();

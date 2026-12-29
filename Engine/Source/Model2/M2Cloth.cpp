@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <utility>
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
@@ -30,6 +31,11 @@ constexpr float kMaxDrive = 20.0f;          // yd/s: faster than this the cloth 
 constexpr float kMaxLag = 7.0f;             // rad/s: and turning faster than this
 constexpr float kMaxSpeed = 45.0f;
 constexpr float kFadeSpeed = 3.5f;          // 1/s
+constexpr float kBefore = 0.02f;            // in body sizes: hair this little behind the chest's front hangs before it
+constexpr float kSpare = 0.010f;            // it stops this far before the chest at least: between the nodes it is not looked at
+constexpr float kThick = 0.06f;             // and this far at most, a thick braid's middle
+constexpr float kWide = 0.040f;             // a strand is this wide to either side of its nodes
+constexpr float kOut = 0.20f, kPast = 0.02f;    // how deep in it may be to be brought out: what hangs before it, the rest
 
 struct Stuff {
     float stiffness;        // of the pull back to its place, 1: a hanging sheet
@@ -46,7 +52,7 @@ struct Stuff {
 };
 
 constexpr Stuff kStuff[M2ClothRig::Kinds] = {
-    {1.05f, 0.95f, 0.22f, 0.50f, 0.9f, 0.30f, 0.015f, 0.25f, 0.75f, 0.0f, 1.0f},        // cape
+    {1.35f, 0.95f, 0.22f, 0.30f, 2.8f, 0.30f, 0.010f, 0.25f, 0.58f, 0.0f, 1.0f},        // cape
     {3.20f, 0.90f, 0.20f, 0.30f, 11.0f, 0.30f, 0.004f, 0.25f, 0.25f, 0.0f, 1.0f},       // skirt
     {1.90f, 0.85f, 0.20f, 0.40f, 2.0f, 0.40f, 0.010f, 0.20f, 0.55f, 0.0f, 1.0f},        // tabard
     {2.00f, 0.60f, 0.35f, 0.18f, 3.5f, 0.30f, 0.012f, 0.16f, 0.55f, 0.20f, 0.3f},       // hair
@@ -244,6 +250,8 @@ bool CM2Cloth::Prepare(const M2ClothParams& params) {
     }
 
     bool any = false;
+    const bool rematch = wanted[M2ClothRig::Cape] != this->m_moving[M2ClothRig::Cape].piece
+        || wanted[M2ClothRig::Hair] != this->m_moving[M2ClothRig::Hair].piece;
 
     for (uint32_t kind = 0; kind < M2ClothRig::Kinds; kind++) {
         Moving& cloth = this->m_moving[kind];
@@ -273,11 +281,103 @@ bool CM2Cloth::Prepare(const M2ClothParams& params) {
         cloth.tether.assign(count, 0.0f);
     }
 
+    if (rematch) {
+        this->MatchCape();
+    }
+
     const float pending = this->m_pending + std::max(0.0f, params.dt);
     this->m_params = params;
     this->m_params.strength = std::min(std::max(params.strength, 0.02f), 1.0f);
     this->m_pending = std::min(pending, 10.0f);
     return any;
+}
+
+// The neighbours stay the same until the character changes hair or cape. Blending
+// three samples keeps a strand from jumping between nodes as the cape ripples.
+void CM2Cloth::MatchCape() {
+    this->m_contacts.clear();
+    const auto* cape = this->m_moving[M2ClothRig::Cape].piece;
+    const auto* hair = this->m_moving[M2ClothRig::Hair].piece;
+    if (!cape || !hair || cape->nodes.size() < 3) {
+        return;
+    }
+
+    const float size = this->m_rig->m_size;
+    const float range = 0.30f * size;
+    const float spacing = 0.05f * size;
+    this->m_contacts.reserve(hair->nodes.size());
+    std::vector<std::pair<float, uint16_t>> nearNodes(cape->nodes.size());
+    for (uint16_t n = 0; n < hair->nodes.size(); n++) {
+        const auto& strand = hair->nodes[n];
+        if (strand.reach == 0.0f || strand.out.x >= 0.0f) {
+            continue;
+        }
+        for (uint16_t j = 0; j < cape->nodes.size(); j++) {
+            const C3Vector d = Sub(strand.bind, cape->nodes[j].bind);
+            nearNodes[j] = {Dot(d, d), j};
+        }
+        std::partial_sort(nearNodes.begin(), nearNodes.begin() + 3, nearNodes.end());
+        if (nearNodes[0].first > range * range) {
+            continue;
+        }
+        Contact contact{};
+        contact.strand = n;
+        float total = 0.0f;
+        for (int i = 0; i < 3; i++) {
+            contact.cape[i] = nearNodes[i].second;
+            contact.weight[i] = 1.0f / (nearNodes[i].first + spacing * spacing);
+            total += contact.weight[i];
+        }
+        for (float& weight : contact.weight) {
+            weight /= total;
+        }
+        this->m_contacts.push_back(contact);
+    }
+}
+
+void CM2Cloth::SeparateHair(float scale) {
+    const Moving& cape = this->m_moving[M2ClothRig::Cape];
+    Moving& hair = this->m_moving[M2ClothRig::Hair];
+    const float size = this->m_rig->m_size * scale;
+    const float clearance = 0.035f * size;
+    const float radius = 0.20f * size;
+    if (!(radius > 1.0e-6f)) {
+        return;
+    }
+    const float inverseRadiusSq = 1.0f / (radius * radius);
+    for (const Contact& contact : this->m_contacts) {
+        C3Vector surface, rest, out;
+        for (int i = 0; i < 3; i++) {
+            const uint16_t j = contact.cape[i];
+            const float w = contact.weight[i];
+            surface = Add(surface, Mul(cape.pos[j], w));
+            rest = Add(rest, Mul(cape.target[j], w));
+            out = Add(out, Mul(cape.normal[j], w));
+        }
+        // Use the animated outside even if a fold turns the simulated cloth inside out.
+        out = Unit(out, C3Vector());
+        const uint16_t n = contact.strand;
+        const C3Vector& target = hair.target[n];
+        const float gap = Dot(Sub(target, rest), out);
+        if (gap < -0.10f * size) {
+            continue;   // some braids hang in front in the animation, despite their bind pose
+        }
+        C3Vector& p = hair.pos[n];
+        const C3Vector d = Sub(p, surface);
+        const float depth = Dot(d, out);
+        const float lateral = (Dot(d, d) - depth * depth) * inverseRadiusSq;
+        if (depth < clearance && lateral < 1.0f) {
+            // Taper off at the sides and near the roots. Bound the total displacement,
+            // so a wind-blown hem cannot drag a strand away from its head.
+            const float fade = std::min(1.0f, 2.0f * (1.0f - lateral));
+            const float limit = fade * std::min(0.16f * size, 0.40f * hair.piece->nodes[n].reach * scale);
+            const float room = limit - Dot(Sub(p, target), out);
+            const float push = std::min(clearance - depth, room);
+            if (push > 0.0f) {
+                p = Add(p, Mul(out, push * fade));
+            }
+        }
+    }
 }
 
 void CM2Cloth::Restore() {
@@ -378,6 +478,26 @@ void CM2Cloth::Apply(C44Matrix* bones, const C44Matrix& root, const C44Matrix& v
 
     if (this->m_limbsBefore.size() != this->m_limbs.size()) {
         this->m_limbsBefore = this->m_limbs;
+    }
+
+    // Claude SOFT: the chest is in the way of her hair, whatever size the character was made with.
+    this->m_grown = this->m_rig->m_soft.m_push.empty() ? -1.0f : this->m_model->m_bodyShape.load(std::memory_order_relaxed);
+
+    if (this->m_grown >= 0.0f) {
+        const C44Matrix chest = this->m_rig->m_soft.ChestBone(bones);
+        const C3Vector a = Turn(C3Vector(chest.a0, chest.a1, chest.a2), viewInv), b = Turn(C3Vector(chest.b0, chest.b1, chest.b2), viewInv);
+        const C3Vector c = Turn(C3Vector(chest.c0, chest.c1, chest.c2), viewInv), d = Turn(Sub(C3Vector(chest.d0, chest.d1, chest.d2), home), viewInv);
+        C44Matrix& m = this->m_chest;
+        m.a0 = a.x; m.a1 = a.y; m.a2 = a.z; m.a3 = 0.0f;
+        m.b0 = b.x; m.b1 = b.y; m.b2 = b.z; m.b3 = 0.0f;
+        m.c0 = c.x; m.c1 = c.y; m.c2 = c.z; m.c3 = 0.0f;
+        m.d0 = d.x; m.d1 = d.y; m.d2 = d.z; m.d3 = 1.0f;
+        const float size = m.Determinant();
+        this->m_grown = fabsf(size) > 1.0e-9f ? this->m_grown : -1.0f;
+
+        if (this->m_grown >= 0.0f) {
+            this->m_chestInv = m.Inverse(size);
+        }
     }
 
     for (uint32_t kind = 0; kind < M2ClothRig::Kinds; kind++) {
@@ -504,6 +624,11 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
     const bool legs = (piece.kind == M2ClothRig::Cape || piece.kind == M2ClothRig::Tabard) && !this->m_limbs.empty();
     const C3Vector& wind = this->m_params.wind;
     const uint32_t limbs = static_cast<uint32_t>(this->m_limbs.size() / 2);
+    const bool hair = piece.kind == M2ClothRig::Hair;
+    const bool limitCorrections = hair || piece.kind == M2ClothRig::Cape;
+    auto animatedVelocity = [&](size_t n) {
+        return Add(this->m_velocity, Mul(Sub(cloth.target[n], cloth.before[n]), 1.0f / dt));
+    };
 
     for (uint32_t step = 0; step < steps; step++) {
         const float at = static_cast<float>(step + 1) / steps;
@@ -527,16 +652,19 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
             const float speed = std::min(Length(air), 14.0f);
             const float ripple = stuff.flutter * drag * speed
                 * (sinf(time * (5.0f + 0.7f * speed) - stuff.wave * (node.reach * 6.5f - node.bind.y * 2.0f)) + 0.5f * sinf(time * (8.3f + 0.9f * speed) - stuff.wave * (node.reach * 9.0f + node.bind.y * 5.0f)));
-            const C3Vector animated = Add(this->m_velocity, Mul(Sub(cloth.target[n], cloth.before[n]), 1.0f / dt));
             C3Vector push = Add(Mul(air, slip), Mul(cloth.normal[n], drag * across + ripple));
             push = Add(push, Mul(cloth.tilt[n], weight));
-            push = Add(push, Mul(Sub(animated, v), stuff.damping));
+            push = Add(push, Mul(Sub(animatedVelocity(n), v), stuff.damping));
             v = Add(v, Mul(push, h));
 
             const float spring = stuff.stiffness * weight * kGravity / (std::max(node.reach * scale, stuff.shortest) * strength);
             const C3Vector way = Add(Sub(target, cloth.pos[n]), shift);
             v = Mul(Add(v, Mul(way, spring * h)), 1.0f / (1.0f + spring * h * h));
             cloth.pos[n] = Sub(Add(cloth.pos[n], Mul(v, h)), shift);
+
+            if (limitCorrections) {
+                cloth.speed[n] = v;   // velocity before bend and contact corrections
+            }
         }
 
         auto pull = [&](bool last) {
@@ -663,12 +791,43 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
                 p = Add(anchor, Mul(away, cloth.tether[n] / length));
             }
 
+            // In front of the chest, not in it. What it gives way anyhow comes on top of where the node is (M2SoftRig::Drape).
+            if (this->m_grown >= 0.0f && hair) {
+                const M2SoftRig& soft = this->m_rig->m_soft;
+                const float push = node.push * M2SoftRig::kPush * soft.m_size * this->m_grown;
+                const C3Vector q = Move(p, this->m_chestInv);
+                float front = -1.0e9f, own, here;
+
+                for (const float aside : {0.0f, -kWide, kWide}) {
+                    if (soft.Front(C3Vector(q.x, q.y + aside * soft.m_size, q.z), this->m_grown, here)) {
+                        front = std::max(front, here);
+                    }
+                }
+
+                if (q.x + push < front + kThick * soft.m_size) {
+                    // As far before it as the animation holds it before the chest it was made for: a braid is thick.
+                    const C3Vector t = Move(target, this->m_chestInv);
+                    const float clear = soft.Front(t, 0.0f, own) ? t.x - own : -1.0f;
+                    const bool before = clear > -kBefore * soft.m_size;
+                    const float in = front + std::min(std::max(clear, kSpare * soft.m_size), kThick * soft.m_size) - q.x - push;
+
+                    if (in > 0.0f && in < (before ? kOut : kPast) * soft.m_size) {
+                        p = Add(p, Turn(C3Vector(in, 0.0f, 0.0f), this->m_chest));
+                    }
+                }
+            }
+
             if (p.z < floor) {
                 p.z = std::max(p.z, std::min(floor, target.z));
             }
 
         }
 
+        // Apply visits the cape first. It is already at the end of the frame,
+        // so only match it on the last substep, before limiting strand stretch.
+        if (hair && step + 1 == steps && !this->m_contacts.empty()) {
+            this->SeparateHair(scale);
+        }
         pull(true);
 
         for (size_t n = 0; n < count; n++) {
@@ -679,6 +838,18 @@ void CM2Cloth::Simulate(Moving& cloth, float dt, const C3Vector& movedAll, float
 
             C3Vector& p = cloth.pos[n];
             C3Vector v = Mul(Add(Sub(p, old[n]), shift), 1.0f / h);
+
+            if (limitCorrections) {
+                // A position correction divided by a short step can launch the cloth back the other way.
+                // Keep the corrected position, but only cancel motion into the constraint relative to
+                // the animation. Leave tangential motion alone.
+                const C3Vector& freeVelocity = cloth.speed[n];
+                const C3Vector correction = Sub(v, freeVelocity);
+                const float into = Dot(Sub(animatedVelocity(n), freeVelocity), correction);
+                const float fraction = into / std::max(Dot(correction, correction), 1.0e-12f);
+                v = Add(freeVelocity, Mul(correction, std::clamp(fraction, 0.0f, 1.0f)));
+            }
+
             const float speed = Length(v);
 
             if (speed > kMaxSpeed) {

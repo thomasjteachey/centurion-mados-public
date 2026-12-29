@@ -56,8 +56,13 @@ pointsText:SetPoint("LEFT", pointsShield, "RIGHT", 6, 0);
 points:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT");
 	GameTooltip:SetText("Legacy Points", 1, 1, 1);
-	GameTooltip:AddLine("Your account has earned " .. Legacy.GetEarned() .. ". Each of its characters can spend them, up to "
-		.. Legacy.GetCap() .. ".", nil, nil, nil, true);
+	if ( Legacy.HasTournamentPoints() ) then
+		GameTooltip:AddLine("Tournament mode grants all " .. Legacy.GetCap()
+			.. " perk points. Your account's reward track still uses earned progress.", nil, nil, nil, true);
+	else
+		GameTooltip:AddLine("Your account has earned " .. Legacy.GetEarned() .. ". Each of its characters can spend them, up to "
+			.. Legacy.GetCap() .. ".", nil, nil, nil, true);
+	end
 	GameTooltip:Show();
 end);
 points:SetScript("OnLeave", function()
