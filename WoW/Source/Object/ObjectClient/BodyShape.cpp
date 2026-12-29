@@ -1,6 +1,7 @@
 #include "WoW/Source/Object/ObjectClient/BodyShape.h"
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
@@ -9,7 +10,11 @@
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Model2/M2Soft.h"
+#include "Engine/Source/Base/CDataStore.h"
+#include "Engine/Source/Os/TimeManager.h"
+#include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
+#include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -72,6 +77,55 @@ int32_t Script_QaBodyShape(lua_State* L) {
     lua_pushnumber(L, model->m_bodyShape.load());
     return 5;
 }
+
+// Self-test harness only. MadosQALook([skin, face, beard, size]): the face and size the player's model was put together
+// with, then the four the player's fields hold. With arguments, first hands the client the update packet the server
+// sends when those fields change, through the same code as a real one.
+int32_t Script_QaLook(lua_State* L) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+
+    if (!player || !player->m_characterComponent) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    if (lua_isnumber(L, 4)) {
+        constexpr uint32_t kBytes = 153;        // PLAYER_BYTES, with PLAYER_BYTES_2 after it
+        uint32_t values[2];
+        memcpy(&values[0], player->m_player->m_playerBytes, 4);
+        memcpy(&values[1], player->m_player->m_playerBytes2, 4);
+        uint8_t* look = reinterpret_cast<uint8_t*>(values);
+        look[0] = static_cast<uint8_t>(lua_tonumber(L, 1));
+        look[1] = static_cast<uint8_t>(lua_tonumber(L, 2));
+        look[4] = static_cast<uint8_t>(lua_tonumber(L, 3));
+        look[5] = static_cast<uint8_t>((look[5] & ~7u) | (static_cast<uint32_t>(lua_tonumber(L, 4)) & 7u));
+
+        CDataStore msg;
+        msg.Put(static_cast<uint32_t>(1));      // one object
+        msg.Put(static_cast<uint8_t>(0));       // values only
+        msg.Put(static_cast<uint8_t>(0xFF));    // the whole guid
+        msg.Put(static_cast<uint64_t>(player->m_obj->m_guid.m_guid));
+        msg.Put(static_cast<uint8_t>(kBytes / 32 + 1));
+
+        for (uint32_t i = 0; i <= kBytes / 32; i++) {
+            msg.Put(static_cast<uint32_t>(i == kBytes / 32 ? 3u << (kBytes % 32) : 0u));
+        }
+
+        msg.Put(values[0]);
+        msg.Put(values[1]);
+        msg.Finalize();
+        Packet_SMSG_UPDATE_OBJECT(nullptr, SMSG_UPDATE_OBJECT, OsGetAsyncTimeMs(), &msg);
+    }
+
+    const auto& drawn = player->m_characterComponent->m_data.m_preferences;
+    lua_pushnumber(L, drawn.m_faceId);
+    lua_pushnumber(L, drawn.m_bodyShape);
+    lua_pushnumber(L, player->m_player->m_playerBytes[0]);
+    lua_pushnumber(L, player->m_player->m_playerBytes[1]);
+    lua_pushnumber(L, player->m_player->m_playerBytes2[0]);
+    lua_pushnumber(L, player->m_player->m_playerBytes2[1] & 7u);
+    return 6;
+}
 #endif
 
 }
@@ -90,5 +144,6 @@ void BodyShape::RegisterCVars() {
 void BodyShape::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQABodyShape", &Script_QaBodyShape);
+    FrameScript_RegisterFunction("MadosQALook", &Script_QaLook);
 #endif
 }
