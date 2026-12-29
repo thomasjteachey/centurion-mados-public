@@ -221,4 +221,74 @@ cmd("last")
 assert(not output():find("grounded before hop",1,true))
 print=show
 print("Forever partial, restricted and available data passed")
+
+-- Exercise the per-frame HUD with no access to speed, position or yaw.
+local recorder=timer
+local hud, clicks, air = nil,0,false
+local function noop() end
+local function region()
+    return {SetPoint=noop,SetAllPoints=noop,SetTextColor=noop,SetColorTexture=noop,
+        SetSize=function(self,w,h) assert(w>=1 and w<=286) end,
+        SetText=function(self,text) self.text=text end}
+end
+function CreateFrame()
+    hud=region()
+    hud.Show,hud.Hide,hud.SetScript=recorder.Show,recorder.Hide,recorder.SetScript
+    hud.CreateTexture=region
+    function hud:CreateFontString()
+        local font=region()
+        if not self.title then self.title=font else self.note=font end
+        return font
+    end
+    return hud
+end
+function IsFalling() return air end
+SOUNDKIT={IG_MAINMENU_OPTION_CHECKBOX_ON=7}
+function PlaySound(id) assert(id==7) clicks=clicks+1 end
+local function tick(t,v,expected)
+    now,air=t,v
+    hud:OnUpdate()
+    assert(hud.title.text:find(expected,1,true),hud.title.text)
+end
+cmd("coach")
+assert(hud.visible and not recorder.visible)
+tick(5,false,"Ready")
+tick(5.1,true,"Airborne")
+tick(5.5,false,"Landed")
+assert(clicks==0 and hud.note.text:find("400 ms"))
+cmd("mark")
+cmd("target -1")
+cmd("sound")
+tick(5.51,true,"Airborne")
+assert(hud.note.text:find("Ground gap  10 ms") and hud.note.text:find("Target  400 ms"))
+tick(5.78,true,"Airborne")
+assert(clicks==0)
+tick(5.79,true,"Get ready")
+tick(5.92,true,"Still airborne")
+tick(5.95,false,"Landed")
+assert(clicks==1)
+cmd("clear")
+tick(6.2,true,"Airborne")
+tick(6.3,secret,"Timing unavailable")
+tick(6.4,true,"Already airborne")
+tick(6.5,false,"Ready")
+assert(clicks==1)
+cmd("start hgy")
+tick(6.6,true,"Airborne")
+recorder:OnUpdate()
+tick(7,false,"Landed")
+recorder:OnUpdate()
+cmd("stop")
+assert(clicks==2 and hud.visible and not recorder.visible and #WarsongJumpLogDB==5)
+tick(8,false,"Last air   400 ms")
+cmd("target 620")
+tick(8.02,true,"Airborne")
+assert(hud.note.text:find("620 ms"))
+cmd("coach")
+assert(not hud.visible)
+cmd("coach")
+assert(hud.title.text=="Already airborne")
+recorder:OnEvent()
+assert(not hud.visible)
+print("Forever live contact, 10 ms gap, target cue, missing data and simultaneous recording passed")
 """)
