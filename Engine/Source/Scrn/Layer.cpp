@@ -16,6 +16,7 @@
 #include "Engine/Source/Images/ImageWriter.h"
 #include "Engine/Source/Images/tga.h"
 #include "Engine/Source/Base/Handle.h"
+#include "Engine/Source/Os/OsClipboard.h"
 #include "Engine/Source/Os/OsFile.h"
 #include "Engine/Source/Os/System.h"
 #include "Engine/Source/Os/Time.h"
@@ -48,6 +49,7 @@ struct ScreenshotRequest {
     void (*callback)(int32_t);
     uint8_t stamp[128]; // ImageWriter's maximum. GetClientStamp reuses its buffer.
     uint32_t size;
+    bool copyToClipboard;
 };
 
 struct ScreenshotJpeg {
@@ -92,6 +94,7 @@ static void StartScreenshotWrite() {
 // VERIFY: cbcfc981 auto
 // OFFSET: 0x004A8460
 static int32_t OnIdle(const void* data, void* param) {
+    OsClipboardRetryImage();
     s_elapsedSec += static_cast<const EVENT_DATA_IDLE*>(data)->m_elapsedSec;
 
     if (s_write.valid() && s_write.wait_for(std::chrono::seconds(0)) != std::future_status::timeout) {
@@ -155,6 +158,7 @@ void ScrnScreenshot(void (*callback)(int32_t success), uint8_t* data, uint32_t s
         return;
     }
     request.callback = callback;
+    request.copyToClipboard = EventIsDispatchingKey(KEY_PRINTSCREEN);
     request.size = size;
     if (size) {
         std::memcpy(request.stamp, data, size);
@@ -170,6 +174,12 @@ static void CaptureScreen(ScreenshotRequest const& request) {
     if (!pixels || !width || !height) {
         request.callback(0);
         return;
+    }
+
+    // Copy the raw frame before the JPEG worker embeds data or the device
+    // releases it. Clipboard availability never determines file-save success.
+    if (request.copyToClipboard) {
+        OsClipboardPutImage(g_theGxDevicePtr->DeviceWindow(), pixels, width, height);
     }
 
     OsCreateDirectory("Screenshots", 0);
@@ -365,6 +375,7 @@ void ILayerDestroy() {
     EventUnregister(EVENT_ID_IDLE, OnIdle);
     EventUnregister(EVENT_ID_PAINT, OnPaint);
     // Finish captured frames before teardown without calling a destroyed UI.
+    OsClipboardCancelImage();
     s_requests.clear();
     if (s_write.valid()) {
         s_write.get();
