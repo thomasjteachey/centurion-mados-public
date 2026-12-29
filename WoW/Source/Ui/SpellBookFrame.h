@@ -84,7 +84,7 @@ class CGSpellBook {
     static void ShutdownGame();
     static void MakeKnownSpellModelsLocal();
     static int32_t GetSkinningSpell(const CGObject_C* object);
-    static void ReplaceSpell(int32_t oldSpell, int32_t newSpell);
+    static bool ReplaceSpell(int32_t oldSpell, int32_t newSpell);
     static void DelKnownSpell(int32_t spellId, int32_t notify);
     static void SendCompanionUpdate(int32_t type);
     static int32_t GetSpellRankOrLevel(const SpellRec* spell);

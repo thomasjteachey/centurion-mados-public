@@ -1808,9 +1808,16 @@ int32_t IsValidSpell(const char* name, int32_t* petSpell) {
 
 // VERIFY: 5b1aa4c6 auto
 // OFFSET: 0x00542EB0
-void CGSpellBook::ReplaceSpell(int32_t oldSpell, int32_t newSpell) {
+bool CGSpellBook::ReplaceSpell(int32_t oldSpell, int32_t newSpell) {
+    // Several ranks can be replaced by the same spell. Retire each old
+    // rank, but only add and announce the destination once.
     CGSpellBook::DelKnownSpell(oldSpell, 1);
+    if (HasSpell(static_cast<uint32_t>(newSpell))) {
+        return false;
+    }
+
     CGSpellBook::AddKnownSpell(newSpell, 1, oldSpell);
+    return true;
 }
 
 // VERIFY: bd1e6229 auto

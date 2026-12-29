@@ -4405,14 +4405,20 @@ int32_t Packet_SMSG_SUPERCEDED_SPELL(void* param, NETMESSAGE msgId, uint32_t tim
         PrefetchSpellVisuals(newSpellId);
     }
 
+    if (oldSpellId == newSpellId) {
+        return 1;
+    }
+
     CGActionBar::ReplaceSpell(oldSpellId, newSpellId);
-    CGSpellBook::ReplaceSpell(oldSpellId, newSpellId);
+    const bool learned = CGSpellBook::ReplaceSpell(oldSpellId, newSpellId);
     ClickBindings::ReplaceSpell(oldSpellId, newSpellId);
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
 
     if (player) {
         player->DelKnownSpell(oldSpellId, 1);
-        player->AddKnownSpell(newSpellId, 0, 0, 0);
+        if (learned) {
+            player->AddKnownSpell(newSpellId, 0, 0, 0);
+        }
         CGClassTrainer::RefreshList();
         return 1;
     }
@@ -4786,6 +4792,12 @@ void CGPlayer_C::AddKnownSpell(int32_t spellId, int32_t a2, int32_t a3, int32_t 
     }
 
     if (a4) {
+        // Login and live learns can repeat a spell already delivered by a
+        // rank replacement. Skip player caches and action bar changes too.
+        if (HasSpell(static_cast<uint32_t>(spellId))) {
+            return;
+        }
+
         if (a3) {
             CGActionBar::ReplaceSpell(0, spellId);
         }
