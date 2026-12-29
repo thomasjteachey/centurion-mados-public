@@ -16293,7 +16293,7 @@ bool CGUnit_C::CheckAndReportSpellInhibitFlags(PendingSpellCast* cast, const Spe
     }
 
     if (spell->m_attributes & 0xC000) {
-        if (this->IsOutdoors()) {
+        if (World::QueryOutdoors(this->m_worldObject, spell->m_id)) {
             if (spell->m_attributes & 0x4000) {
                 Spell_C_SpellFailed(cast, spell, 90, -1, -1, false);
                 return false;
