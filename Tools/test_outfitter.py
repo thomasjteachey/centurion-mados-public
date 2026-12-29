@@ -13,8 +13,9 @@ function methods:CreateTexture() return CreateFrame() end
 function methods:CreateFontString() return CreateFrame() end
 function methods:SetText(text) self.text = text end
 function methods:SetScript(script, f) self[script] = f end
-function methods:SetChecked(value) self.checked = value end
-function methods:GetChecked() return self.checked end
+function methods:ClearAllPoints() self.x = nil end
+function methods:SetPoint(_, x, y) self.x, self.y = x, y end
+function GetTalentTabInfo() return "Spec", "icon" end
 function methods:Enable() self.disabled = false end
 function methods:Disable() self.disabled = true end
 function methods:IsShown() return self.shown end
@@ -35,6 +36,7 @@ function CreateFrame(_, name)
 end
 function StaticPopup_Show(dialog, message, _, data)
     popup = {def=StaticPopupDialogs[dialog], data=data, message=message}
+    return popup
 end
 function StaticPopup_Hide() popup = nil end
 function GetGossipOptions() return unpack(entries) end
@@ -43,104 +45,113 @@ function CloseGossip() closed = true end
 """
 
 TEST = """
-local f = CenturionOutfitter
-local function show(id) f:OnEvent("CENTURION_OUTFITTER_SHOW", id) end
-entries = {"Keep talents - Combat","tabard", "Assassination (31/8/12) - Mutilate","trainer",
-           "Combat","trainer","Subtlety","trainer","Never mind.","gossip"}
+local f, equip, respec = CenturionOutfitter, CenturionOutfitterEquip, CenturionOutfitterRespec
+local focus, faction = CenturionOutfitterFocus, CenturionOutfitterFaction
+local function show(id, active)
+    sent = nil
+    entries = {"Assassination (31/8/12) - Mutilate","trainer", "Combat (8/31/12) - Test","tabard",
+               "Subtlety (8/12/31) - Test","trainer", "Preset already active", active and "gossip" or "trainer"}
+    for i = 1, 14 do
+        table.insert(entries, "Sources / "..(i > 7 and "Stamina" or "Damage").." / Hit 49 of 50")
+        table.insert(entries, "tabard")
+    end
+    table.insert(entries, "Switch faction")
+    table.insert(entries, "tabard")
+    table.insert(entries, "Exit")
+    table.insert(entries, "gossip")
+    f:OnEvent("CENTURION_OUTFITTER_SHOW", id)
+end
 show(0)
-assert(f.shown and not sent)
+assert(f.shown and not sent and equip.index==11 and not respec.disabled)
+assert(CenturionOutfitterBuild1.line.shown and not CenturionOutfitterBuild2.line.shown)
 CenturionOutfitterBuild2:OnClick()
 assert(sent[1]==2 and not sent[2])
-entries={}
-for i=1,14 do
-    table.insert(entries, "All sources / Damage / Hit 50 of 50")
-    table.insert(entries, "tabard")
-end
-entries[29], entries[30] = "Back", "gossip"
-entries[31], entries[32] = "Use Horde Rank 13 armor", "tabard"
-sent = nil
+show(1, true)
+assert(respec.disabled and not equip.disabled)
+assert(focus.thumb.x==3 and faction.thumb.x==3)
+focus:OnClick()
+assert(focus.thumb.x==23 and equip.index==18)
+CenturionOutfitterFocusLeft:OnClick()
+assert(focus.thumb.x==3 and equip.index==11)
+CenturionOutfitterFocusRight:OnClick()
+CenturionOutfitterFactionRight:OnClick()
+assert(sent[1]==19 and not sent[2])
 show(4)
-local apply = CenturionOutfitterApply
-assert(apply.index==7 and apply.text=="Respec and equip")
-for mask=0,7 do
-    for i=1,3 do
-        local box = _G["CenturionOutfitterSource"..i]
-        box:SetChecked(math.floor(mask / 2^(i-1))%2==1)
-        box:OnClick()
-    end
-    if math.floor(mask/2)%2 == 0 then
-        assert(CenturionOutfitterHorde.disabled and CenturionOutfitterAlliance.disabled)
-    else
-        assert(not CenturionOutfitterHorde.disabled and CenturionOutfitterAlliance.disabled)
-    end
-    CenturionOutfitterOutput:OnClick()
-    if mask==0 then
-        assert(apply.disabled and not apply.index)
-    else
-        assert(not apply.disabled and apply.index==mask)
-        CenturionOutfitterStamina:OnClick()
-        assert(apply.index==mask+7)
+assert(faction.thumb.x==23 and focus.thumb.x==23 and equip.index==18)
+faction:OnClick()
+assert(sent[1]==19 and not sent[2])
+show(0)
+for id=0,5 do
+    for lean=0,1 do
+        for mask=0,7 do
+            show(id)
+            if focus.value ~= (lean==1) then focus:OnClick() end
+            for i=1,3 do
+                local src = _G["CenturionOutfitterSource"..i]
+                local on = math.floor(mask/2^(i-1))%2==1
+                if src.on ~= on then src:OnClick() end
+                assert(src.thumb.x==(on and 23 or 3))
+            end
+            assert(faction.disabled == (mask%4 < 2))
+            if faction.disabled then faction:OnClick() end
+            assert(not sent)
+            equip:OnClick()
+            if mask==0 then
+                assert(equip.disabled and not popup and not respec.disabled)
+                respec:OnClick()
+                assert(popup.message:find("active talents") and not popup.message:find("destroyed"))
+                popup.def.OnAccept(popup)
+                assert(sent[1]==4 and sent[2])
+            else
+                assert(not equip.disabled and popup.message:find("permanently destroyed"))
+                popup.def.OnAccept(popup)
+                assert(sent[1]==4+mask+7*lean and sent[2])
+                respec:OnClick()
+                assert(not popup)
+            end
+        end
     end
 end
-apply:OnClick()
-assert(not sent and popup.message:find("Mutilate") and popup.def.text:find("permanently destroyed"))
+show(0)
+equip:OnClick()
+local old = popup
+focus:OnClick()
+old.def.OnAccept(old)
+assert(not sent and not popup)
+equip:OnClick()
 popup.def.OnCancel(popup)
 popup.def.OnAccept(popup)
 assert(not sent)
-apply:OnClick()
-local old = popup
-f:OnEvent("GOSSIP_CLOSED")
+respec:OnClick()
+old = popup
+show(3)
 old.def.OnAccept(old)
-assert(not sent and not f.shown and not closed)
-entries={"Assassination (31/8/12) - Mutilate","trainer","Never mind.","gossip"}
-show(0)
-CenturionOutfitterBuild1:OnClick()
-entries={}
-for i=1,14 do
-    table.insert(entries, "All sources / Damage / Hit 50 of 50")
-    table.insert(entries, "tabard")
-end
-entries[29], entries[30] = "Back", "gossip"
-entries[31], entries[32] = "Use Horde Rank 13 armor", "tabard"
-show(4)
-apply:OnClick()
-popup.def.OnAccept(popup)
-assert(sent[1]==14 and sent[2])
-show(1)
-CenturionOutfitterHorde:OnClick()
-assert(sent[1]==16 and not sent[2] and apply.disabled)
-show(7)
-assert(apply.text=="Equip gear" and apply.index==14)
-assert(CenturionOutfitterHorde.disabled and not CenturionOutfitterAlliance.disabled)
-CenturionOutfitterAlliance:OnClick()
-assert(sent[1]==16 and not sent[2])
-show(10)
-assert(apply.text=="Respec and equip" and apply.index==14)
-CenturionOutfitterBack:OnClick()
-assert(sent[1]==15 and not sent[2])
-entries[1]="Honor / Healing / Unavailable"
-show(1)
-CenturionOutfitterOutput:OnClick()
-assert(CenturionOutfitterOutput.text:find("Healing") and apply.text=="Equip gear")
-entries[13]="All sources / Healing / Unavailable"
-show(1)
-assert(apply.disabled)
-f:Hide()
-assert(closed)
-entries={"Arms","trainer","Fury","trainer","Protection","trainer","Never mind.","gossip"}
-show(0)
-assert(CenturionOutfitterBuild3.shown and not CenturionOutfitterBuild4.shown)
+assert(not sent)
+entries[2*equip.index] = "gossip"
+f:OnEvent("CENTURION_OUTFITTER_SHOW", 3)
+assert(equip.disabled and not respec.disabled)
+respec:OnClick()
+assert(popup.message:find("Mutilate"))
+old = popup
 f:OnEvent("GOSSIP_SHOW")
+old.def.OnAccept(old)
+assert(not f.shown and not sent and not closed)
+show(2)
+equip:OnClick()
+f:Hide()
+assert(closed and not popup)
+show(5)
+f:OnEvent("GOSSIP_CLOSED")
 assert(not f.shown)
 """
 
 if __name__ == "__main__":
     assert (GAME / "LoadOrder.txt").read_text().splitlines().count(MODULE) == 1
     assert "EVENT(CENTURION_OUTFITTER_SHOW, 763)" in (UI / "Types.h").read_text()
-    assert "m_entryID == 920215" in (UI / "GossipInfo.cpp").read_text()
-    assert "outfitter + 12" in (UI / "GossipInfo.cpp").read_text()
-    assert "outfitter = 9202150" in (UI / "GossipInfo.cpp").read_text()
+    gossip = (UI / "GossipInfo.cpp").read_text()
+    assert "m_entryID == 920215" in gossip and "m_gossipID < outfitter + 6" in gossip
+    assert "outfitter = 9202171" in gossip
     lua = LuaRuntime()
     for script in (STUB, (GAME / MODULE).read_text(), TEST):
         lua.execute(script)
-    print("Passed build picker, 14 options, both armor styles, empty/unavailable, confirm, cancel, stale popup, back and close.")
+    print("Passed 96 spec/faction/source/priority combinations, switches, confirmations, cancellation and close.")

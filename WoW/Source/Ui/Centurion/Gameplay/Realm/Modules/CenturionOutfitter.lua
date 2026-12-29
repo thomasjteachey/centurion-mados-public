@@ -1,9 +1,9 @@
--- Bram's two gossip pages. Only the final, confirmed selection changes the character.
-local event = "CENTURION_OUTFITTER_SHOW"
-local dialog = "CENTURION_OUTFITTER_EQUIP"
+-- Bram Ironfit. The server supplies three previews, a talent action, fourteen
+-- gear actions, a faction switch and an exit. Only the two actions need confirmation.
+local event, dialog = "CENTURION_OUTFITTER_SHOW", "CENTURION_OUTFITTER_CONFIRM"
 local frame = CreateFrame("Frame", "CenturionOutfitter", UIParent)
 frame:Hide()
-frame:SetSize(416, 446)
+frame:SetSize(486, 450)
 frame:SetPoint("CENTER")
 frame:SetFrameStrata("HIGH")
 frame:SetClampedToScreen(true)
@@ -12,207 +12,243 @@ frame:SetMovable(true)
 frame:RegisterForDrag("LeftButton")
 frame:SetScript("OnDragStart", frame.StartMoving)
 frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-frame:SetBackdrop({
-    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-    tile = true, tileSize = 32, edgeSize = 32,
-    insets = {left=11, right=11, top=11, bottom=11},
-})
+frame:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize=32})
 table.insert(UISpecialFrames, "CenturionOutfitter")
 
-local function label(parent, font, x, y, width, text)
+local function rect(parent, layer, x, y, w, h, r, g, b, a)
+    local tex = parent:CreateTexture(nil, layer)
+    tex:SetPoint("TOPLEFT", x, -y)
+    tex:SetSize(w, h)
+    tex:SetTexture(r, g, b, a or 1)
+    return tex
+end
+
+local function label(parent, font, x, y, width, text, align)
     local f = parent:CreateFontString(nil, "OVERLAY", font)
     f:SetPoint("TOPLEFT", x, -y)
     f:SetWidth(width)
-    f:SetJustifyH("LEFT")
+    f:SetJustifyH(align or "LEFT")
     f:SetText(text)
     return f
 end
 
-local function line(y)
-    local bar = frame:CreateTexture(nil, "ARTWORK")
-    bar:SetSize(356, 1)
-    bar:SetPoint("TOPLEFT", 30, -y)
-    bar:SetTexture(.85, .67, .32, .45)
-end
-
-local function button(parent, name, x, y, width, text)
-    local b = CreateFrame("Button", name, parent, "UIPanelButtonTemplate")
-    b:SetSize(width, 28)
+local function button(name, x, y, w, h, action)
+    local b = CreateFrame("Button", "CenturionOutfitter"..name, frame, action and "UIPanelButtonTemplate" or nil)
     b:SetPoint("TOPLEFT", x, -y)
-    b:SetText(text)
+    b:SetSize(w, h)
+    if action then
+        b:SetText(action)
+    else
+        rect(b, "HIGHLIGHT", 0, 0, w, h, 1, .88, .58, .09)
+    end
     return b
 end
 
+local page, entries, pending, waiting
+local tabs, sources = {}, {}
+local stamina = false
+local function clearPrompt()
+    pending = nil
+    StaticPopup_Hide(dialog)
+end
+
+local function send(index, confirmed)
+    if waiting or not page then return end
+    clearPrompt()
+    waiting = true
+    SelectGossipOption(index, nil, confirmed)
+end
+
+rect(frame, "BACKGROUND", 11, 11, 464, 428, .055, .064, .085)
+rect(frame, "ARTWORK", 12, 12, 462, 57, .108, .119, .147)
+rect(frame, "ARTWORK", 12, 69, 462, 1, .53, .41, .21)
 local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
 close:SetPoint("TOPRIGHT", -8, -8)
 close:SetScript("OnClick", function() frame:Hide() end)
-local icon = frame:CreateTexture(nil, "ARTWORK")
+local icon = rect(frame, "ARTWORK", 28, 22, 36, 36, 1, 1, 1)
 icon:SetTexture("Interface\\Icons\\Trade_BlackSmithing")
-icon:SetSize(42, 42)
-icon:SetPoint("TOPLEFT", 30, -23)
-icon:SetTexCoord(.07,.93,.07,.93)
-label(frame, "GameFontNormalLarge", 84, 25, 260, "Bram Ironfit")
-label(frame, "GameFontHighlightSmall", 85, 48, 265, "Level 60 PvP outfitter   |cff9ae6a3Free|r")
-line(78)
+icon:SetTexCoord(.07, .93, .07, .93)
+label(frame, "GameFontNormalLarge", 76, 23, 255, "Bram Ironfit")
+local active = label(frame, "GameFontHighlightSmall", 77, 44, 335, "")
 
-local function page()
-    local p = CreateFrame("Frame", nil, frame)
-    p:SetAllPoints()
-    return p
-end
-
-local picker, gear = page(), page()
-local rows, options, checks = {}, {}, {}
-local selected, pageID, pending
-local stamina = false
-label(picker, "GameFontNormal", 30, 95, 350, "Choose a build")
-label(picker, "GameFontHighlightSmall", 30, 115, 355, "Every preset includes gear and enchants for that build.")
-label(picker, "GameFontHighlight", 30, 364, 350,
-    "Next, choose your gear sources and stat preference. You can review your choice before equipping anything.")
-for i = 1, 4 do
-    local row = CreateFrame("Button", "CenturionOutfitterBuild"..i, picker)
-    rows[i] = row
-    row:SetSize(356, 45)
-    row:SetPoint("TOPLEFT", 30, -139 - (i-1)*50)
-    local bg = row:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetTexture(.34, .27, .14, .43)
-    local hover = row:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetTexture(1, .78, .31, .17)
-    row.title = label(row, "GameFontNormal", 12, 7, 310, "")
-    row.detail = label(row, "GameFontHighlightSmall", 12, 25, 310, "")
-    label(row, "GameFontNormalLarge", 331, 12, 20, ">")
-    row:SetScript("OnClick", function()
-        selected = row.choice
-        SelectGossipOption(i)
+for i = 1, 3 do
+    local tab = button("Build"..i, 27 + (i-1)*146, 84, 140, 36)
+    tabs[i] = tab
+    tab.bg = rect(tab, "BACKGROUND", 0, 0, 140, 36, .1, .12, .15)
+    tab.line = rect(tab, "ARTWORK", 0, 34, 140, 2, 1, .74, .25)
+    tab.icon = rect(tab, "ARTWORK", 8, 7, 22, 22, 1, 1, 1)
+    tab.icon:SetTexCoord(.07, .93, .07, .93)
+    tab.title = label(tab, "GameFontHighlight", 35, 12, 101, "", "CENTER")
+    tab:SetScript("OnClick", function()
+        if page and page % 3 + 1 ~= i then send(i) end
     end)
 end
 
-local heading = label(gear, "GameFontNormal", 30, 94, 357, "")
-label(gear, "GameFontHighlightSmall", 30, 126, 355, "ALLOWED SOURCES")
-label(gear, "GameFontHighlightSmall", 30, 198, 355, "STAT PREFERENCE")
-local output = button(gear, "CenturionOutfitterOutput", 30, 217, 175, "Damage")
-local health = button(gear, "CenturionOutfitterStamina", 211, 217, 175, "Stamina")
-local armorLabel = label(gear, "GameFontHighlightSmall", 30, 261, 355, "RANK 13 ARMOR")
-local divider = gear:CreateTexture(nil, "ARTWORK")
-divider:SetSize(356, 1)
-divider:SetPoint("TOPLEFT", 30, -406)
-divider:SetTexture(.85, .67, .32, .45)
-local alliance = button(gear, "CenturionOutfitterAlliance", 30, 280, 175, "Alliance")
-local horde = button(gear, "CenturionOutfitterHorde", 211, 280, 175, "Horde")
-local summary = label(gear, "GameFontNormal", 30, 324, 352, "")
-local detail = label(gear, "GameFontHighlightSmall", 30, 361, 352, "")
-label(gear, "GameFontNormalSmall", 30, 422, 352,
-    "|cffffb580Replaced equipment is permanently destroyed. Move anything you want to keep into your bags first.|r")
-local back = button(gear, "CenturionOutfitterBack", 30, 457, 105, "Back")
-local apply = button(gear, "CenturionOutfitterApply", 149, 457, 237, "Equip")
-back:SetScript("OnClick", function()
-    pending = nil
-    StaticPopup_Hide(dialog)
-    SelectGossipOption(15)
-end)
+local talents = label(frame, "GameFontHighlight", 29, 136, 292, "")
+local detail = label(frame, "GameFontHighlightSmall", 29, 155, 292, "")
+local respec = button("Respec", 325, 135, 134, 30, "Respec")
+rect(frame, "ARTWORK", 27, 183, 432, 1, .28, .26, .22)
+label(frame, "GameFontNormal", 28, 198, 210, "Gear sources")
 
-local function respec()
-    return (pageID - 1) % 6 >= 3
-end
-
-local function switchArmor()
-    pending = nil
-    StaticPopup_Hide(dialog)
-    alliance:Disable()
-    horde:Disable()
-    apply.index = nil
-    apply:Disable()
-    SelectGossipOption(16)
-end
-alliance:SetScript("OnClick", switchArmor)
-horde:SetScript("OnClick", switchArmor)
-
-local function refresh()
-    if pending then
-        pending = nil
-        StaticPopup_Hide(dialog)
+-- Use horizontal strips so the rounded ends don't depend on a client texture pack.
+local function capsule(parent, layer, x, y, width, height)
+    local strips = {}
+    local function strip(inset, top, h)
+        strips[#strips+1] = rect(parent, layer, x+inset, y+top, width-2*inset, h, 1, 1, 1)
     end
-    -- Server order is 7 non-empty source masks, then the same 7 for stamina.
-    local mask = 0
-    for i, check in ipairs(checks) do
-        if check:GetChecked() then mask = mask + 2^(i-1) end
+    for i, inset in ipairs({5, 3, 2, 1}) do
+        strip(inset, i-1, 1)
+        strip(inset, height-i, 1)
     end
-    local useHorde = pageID > 6
-    alliance:SetText(useHorde and "Alliance" or "|cff78bdff> Alliance|r")
-    horde:SetText(useHorde and "|cffff8974> Horde|r" or "Horde")
-    alliance:Disable()
-    horde:Disable()
-    if checks[2]:GetChecked() then
-        armorLabel:SetText("RANK 13 ARMOR")
-        if useHorde then alliance:Enable() else horde:Enable() end
-    else
-        armorLabel:SetText("RANK 13 ARMOR   /   Requires honor gear")
-    end
-    local index = mask + (stamina and 7 or 0)
-    local choice = mask > 0 and options[index]
-    local healing = options[1]:find(" / Healing / ", 1, true)
-    output:SetText((not stamina and "|cffffd35a> " or "") .. (healing and "Healing" or "Damage") .. "|r")
-    health:SetText((stamina and "|cffffd35a> " or "") .. "Stamina|r")
-    summary:SetText(choice or "Select at least one source.")
-    apply.index = nil
-    apply:Disable()
-    if not choice then
-        detail:SetText("")
-    elseif choice:find("Unavailable", 1, true) then
-        detail:SetText("Check your weapon training or enable another source.")
-    else
-        apply.index = index
-        apply:Enable()
-        detail:SetText(healing and "Healing builds prioritize throughput and mana over hit." or
-            "Gear hit rating toward the same-level PvP target after talents. A limited pool may fall short.")
+    strip(0, 4, height-8)
+    return function(r, g, b)
+        for _, tex in ipairs(strips) do tex:SetTexture(r, g, b, 1) end
     end
 end
 
+local function switch(name, x, y, width)
+    local b = button(name, x, y, width, 30)
+    local track = capsule(b, "BACKGROUND", 0, 5, 40, 20)
+    b.thumb = CreateFrame("Frame", nil, b)
+    b.thumb:SetSize(14, 14)
+    local knob = capsule(b.thumb, "ARTWORK", 0, 0, 14, 14)
+    knob(1, .96, .85)
+    function b:Paint(right, r, g, blue)
+        track(r, g, blue)
+        self.thumb:ClearAllPoints()
+        self.thumb:SetPoint("TOPLEFT", right and 23 or 3, -8)
+    end
+    return b
+end
+
+local refresh
 for i, name in ipairs({"Raids", "Honor gear", "Dungeons"}) do
-    local box = CreateFrame("CheckButton", "CenturionOutfitterSource"..i, gear, "UICheckButtonTemplate")
-    box:SetPoint("TOPLEFT", 25 + (i-1)*120, -147)
-    box:SetSize(29, 29)
-    box:SetChecked(true)
-    box:SetHitRectInsets(0, -82, 0, 0)
-    label(box, "GameFontHighlight", 30, 8, 87, name)
-    box:SetScript("OnClick", refresh)
-    checks[i] = box
+    local b = switch("Source"..i, 28 + (i-1)*146, 219, 139)
+    sources[i] = b
+    b.on = true
+    b.title = label(b, "GameFontHighlight", 49, 9, 90, name)
+    b:SetScript("OnClick", function()
+        if not page or waiting then return end
+        b.on = not b.on
+        refresh()
+    end)
 end
-output:SetScript("OnClick", function() stamina = false refresh() end)
-health:SetScript("OnClick", function() stamina = true refresh() end)
+
+-- Both labels are direct targets. The switch between them flips the choice.
+local function choice(name, y, caption, first, second, change)
+    label(frame, "GameFontNormal", 28, y+9, 130, caption)
+    local left = button(name.."Left", 160, y, 114, 30)
+    local right = button(name.."Right", 334, y, 124, 30)
+    local b = switch(name, 284, y, 40)
+    b.left = label(left, "GameFontHighlight", 0, 9, 110, first, "RIGHT")
+    b.right = label(right, "GameFontHighlight", 4, 9, 116, second)
+    local function choose(value)
+        if page and not waiting and b.enabled and b.value ~= value then change(value) end
+    end
+    left:SetScript("OnClick", function() choose(false) end)
+    right:SetScript("OnClick", function() choose(true) end)
+    b:SetScript("OnClick", function() choose(not b.value) end)
+    function b:Update(value, enabled, r, g, blue)
+        self.value, self.enabled = value, enabled
+        self:Paint(value, r, g, blue)
+        self.left:SetTextColor(.6, .63, .68)
+        self.right:SetTextColor(.6, .63, .68)
+        local selected = value and self.right or self.left
+        selected:SetTextColor(1, .92, .68)
+        for _, control in ipairs({left, self, right}) do
+            control:SetAlpha(enabled and 1 or .4)
+            if enabled then control:Enable() else control:Disable() end
+        end
+    end
+    return b
+end
+
+local focus = choice("Focus", 261, "Stat priority", "Damage", "Stamina", function(value)
+    stamina = value
+    refresh()
+end)
+local faction = choice("Faction", 297, "Honor faction", "Alliance", "Horde", function() send(19) end)
+rect(frame, "ARTWORK", 27, 339, 432, 1, .28, .26, .22)
+local status = label(frame, "GameFontHighlight", 29, 355, 430, "")
+local warning = label(frame, "GameFontHighlightSmall", 29, 389, 255,
+    "Replaced gear is destroyed. Move items you want to keep into your bags first.")
+warning:SetTextColor(1, .72, .46)
+local equip = button("Equip", 293, 383, 166, 38, "Equip BiS")
+
+refresh = function()
+    clearPrompt()
+    local mask = 0
+    for i, b in ipairs(sources) do
+        if b.on then
+            mask = mask + 2^(i-1)
+            b:Paint(true, .08, .48, .35)
+            b.title:SetTextColor(.96, .97, 1)
+        else
+            b:Paint(false, .21, .24, .28)
+            b.title:SetTextColor(.61, .64, .69)
+        end
+    end
+    focus.left:SetText(entries[9]:find(" / Healing", 1, true) and "Healing" or "Damage")
+    focus:Update(stamina, true, .59, .4, .12)
+    if page >= 3 then
+        faction:Update(true, sources[2].on, .68, .17, .14)
+    else
+        faction:Update(false, sources[2].on, .13, .35, .7)
+    end
+    local index = 4 + mask + (stamina and 7 or 0)
+    if mask > 0 and entries[2*index] == "tabard" then
+        equip.index = index
+        equip:Enable()
+        local hit = entries[2*index-1]:match(" / [^/]+ / ([^/]+)")
+        local rating, target = (hit or ""):match("Hit (%d+) of (%d+)")
+        if rating then
+            hit = "Hit rating with current talents    |cffffd477"..rating.." / "..target.."|r"
+        elseif hit == "Healing priority" then
+            hit = "Healing sets have no hit target."
+        end
+        status:SetText(hit or "")
+    else
+        equip.index = nil
+        equip:Disable()
+        status:SetText(mask == 0 and "Choose at least one gear source." or "No usable set with these sources.")
+    end
+end
 
 StaticPopupDialogs[dialog] = {
-    text = "%s\n\n|cffffb580Replaced gear, including any displaced off-hand, will be permanently destroyed. Move anything you want to keep into your bags first.|r",
-    button1 = "Confirm", button2 = CANCEL, timeout = 0, hideOnEscape = true,
+    text = "%s", button1 = "Confirm", button2 = CANCEL, timeout = 0, hideOnEscape = true,
     OnAccept = function(self)
-        if pending and pending == self.data and frame:IsShown() and pageID == pending.page and
-                apply.index == pending.index then
+        if pending and pending == self.data and frame:IsShown() and pending.page == page then
             local index = pending.index
             pending = nil
-            apply:Disable()
-            SelectGossipOption(index, nil, true)
+            if (index == 4 and entries[8] == "trainer") or index == equip.index then send(index, true) end
         end
     end,
-    OnCancel = function() pending = nil end,
+    OnCancel = function(self)
+        if pending == self.data then pending = nil end
+    end,
 }
-apply:SetScript("OnClick", function()
-    if not apply.index then return end
-    local prompt = respec() and "Replace active talents and equip gear?" or "Keep talents and equip gear?"
-    pending = {page = pageID, index = apply.index}
-    StaticPopup_Show(dialog, prompt.."\n"..selected.."\n"..options[apply.index], nil, pending)
+
+local function confirm(index, text)
+    if waiting or pending then return end
+    pending = {page=page, index=index}
+    if not StaticPopup_Show(dialog, text, nil, pending) then pending = nil end
+end
+respec:SetScript("OnClick", function()
+    if entries[8] == "trainer" then
+        confirm(4, "Replace your active talents with\n"..entries[2*(page%3)+1].."?\n\nYour gear will stay equipped.")
+    end
+end)
+equip:SetScript("OnClick", function()
+    if not equip.index then return end
+    confirm(equip.index, "Equip "..tabs[page%3+1].name.." BiS?\n"..entries[2*equip.index-1]..
+        "\n\nYour talents will stay the same.\n\n|cffffb580Replaced gear, including a displaced off-hand, is permanently destroyed. "..
+        "Cloak and off-hand enchants may change. Move anything you want to keep into your bags first.|r")
 end)
 
-local function clear()
-    pending = nil
-    StaticPopup_Hide(dialog)
-end
 frame:SetScript("OnHide", function()
-    clear()
-    if pageID then
-        pageID, selected = nil, nil
+    clearPrompt()
+    if page then
+        page = nil
         CloseGossip()
     end
 end)
@@ -221,43 +257,42 @@ frame:RegisterEvent("GOSSIP_CLOSED")
 frame:RegisterEvent("GOSSIP_SHOW")
 frame:RegisterEvent("PLAYER_LEAVING_WORLD")
 frame:SetScript("OnEvent", function(_, kind, id)
+    clearPrompt()
     if kind ~= event then
-        pageID, selected = nil, nil
+        page = nil
         frame:Hide()
         return
     end
-    clear()
-    pageID = id
-    local entries = {GetGossipOptions()}
-    if id == 0 then
-        selected = nil
-        frame:SetHeight(446)
-        gear:Hide()
-        picker:Show()
-        for i, row in ipairs(rows) do
-            local text, role = entries[2*i-1], entries[2*i]
-            if role == "tabard" or role == "trainer" then
-                row.choice = text
-                local title, info = text:match("^(.-) %- (.+)$")
-                row.title:SetText(title or text)
-                row.detail:SetText(role == "tabard" and ("Gear only  /  "..(info or "")) or (info or "PvP preset"))
-                row:Show()
-            else
-                row:Hide()
-            end
-        end
-    else
-        if #entries ~= 32 or not selected then
-            frame:Hide()
-            return
-        end
-        frame:SetHeight(509)
-        picker:Hide()
-        gear:Show()
-        heading:SetText(selected)
-        apply:SetText(respec() and "Respec and equip" or "Equip gear")
-        for i = 1, 14 do options[i] = entries[2*i-1] end
-        refresh()
+    page, entries, waiting = id, {GetGossipOptions()}, false
+    if #entries ~= 40 or id < 0 or id > 5 then
+        page = nil
+        frame:Hide()
+        CloseGossip()
+        return
     end
+    local selected = id % 3 + 1
+    active:SetText("Level 60 PvP outfitter")
+    for i, tab in ipairs(tabs) do
+        local title = entries[2*i-1]
+        tab.name = title:match("^(.-) %(") or title
+        tab.title:SetText(tab.name)
+        local _, path = GetTalentTabInfo(i)
+        tab.icon:SetTexture(path or "Interface\\Icons\\INV_Misc_QuestionMark")
+        if entries[2*i] == "tabard" then active:SetText("Active spec   |cffffda88"..tab.name.."|r") end
+        if i == selected then
+            tab.bg:SetTexture(.27, .21, .115, 1)
+            tab.line:Show()
+            tab.title:SetTextColor(1, .85, .47)
+            local points, spell = title:match("%(([%d/]+)%) %- (.+)$")
+            talents:SetText(points and ("PvP talents    |cffffd477"..points.."|r") or title)
+            detail:SetText(entries[8] == "trainer" and (spell or "") or entries[7])
+        else
+            tab.bg:SetTexture(.11, .13, .17, 1)
+            tab.line:Hide()
+            tab.title:SetTextColor(.82, .84, .88)
+        end
+    end
+    if entries[8] == "trainer" then respec:Enable() else respec:Disable() end
+    refresh()
     frame:Show()
 end)
