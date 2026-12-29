@@ -521,7 +521,8 @@ void CGxStringBatch::RenderBatch() {
     if (this->m_flags & 1) {
         BATCHEDRENDERFONTDESC::s_billboarded = 1;
         GxRsSet(GxRs_DepthTest, 1);
-        GxRsSet(GxRs_DepthWrite, 1);
+        // Keep names occluded by the world without letting glyph quads mask later spell effects.
+        GxRsSet(GxRs_DepthWrite, 0);
         GxRsSet(GxRs_AlphaRef, 1);
         vertexShader = g_fontVertexShader[0];
     } else {
