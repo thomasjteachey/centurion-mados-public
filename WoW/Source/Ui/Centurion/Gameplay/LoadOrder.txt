@@ -104,6 +104,7 @@ Realm/Modules/CenturionLegacyTrees.lua
 Realm/Modules/CenturionLegacyHooks.lua
 Realm/Modules/CenturionHardcoreDeath.lua
 Realm/Modules/CenturionBarberEyes.lua
+Realm/Modules/CenturionOutfitter.lua
 Realm/Modules/CenturionEditMode.lua
 Realm/Modules/CenturionButtonVisualsArt.lua
 Realm/Modules/CenturionSpellAlertData.lua

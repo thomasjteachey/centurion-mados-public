@@ -1409,7 +1409,8 @@ enum UIErrors {
     /* Centurion: the damage meter (Ui/DamageMeter.cpp). 724-759 are left for other modules. */ \
     EVENT(DAMAGE_METER_COMBAT_SESSION_UPDATED, 760) \
     EVENT(DAMAGE_METER_CURRENT_SESSION_UPDATED, 761) \
-    EVENT(DAMAGE_METER_RESET, 762)
+    EVENT(DAMAGE_METER_RESET, 762) \
+    EVENT(CENTURION_OUTFITTER_SHOW, 763)
 
 enum SCRIPT_EVENT {
 #define SCRIPT_EVENT_ENUM(name, index) SCRIPT_EVENT_##name = index,
