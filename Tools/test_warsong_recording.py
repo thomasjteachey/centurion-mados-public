@@ -184,5 +184,41 @@ assert(WarsongJumpLogDB[2][1].x==1 and WarsongJumpLogDB[2][1].facing==nil)
 cmd("start test")
 cmd("discard")
 assert(#WarsongJumpLogDB==2)
+local lines={}
+local function output() return table.concat(lines," ") end
+local show=print
+print=function(line) lines[#lines+1]=line end
+function GetUnitSpeed() return 0,secret,secret end
+function UnitPosition() return 1,secret,3 end
+GetPlayerFacing=nil
+cmd("check")
+assert(output():find("XYZ protected, speed available, facing API missing, airborne available",1,true))
+function GetUnitSpeed() return 7,secret end
+function GetPlayerFacing() return 0 end
+function UnitPosition() return 0,0,0 end
+cmd("start sprint")
+now=3 timer:OnUpdate()
+cmd("stop")
+local frame=WarsongJumpLogDB[3][1]
+assert(frame.speed==7 and frame.facing==0 and not frame.x and not frame.y and not frame.z)
+assert(output():find("XYZ all zero",1,true))
+lines={}
+function GetUnitSpeed() return secret,7 end
+function GetPlayerFacing() return nil end
+function UnitPosition() error("restricted") end
+function IsFalling() return (now>=3.1 and now<3.5) or (now>=3.6 and now<4) end
+cmd("start double")
+assert(output():find("XYZ API error, speed protected, facing no data, airborne available",1,true))
+for i=151,205 do now=i/50 timer:OnUpdate() end
+cmd("stop")
+local double=WarsongJumpLogDB[4]
+assert(#double==56 and not double[1].speed and not double[1].x and not double[1].facing)
+assert(output():find("airborne ~0.400 s   grounded before hop ~0.100 s",1,true))
+assert(output():find("2 complete airborne intervals",1,true))
+double[29].air=nil
+lines={}
+cmd("last")
+assert(not output():find("grounded before hop",1,true))
+print=show
 print("Forever partial, restricted and available data passed")
 """)
