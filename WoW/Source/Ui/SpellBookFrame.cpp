@@ -483,7 +483,14 @@ void CGSpellBook::AddKnownSpell(int32_t spellId, int32_t notify, int32_t replace
         return;
     }
 
-    CGSpellBook::AddSpellToNameCache(spellId, 0);
+    // Eternity's hidden Beast Training recipes share the pet ability's name
+    // and rank. Training uses the recipe ID directly, but /cast and the
+    // macro tooltip must resolve the ability in the pet's spellbook.
+    const bool hiddenPetTraining = (spell.m_attributesExD & 0x8000) &&
+        spell.m_effect[0] == 36 && spell.m_implicitTargetA[0] == 5;
+    if (!hiddenPetTraining) {
+        CGSpellBook::AddSpellToNameCache(spellId, 0);
+    }
 
     if (SpellIsCallCompanion(&spell)) {
         int32_t type = spell.m_effect[0] == 28 ? 0 : (spell.m_effectAura[0] != 78) + 1;
@@ -1364,28 +1371,29 @@ int32_t CGSpellBook::FindSpellByName(const char* name, const char* subtext, int3
         return 0;
     }
 
-    SPELLRANKNODE* node = entry->m_spells.Head();
-
-    if (subtext && *subtext) {
-        for (; node; node = node->m_link.Next()) {
-            if (node->m_subtext.m_str && !SStrCmpUTF8I(node->m_subtext.m_str, subtext, STORM_MAX_STR)) {
-                break;
-            }
+    for (SPELLRANKNODE* node = entry->m_spells.Head(); node; node = node->m_link.Next()) {
+        if (subtext && *subtext && (!node->m_subtext.m_str || SStrCmpUTF8I(node->m_subtext.m_str, subtext, STORM_MAX_STR))) {
+            continue;
         }
+
+        // The name cache outlives the pet. Skip ranks left behind by a
+        // previous pet, while allowing abilities supplied only on its bar.
+        if (node->m_petSpell && GetSpellSlot(node->m_spellId, 1) < 0 && !CGPetInfo::FindSpellByID(node->m_spellId)) {
+            continue;
+        }
+
+        *petSpell = node->m_petSpell;
+        return node->m_spellId;
     }
 
-    if (!node) {
-        return 0;
-    }
-
-    *petSpell = node->m_petSpell;
-    return node->m_spellId;
+    return 0;
 }
 
 // VERIFY: 586da1f3 auto
 // OFFSET: 0x005401D0
 int32_t FindSpellSlotByName(const char* name, const char* subtext, int32_t* petSpell) {
-    return GetSpellSlot(CGSpellBook::FindSpellByName(name, subtext, petSpell), *petSpell);
+    int32_t spellId = CGSpellBook::FindSpellByName(name, subtext, petSpell);
+    return GetSpellSlot(spellId, *petSpell);
 }
 
 // VERIFY: efee71cd auto
@@ -1460,7 +1468,7 @@ bool GetSlotFromLua(lua_State* L, uint32_t* slot, int32_t* petSpell, int32_t* ty
         WOWGUID guid;
 
         if (!lua_isstring(L, 2) || Script_GetGUIDFromToken(lua_tolstring(L, 2, nullptr), guid, false)) {
-            *slot = GetSpellSlot(GetSpellIdByName(lua_tolstring(L, 1, nullptr), petSpell), *petSpell);
+            *slot = IsValidSpell(lua_tolstring(L, 1, nullptr), petSpell);
 
             if (type) {
                 *type = 2;
@@ -1794,7 +1802,8 @@ void CGSpellBook::DelSpellFromNameCache(int32_t spellId, int32_t petSpell) {
 // VERIFY: e855f5ff auto
 // OFFSET: 0x00540650
 int32_t IsValidSpell(const char* name, int32_t* petSpell) {
-    return GetSpellSlot(GetSpellIdByName(name, petSpell), *petSpell);
+    int32_t spellId = GetSpellIdByName(name, petSpell);
+    return GetSpellSlot(spellId, *petSpell);
 }
 
 // VERIFY: 5b1aa4c6 auto
