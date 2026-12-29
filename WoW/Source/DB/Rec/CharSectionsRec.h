@@ -21,6 +21,9 @@ class CharSectionsRec {
     /* 0020 */ int32_t m_variationIndex;
     /* 0024 */ int32_t m_colorIndex;
 
+    // Runtime only. A realm can use both original and HD meshes for the same hairstyle.
+    const char* m_hdHairTexture = nullptr;
+
     CharSectionsRec();
     ~CharSectionsRec();
     static const char* GetFilename();

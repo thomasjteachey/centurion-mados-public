@@ -1754,11 +1754,20 @@ void CCharacterComponent::ReplaceExtraSkinTexture(const char* debug) {
 // VERIFY: d35306aa manual
 // OFFSET: 0x004EA150
 void CCharacterComponent::ReplaceHairTexture(int32_t hairStyleID, const char* debug) {
-    if (!ComponentValidateBase(CCharacterComponent::s_chrVarArray, this->m_data.m_preferences.m_raceID, this->m_data.m_preferences.m_sexID, VARIATION_HAIR, hairStyleID, this->m_data.m_preferences.m_hairColorId)) {
+    const auto& prefs = this->m_data.m_preferences;
+    if (!this->m_data.m_model || !ComponentValidateBase(s_chrVarArray, prefs.m_raceID, prefs.m_sexID,
+            VARIATION_HAIR, hairStyleID, prefs.m_hairColorId)) {
         return;
     }
 
-    const char* textureName = CCharacterComponent::s_chrVarArray[this->m_data.m_preferences.m_raceID * 2 + this->m_data.m_preferences.m_sexID].m_variation[VARIATION_HAIR].m_variation[hairStyleID].m_color[this->m_data.m_preferences.m_hairColorId]->m_textureName[0];
+    const auto* hair = s_chrVarArray[prefs.m_raceID * 2 + prefs.m_sexID]
+        .m_variation[VARIATION_HAIR].m_variation[hairStyleID].m_color[prefs.m_hairColorId];
+    const auto* shared = this->m_data.m_model->m_shared;
+    const char* textureName = hair->m_textureName[0];
+    if (hair->m_hdHairTexture && shared &&
+        (SStrStrI(shared->m_fileName, "\\hd\\") || SStrStrI(shared->m_fileName, "/hd/"))) {
+        textureName = hair->m_hdHairTexture;
+    }
 
     if (!*textureName) {
         return;
