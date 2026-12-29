@@ -14,6 +14,7 @@ void EventInputGetMousePosition(float* x, float* y);
 int32_t EventInputProcess(HEVENTCONTEXT contextHandle);
 int32_t EventIsButtonDown(MOUSEBUTTON button);
 int32_t EventIsKeyDown(KEY key);
+bool EventIsDispatchingKey(KEY key);
 void EventKillTimer(uint32_t id, EVENTHANDLERFUNC handler, const char* name);
 void EventPostClose();
 void EventPostCloseEx(HEVENTCONTEXT contextHandle);

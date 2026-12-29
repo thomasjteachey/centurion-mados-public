@@ -56,6 +56,21 @@ void PostString(EvtContext* context, const uint16_t* string, int32_t length) {
     }
 }
 
+// Print Screen can arrive as just a key-up. Track the binding dispatch
+// separately from held keys so an unrelated script cannot consume the press.
+static thread_local KEY s_dispatchKey = KEY_NONE;
+
+bool EventIsDispatchingKey(KEY key) {
+    return key == s_dispatchKey;
+}
+
+static void DispatchKey(EvtContext* context, EVENTID id, const EVENT_DATA_KEY& data) {
+    KEY previous = s_dispatchKey;
+    s_dispatchKey = data.m_key;
+    IEvtQueueDispatch(context, id, &data);
+    s_dispatchKey = previous;
+}
+
 // VERIFY: af7c407c auto
 // OFFSET: 0x0047F9C0
 void IEvtDispatchKeyDown(EvtContext* context, KEY key, uint32_t repeat, uint32_t time) {
@@ -75,7 +90,7 @@ void IEvtDispatchKeyDown(EvtContext* context, KEY key, uint32_t repeat, uint32_t
     data.m_repeat = repeat;
     data.m_time = time;
 
-    IEvtQueueDispatch(context, EVENT_ID_KEYDOWN, &data);
+    DispatchKey(context, EVENT_ID_KEYDOWN, data);
 }
 
 // VERIFY: 685f8bc9 auto
@@ -97,7 +112,7 @@ void IEvtDispatchKeyUp(EvtContext* context, KEY key, uint32_t repeat, uint32_t t
     data.m_repeat = repeat;
     data.m_time = time;
 
-    IEvtQueueDispatch(context, EVENT_ID_KEYUP, &data);
+    DispatchKey(context, EVENT_ID_KEYUP, data);
 }
 
 // VERIFY: 145efcf1 manual

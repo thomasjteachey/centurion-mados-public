@@ -258,7 +258,10 @@ void CGxDevice::DeviceSetGamma(const CGxGammaRamp& ramp) {
 void CGxDevice::DeviceReadScreenShot(uint32_t& width, uint32_t& height, const CImVector*& pixels) {
     width = this->m_scrShotWidth;
     height = this->m_scrShotHeight;
-    pixels = this->m_scrShotPixels.Count() ? this->m_scrShotPixels.Ptr() : nullptr;
+    // DeviceReadPixels can clamp the requested rectangle. Both the clipboard
+    // and file encoders need a complete width-by-height buffer.
+    pixels = width && height && uint64_t(width) * height == this->m_scrShotPixels.Count()
+        ? this->m_scrShotPixels.Ptr() : nullptr;
 }
 
 // VERIFY: 29912845 manual

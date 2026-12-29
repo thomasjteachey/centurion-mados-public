@@ -3,6 +3,12 @@
 
 #include <cstdint>
 
+class CImVector;
+
+void OsClipboardPutImage(void* window, const CImVector* pixels, uint32_t width, uint32_t height);
+void OsClipboardRetryImage();
+void OsClipboardCancelImage();
+
 char* IOsClipboardGetString(void* window);
 int32_t IOsClipboardPutString(const char* string, void* window);
 char* OsClipboardGetString();
