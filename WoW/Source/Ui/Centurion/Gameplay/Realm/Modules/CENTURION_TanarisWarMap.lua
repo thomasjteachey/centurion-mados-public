@@ -177,21 +177,24 @@ local function Arrange()
 	places = {};
 	AddCores(buildings, "O");
 	AddCores(enemyBuildings, "E");
-	local seen = {};
+	local atMine = {};
 	for _, place in ipairs(places) do
-		if ( place.owner == "E" and place.mine ) then
-			seen[place.mine], lastSeen[place.mine] = true, { x = place.x, y = place.y };
+		if ( place.mine ) then
+			atMine[place.mine] = place;
+			if ( place.owner == "E" ) then
+				lastSeen[place.mine] = { x = place.x, y = place.y };
+			end
 		end
 	end
 	-- An enemy's Core out of sight stays where it was last seen; the one they begin with everybody knows.
 	for index, mine in ipairs(mines) do
 		local place = lastSeen[index];
-		if ( mine.owner == "E" and place and not seen[index] ) then
+		if ( mine.owner == "E" and place and not atMine[index] ) then
 			table.insert(places, { kind = "core", owner = "E", x = place.x, y = place.y, mine = index, unseen = true });
 		end
 	end
 	for index, mine in ipairs(mines) do
-		table.insert(places, { kind = "mine", mine = index, name = MINES[index], x = mine.x, y = mine.y, owner = mine.owner, gold = mine.gold, peons = mine.peons });
+		table.insert(places, { kind = "mine", mine = index, core = atMine[index], name = MINES[index], x = mine.x, y = mine.y, owner = mine.owner, gold = mine.gold, peons = mine.peons });
 	end
 end
 
@@ -254,17 +257,18 @@ local function Settle(place)
 	end
 end
 
--- Where to go when home is in danger: the Core under attack, or else the nearest to you.
+-- Match the health bar when several Cores are under attack. Otherwise defend the nearest one.
 function War.CoreToDefend()
 	if ( not places ) then
 		Arrange();
 	end
-	local best, far;
+	local best, priority, far;
 	for _, place in ipairs(places) do
 		if ( place.kind == "core" and place.owner == "O" and not place.rising ) then
-			local away = place.taking and -1 or me.x and Yards(place, me) or 0;
-			if ( not far or away < far ) then
-				best, far = place, away;
+			local health = place.taking and place.percent or 101;
+			local away = me.x and Yards(place, me) or 0;
+			if ( not best or health < priority or (health == priority and away < far) ) then
+				best, priority, far = place, health, away;
 			end
 		end
 	end
@@ -669,17 +673,88 @@ local function CoreTip(place)
 		.."Right-click: your soldiers attack it. "..(#mines > 0 and "Destroy every enemy Core to win." or "Destroy it to win.");
 end
 
+-- The gold field and pins share the same view of the field, including fog of war.
+local function Guards(place)
+	if ( place.owner == "G" ) then
+		for _, camp in ipairs(War.camps) do
+			if ( Yards(camp, place) <= BESIDE_MINE ) then
+				return camp;
+			end
+		end
+	end
+end
+
+local function MineStatus(place)
+	local guards = Guards(place);
+	if ( guards ) then
+		return "Guarded  ~"..guards.soldiers.." soldiers + hero";
+	end
+	local core = place.core;
+	if ( place.owner == "O" and core and core.owner == "O" ) then
+		if ( core.rising ) then
+			return "Building Core";
+		end
+		local health = core.percent and core.percent.."%" or "";
+		local status = core.taking and "|cffff6040Under attack "..health.."|r" or "Core "..health;
+		if ( place.gold > 0 ) then
+			status = status.."   "..(place.peons == 0 and "|cffffb040No peons|r" or place.peons.."/8 peons");
+		end
+		return status;
+	end
+	if ( place.owner == "E" ) then
+		return core and core.owner == "E" and "Enemy Core" or "Enemy last seen";
+	end
+	if ( place.gold == 0 ) then
+		return "Depleted";
+	end
+	return place.owner == "G" and "Guarded" or place.owner == "N" and "Open" or "Your Core";
+end
+
+function War.AddMineRows(tip)
+	if ( #mines == 0 ) then
+		return;
+	end
+	if ( not places ) then
+		Arrange();
+	end
+	tip:AddLine(" ");
+	tip:AddLine("Gold mines as last seen", 1, 0.82, 0);
+	for _, place in ipairs(places) do
+		if ( place.kind == "mine" ) then
+			local color = place.owner == "O" and OWN or place.owner == "E" and ENEMY or NOBODY;
+			local gold = place.gold > 0 and place.gold.." gold" or "Empty";
+			tip:AddDoubleLine(place.name, gold.."   "..MineStatus(place), color[1], color[2], color[3], 1, 1, 1);
+		end
+	end
+end
+
+War.corePlacement = "Choose level ground 26 to 40 yards from an open gold mine.";
 local MINE_OWNERS = {
-	E = "The enemy digs here. Right-click: your soldiers go there and fight.",
+	E = "Your scouts saw an enemy Core here. Right-click to attack the site.",
 	G = "A camp guards it. When the camp has fallen, a Core can stand here.",
-	N = "Nobody digs here. Build a Core beside it, and your peons can.",
+	N = War.corePlacement.." When your Core is finished, send peons here or climb in to train them.",
 };
 local function MineTip(place)
 	if ( place.gold == 0 ) then
 		return place.name, "There is no gold left in it.";
 	end
-	return place.name, "|cffffd100"..place.gold.." gold left.|r\n"..(place.owner == "O"
-		and place.peons.." of 8 peons dig here. Click to select them. With peons selected, right-click: they dig here." or MINE_OWNERS[place.owner] or "");
+	local text = MINE_OWNERS[place.owner];
+	local guards = Guards(place);
+	if ( guards ) then
+		text = "A camp guards this mine. Defeat "..guards.name.." with your hero and about "..guards.soldiers.." soldiers, then build a Core.";
+	elseif ( place.owner == "O" ) then
+		if ( place.core and place.core.rising ) then
+			text = "Wait for your Core to finish before sending peons.";
+		elseif ( place.peons == 0 ) then
+			text = "No peons assigned. Climb into this Core to train them or select peons and right-click here.";
+		else
+			text = place.peons.." of 8 peons assigned. Click to select them.";
+			if ( place.peons < 8 ) then
+				text = text.." Right-click with other peons selected to send them here.";
+			end
+		end
+	end
+	return place.name, "|cffffd100"..place.gold.." gold left.|r\n"..(text or "");
 end
 
 local function WellTip(place)

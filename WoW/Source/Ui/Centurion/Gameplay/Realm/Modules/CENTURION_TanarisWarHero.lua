@@ -247,7 +247,7 @@ function War.on.N(rest)
 		local size, x, y, stands = strsplit(",", entry);
 		size, x, y = tonumber(size), tonumber(x), tonumber(y);
 		if ( stands == "1" and x and y and CAMPS[size] ) then
-			table.insert(War.camps, { size = size, x = x, y = y });
+			table.insert(War.camps, { size = size, x = x, y = y, name = CAMPS[size][1], soldiers = CAMPS[size][2] });
 		end
 	end
 	War.RedrawMap();

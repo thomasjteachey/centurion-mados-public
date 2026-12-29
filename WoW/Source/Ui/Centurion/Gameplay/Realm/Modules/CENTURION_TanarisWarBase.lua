@@ -318,7 +318,7 @@ local function BuildButton(button, info)
 			Send("CANNON");
 		end
 	end, function()
-		local how = info.type == CORE and "\n\nClick, then click level ground beside a free gold mine whose camp has fallen."
+		local how = info.type == CORE and "\n\n"..War.corePlacement.." Clear its guards first."
 			or info.spell > 0 and "\n\nClick, then click the ground where it should stand: its door opens toward you." or "";
 		Tooltip(info.name, info.about..Trainees(info)..how..Seconds(info.seconds)..Red(BuildLock(info)), info.cost);
 	end);

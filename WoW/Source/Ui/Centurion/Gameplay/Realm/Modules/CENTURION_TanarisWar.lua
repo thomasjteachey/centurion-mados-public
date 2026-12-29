@@ -173,12 +173,15 @@ end
 local function TopTip(field, title, body)
 	field:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -8);
-		local head, text = title, body;
+		local head, text, details = title, body, nil;
 		if ( type(title) == "function" ) then
-			head, text = title();
+			head, text, details = title();
 		end
 		GameTooltip:SetText(head, 1, 0.82, 0);
 		GameTooltip:AddLine(text, 1, 1, 1, true);
+		if ( details ) then
+			details(GameTooltip);
+		end
 		GameTooltip:Show();
 	end);
 end
@@ -227,11 +230,12 @@ end
 local ownCore = CoreField(14, "Your Core", OWN);
 TopTip(ownCore, CoreTip(ownCore, "If it falls, your side loses."));
 local supplyField = Field(142, 104, "INV_Misc_Coin_02");
+War.supplyField = supplyField;
 TopTip(supplyField, function()
 	if ( War.money == "gold" ) then
-		return "Gold", "It pays for everything. Peons carry it from a gold mine to the Core beside it, and a mine runs dry in the end: build a Core at the next one in time. The number after it is what comes in a minute."
-			..(War.keeps < 100 and "\n\n|cffffd100Your army is big, and is paid out of this: only "..War.keeps.."% of the gold is left to you.|r"
-			or "\n\nA big army is paid out of this: with more than half of the soldiers you can have, less of the gold is left to you.");
+		return "Gold", "Peons deliver gold to a finished Core. The second number shows income per minute."
+			..(War.keeps < 100 and "\n|cffffd100After upkeep you keep "..War.keeps.."% of the gold.|r"
+			or "\nUpkeep starts above half your army limit."), War.AddMineRows;
 	end
 	return "Supplies", "They pay for soldiers and buildings. Your Core brings some in, and every well your side holds brings more. The green number is what comes in a minute.";
 end);

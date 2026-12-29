@@ -210,7 +210,7 @@ local patrol = OrderButton(1, 2, "Ability_Hunter_Pathfinding", "P", "P", "Patrol
 local follow = OrderButton(2, 2, "Ability_Hunter_BeastCall", "F", nil, "Follow me",
 	"They come to you, stay with you and fight what you fight.", function() War.Command("F"); end);
 local defend = OrderButton(3, 2, "Ability_Warrior_DefensiveStance", nil, nil, "Defend your Core",
-	"They go to your Core that is under attack, or else to the one nearest to you, and fight whatever is there.", function()
+	"They defend the weakest finished Core under attack. If none are under attack, they defend the one nearest to you.", function()
 		local x, y = War.CoreToDefend();
 		if ( x ) then
 			War.Command("A", x, y);
