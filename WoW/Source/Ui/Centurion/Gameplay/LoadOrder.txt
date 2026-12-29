@@ -80,6 +80,7 @@ Realm/Modules/CENTURION_VioletHold.lua
 Realm/Modules/CENTURION_VioletHold_BoonDraft.lua
 Realm/Modules/CENTURION_WSGHelper.lua
 Realm/Modules/WarsongTakes.lua
+Realm/Modules/WarsongSharing.lua
 Realm/Modules/WarsongGhost.lua
 Realm/Modules/CENTURION_ZoneBands.lua
 Realm/Modules/CENTURION_Options.lua

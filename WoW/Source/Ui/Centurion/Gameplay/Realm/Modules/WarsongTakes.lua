@@ -37,6 +37,17 @@ local function append(take,t,x,y,z,yaw,speed,mask)
     return true
 end
 
+-- Treat received frames as data, using the same continuity and jump
+-- bookkeeping as a local recording. Allow the surrounding map margins.
+function Takes.receiveFrame(take,t,x,y,z,yaw,speed,mask)
+    if #take >= 4200 or t < 0 or t > Takes.limit+1 or (#take == 0 and t ~= 0)
+        or x < 500 or x > 2000 or y < 800 or y > 2100 or z < 0 or z > 800
+        or math.abs(yaw) > 7 or math.abs(speed) > 100 or mask < 0 or mask >= 512 then
+        return false
+    end
+    return append(take,t,x,y,z,yaw,speed,mask)
+end
+
 function Takes.begin()
     local take = {jumps={},time=0}
     local x,y,z,yaw,speed,mask = CenturionWarsongGhost("record")

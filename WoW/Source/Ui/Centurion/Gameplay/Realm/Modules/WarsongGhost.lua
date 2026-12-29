@@ -685,11 +685,13 @@ local function bearing(start, x, y, z, yaw, distance)
 end
 
 local Takes = CenturionWarsongTakes
+local Share = Takes.share
+Share.bind(routes)
 local index, route, single, elapsed, nearby, current
 local recording, replay, preview, saved
 local first, finish
 local speed = 1
-local recordButton, mineButton, guideButton
+local recordButton, mineButton, guideButton, shareButton, sharedButton
 local navigation = {}
 local function controls()
     local busy = recording or preview
@@ -697,6 +699,8 @@ local function controls()
     mineButton:SetText(busy and "Retry" or "My ghost")
     guideButton:SetText(busy and "Discard" or "Guide")
     if busy or saved then mineButton:Enable() else mineButton:Disable() end
+    if not busy and saved and replay == saved then shareButton:Enable() else shareButton:Disable() end
+    if busy then sharedButton:Disable() else sharedButton:Enable() end
     for _,b in ipairs(navigation) do
         if recording or (preview and b.changesRoute) then b:Disable() else b:Enable() end
     end
@@ -718,7 +722,7 @@ local function reset(jump)
     if step and not replay then single = route.jumps[step] end
     current = single or 1
     if replay then first,finish = Takes.window(replay,step) end
-    local tag = preview and "Preview" or replay and "Mine"
+    local tag = preview and "Preview" or replay and (replay.author or "Mine")
         or ("%d:%02d"):format(math.floor(route.time/60),route.time%60)
     title:SetText(("%s    %s    [%d/%d]"):format(tag,route.name,index,#routes))
     controls()
@@ -730,6 +734,15 @@ local function selectLine(number)
     route = routes[index]
     saved = Takes.load(route.time)
     recording,preview,replay = nil,nil,saved
+    reset()
+end
+
+local function playShared(slot)
+    local number,take = Share.get(slot)
+    if not number then Share.list() return end
+    index,route = number,routes[number]
+    saved,replay = Takes.load(route.time),take
+    replay.slot = slot
     reset()
 end
 
@@ -794,10 +807,10 @@ nav(99, 86, "Jump >", function() moveJump(1) end, 33)
 nav(186, 113, "Loop jump", function() moveJump(0) end, 33)
 nav(300, 112, "Full route", function() reset() end, 33)
 
-recordButton = button(12,132,"Record",function()
+recordButton = button(12,78,"Record",function()
     if recording then finishRecording() elseif preview then keep() else beginRecording() end
 end,57)
-mineButton = button(146,132,"My ghost",function()
+mineButton = button(91,89,"My ghost",function()
     if recording or preview then
         beginRecording()
     elseif saved then
@@ -805,10 +818,15 @@ mineButton = button(146,132,"My ghost",function()
         reset()
     end
 end,57)
-guideButton = button(280,132,"Guide",function()
+guideButton = button(181,76,"Guide",function()
     if recording or preview then replay = saved else replay = nil end
     recording,preview = nil,nil
     reset()
+end,57)
+
+shareButton = button(258,72,"Share",function() Share.prompt(route) end,57)
+sharedButton = button(331,81,"Shared",function()
+    playShared(Share.nextSlot(replay and replay.slot))
 end,57)
 
 local function updateRecording(dt)
@@ -962,6 +980,11 @@ end
 SLASH_CENTURIONWARSONGJUMP1 = "/wsgjump"
 SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
     local cmd = msg:lower():match("^%s*(.-)%s*$")
+    if cmd == "accept" then Share.accept() return end
+    if cmd == "cancel" or cmd == "decline" then Share.cancel() return end
+    if cmd == "list" then Share.list() return end
+    local remove = cmd:match("^forget%s+(%d+)$")
+    if remove then Share.forget(tonumber(remove)) return end
     if cmd == "off" then stop() return end
     if cmd == "info" then describeJump() return end
     if recording or preview then
@@ -975,11 +998,29 @@ SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
         return
     end
     if cmd == "stop" then stop() return end
+    -- Sending and accepting also work in the lobby. Only draw inside WSG.
+    local peer,which = cmd:match("^share%s+(%S+)%s*(.*)$")
+    if peer then
+        local number
+        if which ~= "" then
+            number = keys[which] or (which ~= "gy" and findRoute(which))
+        elseif panel:IsShown() and saved and replay == saved then
+            number = index
+        end
+        if not number then
+            print("Select My ghost or specify the route, e.g. /wsgjump share FriendName agy.")
+            return
+        end
+        Share.offer(routes[number].time,peer)
+        return
+    end
     local x,y,z = ghost()
     if not x then
         print("Join Warsong Gulch on Eternity to practice jumps.")
         return
     end
+    local slot = cmd:match("^shared%s+(%d+)$")
+    if cmd == "shared" or slot then playShared(tonumber(slot) or 1) return end
     if cmd == "record" or cmd == "mine" or cmd == "guide" then
         if not panel:IsShown() then selectLine(findRoute("",x,y,z)) end
         if cmd == "record" then beginRecording()
@@ -995,6 +1036,7 @@ SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
     local number = findRoute(cmd,x,y,z)
     if not number then
         print("/wsgjump for nearest, or add a time (8:42), agy, hgy, deep, 11, record, mine, info, guide or off.")
+        print("/wsgjump share FriendName [route], accept, decline, cancel, list, shared [number] or forget number.")
         return
     end
     selectLine(number)

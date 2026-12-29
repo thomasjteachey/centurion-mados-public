@@ -5,13 +5,14 @@ from lupa.lua51 import LuaRuntime
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "WoW/Source/Ui/Centurion/Gameplay"
 ORDER = (GAME / "LoadOrder.txt").read_text().splitlines()
-MODULES = [f"Realm/Modules/Warsong{name}.lua" for name in ("Takes", "Ghost")]
-assert ORDER.index(MODULES[0]) < ORDER.index(MODULES[1])
+MODULES = [f"Realm/Modules/Warsong{name}.lua" for name in ("Takes", "Sharing", "Ghost")]
+assert ORDER.index(MODULES[0]) < ORDER.index(MODULES[1]) < ORDER.index(MODULES[2])
 assert 'RegisterForSavePerCharacter("CENTURION_WarsongTakes")' in (GAME / "SavedVariables.lua").read_text()
 
 L = LuaRuntime(unpack_returned_tuples=True)
 L.execute("""
 build = "12342"
+StaticPopupDialogs = {}
 buttons,labels,SlashCmdList = {},{},{}
 function GetBuildInfo() return "",build end
 function CreateFrame(kind,name)
