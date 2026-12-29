@@ -43,6 +43,7 @@ struct CooldownViewerRow {
 #include "WoW/Source/Ui/CooldownViewerData.inc"
 
 constexpr int32_t kNumRows = static_cast<int32_t>(sizeof(s_cooldownRows) / sizeof(s_cooldownRows[0]));
+constexpr int32_t kFlagHideByDefault = 2;
 constexpr int32_t kFlagSelectHighestLinked = 4;
 constexpr int32_t kLinkUseAsTooltip = 1;
 constexpr uint32_t kPollMs = 500;
@@ -128,6 +129,18 @@ int32_t DisplaySpell(const CooldownViewerRow& row) {
     return best ? best : row.spell;
 }
 
+// Use the displayed rank on this realm. The global cooldown uses start recovery
+// and does not qualify. HideByDefault keeps the spell available in custom layouts.
+int32_t DefaultFlags(const CooldownViewerRow& row, int32_t display) {
+    if (row.category == Essential || row.category == Utility || row.category == SpecAgnosticEssential) {
+        SpellRec spell;
+        if (g_spellDB.GetRecord(display, &spell) && spell.m_recoveryTime <= 0 && spell.m_categoryRecoveryTime <= 0) {
+            return row.flags | kFlagHideByDefault;
+        }
+    }
+    return row.flags;
+}
+
 const CooldownViewerRow* FindRow(int32_t cooldownId) {
     for (int32_t i = 0; i < kNumRows; i++) {
         if (s_cooldownRows[i].id == cooldownId) {
@@ -205,7 +218,8 @@ int32_t Script_GetCooldownInfo(lua_State* L) {
     lua_createtable(L, 0, 0);
     SetNumber(L, "cooldownID", row->id);
     SetNumber(L, "category", row->category);
-    SetNumber(L, "flags", row->flags);
+    const int32_t display = DisplaySpell(*row);
+    SetNumber(L, "flags", DefaultFlags(*row, display));
     SetBool(L, "isKnown", RowKnown(*row));
     SetBool(L, "isInvisible", false);
     SetBool(L, "charges", false);
@@ -227,7 +241,6 @@ int32_t Script_GetCooldownInfo(lua_State* L) {
     if (row->equipSlot) {
         SetNumber(L, "equipSlot", row->equipSlot);
     } else {
-        const int32_t display = DisplaySpell(*row);
         SetNumber(L, "spellID", row->spell);
         if (display != row->spell) {
             SetNumber(L, "overrideSpellID", display);
