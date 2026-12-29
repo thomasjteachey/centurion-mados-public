@@ -272,12 +272,18 @@ frame:SetScript("OnEvent", function(_, kind, id)
     end
     local selected = id % 3 + 1
     active:SetText("Level 60 PvP outfitter")
+    -- Eternity returns talent tabs in DBC row order, while Bram uses spec order.
+    local icons = {}
+    for i = 1, #tabs do
+        local name, path = GetTalentTabInfo(i)
+        if name then icons[name] = path end
+    end
+    icons.Feral = icons.Feral or icons["Feral Combat"]
     for i, tab in ipairs(tabs) do
         local title = entries[2*i-1]
         tab.name = title:match("^(.-) %(") or title
         tab.title:SetText(tab.name)
-        local _, path = GetTalentTabInfo(i)
-        tab.icon:SetTexture(path or "Interface\\Icons\\INV_Misc_QuestionMark")
+        tab.icon:SetTexture(icons[tab.name] or "Interface\\Icons\\INV_Misc_QuestionMark")
         if entries[2*i] == "tabard" then active:SetText("Active spec   |cffffda88"..tab.name.."|r") end
         if i == selected then
             tab.bg:SetTexture(.27, .21, .115, 1)

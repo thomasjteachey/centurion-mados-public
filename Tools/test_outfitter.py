@@ -12,10 +12,11 @@ local methods = {}
 function methods:CreateTexture() return CreateFrame() end
 function methods:CreateFontString() return CreateFrame() end
 function methods:SetText(text) self.text = text end
+function methods:SetTexture(texture) self.texture = texture end
 function methods:SetScript(script, f) self[script] = f end
 function methods:ClearAllPoints() self.x = nil end
 function methods:SetPoint(_, x, y) self.x, self.y = x, y end
-function GetTalentTabInfo() return "Spec", "icon" end
+function GetTalentTabInfo(i) return unpack(talentTabs[i]) end
 function methods:Enable() self.disabled = false end
 function methods:Disable() self.disabled = true end
 function methods:IsShown() return self.shown end
@@ -61,7 +62,20 @@ local function show(id, active)
     table.insert(entries, "gossip")
     f:OnEvent("CENTURION_OUTFITTER_SHOW", id)
 end
+talentTabs = {{"Fire", "fire-icon"}, {"Frost", "frost-icon"}, {"Arcane", "arcane-icon"}}
+show(1)
+entries[1], entries[3], entries[5] = "Arcane", "Fire (17/31/3) - Combustion", "Frost"
+f:OnEvent("CENTURION_OUTFITTER_SHOW", 1)
+assert(CenturionOutfitterBuild1.icon.texture == "arcane-icon")
+assert(CenturionOutfitterBuild2.icon.texture == "fire-icon" and CenturionOutfitterBuild2.line.shown)
+assert(CenturionOutfitterBuild3.icon.texture == "frost-icon")
+talentTabs = {{"Feral Combat", "bear"}, {"Restoration", "heal"}, {"Balance", "moon"}}
+entries[1], entries[3], entries[5] = "Balance", "Feral", "Restoration"
+f:OnEvent("CENTURION_OUTFITTER_SHOW", 4)
+assert(CenturionOutfitterBuild2.icon.texture == "bear")
+talentTabs = {{"Combat", "combat"}, {"Assassination", "assassination"}, {"Subtlety", "subtlety"}}
 show(0)
+assert(CenturionOutfitterBuild1.icon.texture == "assassination")
 assert(f.shown and not sent and equip.index==11 and not respec.disabled)
 assert(CenturionOutfitterBuild1.line.shown and not CenturionOutfitterBuild2.line.shown)
 CenturionOutfitterBuild2:OnClick()
