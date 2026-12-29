@@ -636,7 +636,7 @@ end
 
 local panel = CreateFrame("Frame", "CenturionWarsongPractice", UIParent)
 panel:Hide()
-panel:SetSize(424, 151)
+panel:SetSize(424, 175)
 panel:SetPoint("TOP", UIParent, "TOP", 0, -135)
 panel:SetMovable(true)
 panel:SetClampedToScreen(true)
@@ -670,6 +670,7 @@ local function button(x, width, text, click, y)
     b:SetSize(width, 22)
     b:SetText(text)
     b:SetScript("OnClick", click)
+    return b
 end
 local function distance2(p,x,y,z)
     return (p[1]-x)^2 + (p[2]-y)^2 + (p[3]-z)^2
@@ -683,37 +684,180 @@ local function bearing(start, x, y, z, yaw, distance)
     return ("Start  %d yd %s%s"):format(distance,direction,level)
 end
 
+local Takes = CenturionWarsongTakes
 local index, route, single, elapsed, nearby, current
+local recording, replay, preview, saved
+local first, finish
 local speed = 1
+local recordButton, mineButton, guideButton
+local navigation = {}
+local function controls()
+    local busy = recording or preview
+    recordButton:SetText(recording and "Finish" or preview and "Save" or "Record")
+    mineButton:SetText(busy and "Retry" or "My ghost")
+    guideButton:SetText(busy and "Discard" or "Guide")
+    if busy or saved then mineButton:Enable() else mineButton:Disable() end
+    for _,b in ipairs(navigation) do
+        if recording or (preview and b.changesRoute) then b:Disable() else b:Enable() end
+    end
+end
+
 local function stop()
     panel:Hide()
     ghost(false)
+    recording,replay,preview,saved = nil,nil,nil,nil
     nearby = false
 end
 
-local function selectLine(number, jump)
+local function reset(jump)
     ghost(false)
-    index = (number-1)%#routes+1
-    route = routes[index]
-    single = jump and route.jumps[(jump-1)%#route.jumps+1]
-    current, elapsed, nearby = single or 1, 0, false
-    local timestamp = ("%d:%02d"):format(math.floor(route.time/60),route.time%60)
-    title:SetText(("%s    %s    [%d/%d]"):format(timestamp,route.name,index,#routes))
+    elapsed, nearby = 0, false
+    local track = replay or route
+    local step = jump and (jump-1)%#track.jumps+1
+    single = step
+    if step and not replay then single = route.jumps[step] end
+    current = single or 1
+    if replay then first,finish = Takes.window(replay,step) end
+    local tag = preview and "Preview" or replay and "Mine"
+        or ("%d:%02d"):format(math.floor(route.time/60),route.time%60)
+    title:SetText(("%s    %s    [%d/%d]"):format(tag,route.name,index,#routes))
+    controls()
     panel:Show()
 end
 
-button(12, 86, "< Route", function() selectLine(index-1) end)
-button(99, 86, "Route >", function() selectLine(index+1) end)
-button(186, 83, "Restart", function() elapsed = 0 end)
-button(270, 79, "Slow", function(self)
+local function selectLine(number)
+    index = (number-1)%#routes+1
+    route = routes[index]
+    saved = Takes.load(route.time)
+    recording,preview,replay = nil,nil,saved
+    reset()
+end
+
+local function beginRecording()
+    recording,preview,replay = nil,nil,nil
+    reset()
+    recording = Takes.begin()
+    if not recording then stop() return end
+    title:SetText(("REC    %s    [%d/%d]"):format(route.name,index,#routes))
+    controls()
+end
+
+local function finishRecording()
+    local take = recording
+    recording = nil
+    if Takes.ready(take) then
+        preview,replay = true,take
+    else
+        print("No jump recorded. Start recording before you jump and finish after landing.")
+        replay = saved
+    end
+    reset()
+end
+
+local function keep()
+    Takes.save(route.time,replay)
+    saved,preview = replay,nil
+    print(("Saved your ghost for %s on this character."):format(route.name))
+    reset()
+end
+
+local function describeJump()
+    if not replay then
+        print("Preview a recording or select My ghost first.")
+        return
+    end
+    local launch = replay[replay.jumps[current]]
+    print(("%s   Jump %d/%d   %.6f, %.6f, %.6f   Facing %.3f degrees   %.2f yd/s (%.0f%%)   %s"):format(
+        route.name,current,#replay.jumps,launch[1],launch[2],launch[3],
+        math.deg(launch.yaw)%360,launch.speed,launch.speed*100/7,Takes.input(launch.mask)))
+end
+
+local function moveJump(offset)
+    reset((replay and current or route[current].step)+offset)
+end
+
+local function nav(x,width,text,click,y,changesRoute)
+    local b = button(x,width,text,click,y)
+    b.changesRoute = changesRoute
+    table.insert(navigation,b)
+end
+nav(12, 86, "< Route", function() selectLine(index-1) end, nil, true)
+nav(99, 86, "Route >", function() selectLine(index+1) end, nil, true)
+nav(186, 83, "Restart", function() elapsed = 0 end)
+nav(270, 79, "Slow", function(self)
     speed = speed == 1 and 0.5 or 1
     self:SetText(speed == 1 and "Slow" or "Normal")
 end)
-button(350, 62, "Stop", stop)
-button(12, 86, "< Jump", function() selectLine(index,route[current].step-1) end, 33)
-button(99, 86, "Jump >", function() selectLine(index,route[current].step+1) end, 33)
-button(186, 113, "Loop jump", function() selectLine(index,route[current].step) end, 33)
-button(300, 112, "Full route", function() selectLine(index) end, 33)
+nav(350, 62, "Stop", stop, nil, true)
+nav(12, 86, "< Jump", function() moveJump(-1) end, 33)
+nav(99, 86, "Jump >", function() moveJump(1) end, 33)
+nav(186, 113, "Loop jump", function() moveJump(0) end, 33)
+nav(300, 112, "Full route", function() reset() end, 33)
+
+recordButton = button(12,132,"Record",function()
+    if recording then finishRecording() elseif preview then keep() else beginRecording() end
+end,57)
+mineButton = button(146,132,"My ghost",function()
+    if recording or preview then
+        beginRecording()
+    elseif saved then
+        replay = saved
+        reset()
+    end
+end,57)
+guideButton = button(280,132,"Guide",function()
+    if recording or preview then replay = saved else replay = nil end
+    recording,preview = nil,nil
+    reset()
+end,57)
+
+local function updateRecording(dt)
+    local result = Takes.sample(recording,dt)
+    if result == "left" then stop() return end
+    if result then
+        print(result == "limit" and "Recording limit reached." or "Position changed abruptly. Recording ended.")
+        finishRecording()
+        return
+    end
+    local f = recording[#recording]
+    cue:SetText(("|cffff8562Recording|r   %.1f s   %d jumps"):format(recording.time,#recording.jumps))
+    hint:SetText(("Finish after landing to preview. Retry starts a fresh take.\n%s   %.2f yd/s"):format(
+        Takes.input(f.mask),f.speed))
+    bar:SetValue(recording.time/Takes.limit)
+end
+
+local function updateReplay(dt,x,y,z,yaw)
+    local duration = 1.5+finish-first+1
+    local t = math.min(finish,first+math.max(0,elapsed-1.5))
+    local px,py,pz,facing,anim,step,launch,frame = Takes.pose(replay,t,single)
+    local distance = math.sqrt(distance2(launch,x,y,z))
+    if (px-x)^2+(py-y)^2+(pz-z)^2 > 99^2 then
+        if nearby then ghost(false) end
+        nearby = false
+        cue:SetText(bearing(launch,x,y,z,yaw,distance))
+        hint:SetText("Move closer to the recorded path.")
+        return
+    end
+    nearby = true
+    local alpha = math.min(1,elapsed*5,(duration-elapsed)*4)
+    if not ghost(px,py,pz,facing,elapsed < 1.5 and stand or anim,speed,alpha*0.64) then
+        cue:SetText("Waiting for your character model")
+        return
+    end
+    current = step
+    local untilJump = launch.t-t+math.max(0,1.5-elapsed)
+    local action = untilJump > 0 and ("%.1f s"):format(untilJump)
+        or untilJump > -0.22 and "|cffffd45cJUMP|r" or "Replay"
+    cue:SetText(("%s    %s %d/%d    %.2f yd/s"):format(action,single and "Loop" or "Jump",
+        step,#replay.jumps,frame.speed))
+    local delta = (launch.yaw-yaw+math.pi)%(2*math.pi)-math.pi
+    local align = distance > 3 and bearing(launch,x,y,z,yaw,distance)
+        or ("Takeoff %.3f yd away. Turn %s %.1f degrees."):format(
+            distance,delta > 0 and "left" or "right",math.abs(delta)*180/math.pi)
+    hint:SetText(align.."\n"..Takes.input(frame.mask))
+    bar:SetValue(math.max(0,math.min(1,1-untilJump/1.5)))
+    elapsed = (elapsed+dt*speed)%duration
+end
 
 local function setupHint(a,b,x,y,z,yaw,radius,runSpeed)
     local d = math.sqrt(distance2(a,x,y,z))
@@ -745,8 +889,10 @@ local function setupHint(a,b,x,y,z,yaw,radius,runSpeed)
 end
 
 panel:SetScript("OnUpdate", function(_,dt)
+    if recording then updateRecording(dt) return end
     local x,y,z,yaw,radius,runSpeed = ghost()
     if not x then stop() return end
+    if replay then updateReplay(dt,x,y,z,yaw) return end
     local start = route[single or 1]
     local distance = math.sqrt(distance2(start,x,y,z))
     -- Keep playing when the user follows a long line away from its start.
@@ -816,15 +962,39 @@ end
 SLASH_CENTURIONWARSONGJUMP1 = "/wsgjump"
 SlashCmdList.CENTURIONWARSONGJUMP = function(msg)
     local cmd = msg:lower():match("^%s*(.-)%s*$")
-    if cmd == "off" or cmd == "stop" then stop() return end
+    if cmd == "off" then stop() return end
+    if cmd == "info" then describeJump() return end
+    if recording or preview then
+        if cmd == "retry" then beginRecording()
+        elseif cmd == "discard" then
+            recording,preview,replay = nil,nil,saved
+            reset()
+        elseif recording and (cmd == "finish" or cmd == "stop") then finishRecording()
+        elseif preview and cmd == "save" then keep()
+        else print(recording and "/wsgjump finish, retry or discard" or "/wsgjump save, retry or discard") end
+        return
+    end
+    if cmd == "stop" then stop() return end
     local x,y,z = ghost()
     if not x then
         print("Join Warsong Gulch on Eternity to practice jumps.")
         return
     end
+    if cmd == "record" or cmd == "mine" or cmd == "guide" then
+        if not panel:IsShown() then selectLine(findRoute("",x,y,z)) end
+        if cmd == "record" then beginRecording()
+        elseif cmd == "guide" then
+            replay = nil
+            reset()
+        elseif saved then
+            replay = saved
+            reset()
+        else print("Record and save a jump on this route first.") end
+        return
+    end
     local number = findRoute(cmd,x,y,z)
     if not number then
-        print("/wsgjump for nearest, or add a time (8:42), agy, hgy, deep, 11, tot, banana, fence, stump, cart, edge or off.")
+        print("/wsgjump for nearest, or add a time (8:42), agy, hgy, deep, 11, record, mine, info, guide or off.")
         return
     end
     selectLine(number)

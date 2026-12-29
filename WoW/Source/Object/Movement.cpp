@@ -4924,6 +4924,9 @@ int32_t CMovement_C::UpdatePlayerMovement(uint32_t time) {
                     }
 
                     if (relay || this->JumpFromInput()) {
+                        if (!relay && s_localJumpObserver && this->m_unit->IsActivePlayer()) {
+                            s_localJumpObserver(*this);
+                        }
                         sent = this->m_unit->ProcessLocalMoveEvent(time, MSG_MOVE_JUMP, event->m_needAck, 0.0f, 0, 0, 255);
                     }
 

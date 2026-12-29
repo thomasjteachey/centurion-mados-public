@@ -10,9 +10,11 @@
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/UIUtil/InputControl.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/World.h"
 #include <cmath>
+#include <cstring>
 
 namespace WarsongGhost {
 namespace {
@@ -23,6 +25,47 @@ CMapEntity* entity = nullptr;
 int lastAnimation = -1;
 float lastRate = 0.0f;
 float scale = 1.0f;
+
+struct Sample {
+    C3Vector position;
+    float facing;
+    float speed;
+    uint32_t controls;
+};
+
+Sample launch{};
+bool hasLaunch = false;
+
+// Store movement actions only. Read directional intent separately because
+// the mover can defer a stop or direction change until after landing.
+Sample Snapshot(const CMovement_C& movement) {
+    auto* input = CGInputControl::s_inputControl;
+    uint32_t keys = input ? input->m_flags : 0;
+    uint32_t controls = (keys >> 4) & 0x3F; // forward/back, strafe L/R, turn L/R
+    if ((keys & 0x1000) || (keys & 3) == 3) { // auto-run or both mouse buttons
+        controls |= 1;
+    }
+    if (keys & 0x2000001) { // turn bindings strafe while steering
+        controls = (controls & 0xF) | ((controls & 0x30) >> 2);
+    }
+    if (movement.m_flags & MOVEMENTFLAG_WALKING) controls |= 64;
+    if (movement.m_flags & MOVEMENTFLAG_FALLING) controls |= 128;
+    return {movement.m_position, movement.m_facing, movement.m_currentSpeed, controls};
+}
+
+void OnJump(const CMovement_C& movement) {
+    launch = Snapshot(movement);
+    hasLaunch = true;
+}
+
+void PushSample(lua_State* L, const Sample& sample) {
+    lua_pushnumber(L, sample.position.x);
+    lua_pushnumber(L, sample.position.y);
+    lua_pushnumber(L, sample.position.z);
+    lua_pushnumber(L, sample.facing);
+    lua_pushnumber(L, sample.speed);
+    lua_pushnumber(L, sample.controls);
+}
 
 bool Create(CGPlayer_C* player) {
     auto* source = player->m_characterComponent;
@@ -99,6 +142,10 @@ bool Draw(CGPlayer_C* player, const C3Vector& position, float facing, int animat
 } // namespace
 
 void Clear() {
+    if (CMovement_C::s_localJumpObserver == OnJump) {
+        CMovement_C::s_localJumpObserver = nullptr;
+    }
+    hasLaunch = false;
     if (entity) {
         World::ObjectDestroy(entity);
         entity = nullptr;
@@ -120,6 +167,22 @@ int32_t Script(lua_State* L) {
     if (!player) {
         Clear();
         return 0;
+    }
+    if (lua_type(L, 1) == LUA_TSTRING) {
+        const char* action = lua_tolstring(L, 1, nullptr);
+        if (std::strcmp(action, "record") == 0) {
+            Clear();
+            CMovement_C::s_localJumpObserver = OnJump;
+        } else if (std::strcmp(action, "sample") != 0 || CMovement_C::s_localJumpObserver != OnJump) {
+            return 0;
+        }
+        const auto& movement = player->m_movementData;
+        PushSample(L, Snapshot(movement));
+        if (!hasLaunch) return 6;
+        hasLaunch = false;
+        PushSample(L, launch);
+        lua_pushnumber(L, movement.m_fallTimeMs);
+        return 13;
     }
     auto here = player->GetPosition();
     if (!lua_gettop(L)) {

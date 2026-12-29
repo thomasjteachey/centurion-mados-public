@@ -1,0 +1,187 @@
+"""Exercise the embedded Warsong recorder and controls with Lua 5.1."""
+from pathlib import Path
+from lupa.lua51 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+GAME = ROOT / "WoW/Source/Ui/Centurion/Gameplay"
+ORDER = (GAME / "LoadOrder.txt").read_text().splitlines()
+MODULES = [f"Realm/Modules/Warsong{name}.lua" for name in ("Takes", "Ghost")]
+assert ORDER.index(MODULES[0]) < ORDER.index(MODULES[1])
+assert 'RegisterForSavePerCharacter("CENTURION_WarsongTakes")' in (GAME / "SavedVariables.lua").read_text()
+
+L = LuaRuntime(unpack_returned_tuples=True)
+L.execute("""
+build = "12342"
+buttons,labels,SlashCmdList = {},{},{}
+function GetBuildInfo() return "",build end
+function CreateFrame(kind,name)
+    local f = setmetatable({}, {__index=function() return function() end end})
+    function f:Show() self.shown=true end
+    function f:Hide() self.shown=false end
+    function f:IsShown() return self.shown end
+    function f:Enable() self.disabled=false end
+    function f:Disable() self.disabled=true end
+    function f:SetText(s) self.text=s end
+    function f:SetValue(v) assert(v>=0 and v<=1) end
+    function f:SetScript(event,fn) self[event]=fn end
+    function f:CreateFontString()
+        local label=CreateFrame()
+        table.insert(labels,label)
+        return label
+    end
+    if kind=="Button" then table.insert(buttons,f) end
+    if name then _G[name]=f end
+    return f
+end
+function click(name)
+    for _,b in ipairs(buttons) do
+        if b.text==name then assert(b.disabled~=true) b:OnClick() return end
+    end
+    error(name)
+end
+function CenturionWarsongGhost(op,...)
+    if op==false then armed=false last=nil return end
+    if not pos then return end
+    if op==nil then return unpack(pos) end
+    if op=="record" then armed=true return unpack(frame) end
+    if op=="sample" then assert(armed) return unpack(frame) end
+    assert(not armed)
+    last={op,...}
+    assert(#last==7 and math.abs(last[4])<=7 and last[5]>=1 and last[5]<=7)
+    assert(last[6]>=.25 and last[6]<=2 and last[7]>=0 and last[7]<=.8)
+    return true
+end
+""")
+for build in ("12342", "12343"):
+    L.globals().build = build
+    for module in MODULES:
+        L.execute((GAME / module).read_text(encoding="utf-8"))
+    if build == "12342":
+        assert L.globals().CenturionWarsongTakes is None
+        assert L.globals().SlashCmdList.CENTURIONWARSONGJUMP is None
+
+L.execute("""
+local cmd=SlashCmdList.CENTURIONWARSONGJUMP
+local f=CenturionWarsongPractice
+local T=CenturionWarsongTakes
+pos={1404,1509,333,0,.306,7}
+frame={1404,1509,333,6.27,0,0}
+cmd("agy")
+assert(labels[1].text:find("24/65"))
+click("Record")
+assert(armed and not last)
+f:OnUpdate(.05)
+frame={1403.8,1509,333.1,.01,7,1}
+f:OnUpdate(.05)
+-- Exact launch between ticks. The next frame is airborne.
+frame={1403.4,1509,333.5,.03,7,133,1403.61,1509,333.2,.02,7,133,30}
+f:OnUpdate(.06)
+frame={1402.5,1509,334.3,.04,7,128}
+f:OnUpdate(.15)
+frame={1400,1509,334,.05,0,0}
+f:OnUpdate(.45)
+click("Finish")
+assert(not armed and not CENTURION_WarsongTakes)
+assert(labels[1].text:find("Preview"))
+f:OnUpdate(1.635)
+f:OnUpdate(0)
+assert(last[5]==3 and labels[2].text:find("JUMP"))
+assert(labels[3].text:find("Forward Strafe L"))
+cmd("info")
+click("Save")
+local saved=CENTURION_WarsongTakes[461]
+local take=T.load(461)
+assert(#take.jumps==1 and take[take.jumps[1]][1]==1403.61)
+assert(math.abs(take[take.jumps[1]].t-.13)<1e-6)
+local x,y,z,yaw=T.pose(take,.075)
+assert(math.abs(x-1403.9)<.001 and (yaw<.02 or yaw>6.26))
+click("Guide")
+assert(labels[1].text:find("7:41"))
+click("My ghost")
+click("Loop jump")
+click("Slow")
+f:OnUpdate(.1)
+assert(last[6]==.5)
+click("Full route")
+click("Route >")
+assert(not labels[1].text:find("Mine"))
+click("< Route")
+assert(labels[1].text:find("Mine"))
+cmd("record")
+cmd("retry")
+cmd("discard")
+assert(not armed and CENTURION_WarsongTakes[461]==saved)
+cmd("record")
+f:OnUpdate(.1)
+cmd("finish")
+assert(not armed and CENTURION_WarsongTakes[461]==saved)
+cmd("record")
+f:OnEvent("PLAYER_LEAVING_WORLD")
+assert(not armed and not f:IsShown())
+cmd("record")
+pos=nil
+f:OnUpdate(.1)
+assert(not armed and not f:IsShown())
+CENTURION_WarsongTakes[461]="1|not a trace;"
+assert(not T.load(461))
+CENTURION_WarsongTakes[461]=saved
+-- Individual loops must select the correct jump of a longer recording.
+local take2="1|0,1,2,3,0,7,1;0.5,2,2,3,0,7,385;1,4,2,4,0,7,1;"..
+    "1.3,5,2,4,0,7,385;2,8,2,5,0,0,0;"
+CENTURION_WarsongTakes[540]=take2
+local h=T.load(540)
+assert(#h.jumps==2)
+local a,b=T.window(h,1)
+assert(b<1.3 and b>=1)
+local _,_,_,_,anim,step,launch=T.pose(h,1.3,2)
+assert(step==2 and anim==3 and launch[1]==5)
+print("Warsong recording, preview, save, replay, input and cleanup passed")
+""")
+
+# Forever can hide position in instances. Ensure a partially restricted
+# client still produces usable timing data, with no guessed coordinates.
+F = LuaRuntime(unpack_returned_tuples=True)
+F.execute("""
+SlashCmdList={}
+function CreateFrame()
+    timer={}
+    function timer:Show() self.visible=true end
+    function timer:Hide() self.visible=false end
+    function timer:RegisterEvent(event) self.event=event end
+    function timer:SetScript(k,v) self[k]=v end
+    return timer
+end
+now=0
+function GetTime() return now end
+function GetBuildInfo() return "1.60.1","71619" end
+function IsInInstance() return true,"pvp" end
+function GetUnitSpeed() return 7 end
+function GetPlayerFacing() return 3.447 end
+function IsFalling() return now>.1 and now<.7 end
+function UnitPosition() error("restricted") end
+""")
+F.execute((ROOT / "Tools/WarsongJumpLog/WarsongJumpLog.lua").read_text())
+F.execute("""
+local cmd=SlashCmdList.WARSONGJUMPLOG
+cmd("start agy6")
+assert(timer.visible)
+for i=1,50 do now=i/50 timer:OnUpdate() end
+cmd("stop")
+local trace=WarsongJumpLogDB[1]
+assert(not timer.visible and trace.label=="agy6" and #trace==51)
+assert(trace[1].x==nil and trace[1].air==false and trace[8].air)
+assert(trace[1].speed==7 and trace[1].facing==3.447)
+local secret={}
+function issecretvalue(v) return v==secret end
+function GetPlayerFacing() return secret end
+function UnitPosition() return 1,2,3 end
+cmd("start test")
+now=2
+timer:OnUpdate()
+timer:OnEvent()
+assert(WarsongJumpLogDB[2][1].x==1 and WarsongJumpLogDB[2][1].facing==nil)
+cmd("start test")
+cmd("discard")
+assert(#WarsongJumpLogDB==2)
+print("Forever partial, restricted and available data passed")
+""")

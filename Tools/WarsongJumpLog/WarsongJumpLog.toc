@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: Warsong Jump Log
+## Notes: Local speed, facing and airborne timing for jump practice.
+## SavedVariablesPerCharacter: WarsongJumpLogDB
+WarsongJumpLog.lua

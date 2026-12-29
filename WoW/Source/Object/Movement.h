@@ -57,6 +57,8 @@ class CPlayerMoveQueue : public TSList<CPlayerMoveEvent, TSGetExplicitLink<CPlay
 class CMovement_C : public CMovementShared {
     public:
     static void MoveUnits(uint32_t time, uint32_t lastUpdateTime);
+    // Optional read-only observer. The next frame may already be airborne.
+    inline static void (*s_localJumpObserver)(const CMovement_C&) = nullptr;
     static void WrapFacingToRange(float& facing, float min, float max);
 
     /* 00C4 */ uint32_t m_gameTime;
