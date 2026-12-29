@@ -55,7 +55,6 @@ icon:SetTexCoord(.07,.93,.07,.93)
 label(frame, "GameFontNormalLarge", 84, 25, 260, "Bram Ironfit")
 label(frame, "GameFontHighlightSmall", 85, 48, 265, "Level 60 PvP outfitter   |cff9ae6a3Free|r")
 line(78)
-line(346)
 
 local function page()
     local p = CreateFrame("Frame", nil, frame)
@@ -96,17 +95,40 @@ label(gear, "GameFontHighlightSmall", 30, 126, 355, "ALLOWED SOURCES")
 label(gear, "GameFontHighlightSmall", 30, 198, 355, "STAT PREFERENCE")
 local output = button(gear, "CenturionOutfitterOutput", 30, 217, 175, "Damage")
 local health = button(gear, "CenturionOutfitterStamina", 211, 217, 175, "Stamina")
-local summary = label(gear, "GameFontNormal", 30, 267, 352, "")
-local detail = label(gear, "GameFontHighlightSmall", 30, 291, 352, "")
-label(gear, "GameFontNormalSmall", 30, 359, 352,
+local armorLabel = label(gear, "GameFontHighlightSmall", 30, 261, 355, "RANK 13 ARMOR")
+local divider = gear:CreateTexture(nil, "ARTWORK")
+divider:SetSize(356, 1)
+divider:SetPoint("TOPLEFT", 30, -406)
+divider:SetTexture(.85, .67, .32, .45)
+local alliance = button(gear, "CenturionOutfitterAlliance", 30, 280, 175, "Alliance")
+local horde = button(gear, "CenturionOutfitterHorde", 211, 280, 175, "Horde")
+local summary = label(gear, "GameFontNormal", 30, 324, 352, "")
+local detail = label(gear, "GameFontHighlightSmall", 30, 361, 352, "")
+label(gear, "GameFontNormalSmall", 30, 422, 352,
     "|cffffb580Replaced equipment is permanently destroyed. Move anything you want to keep into your bags first.|r")
-local back = button(gear, "CenturionOutfitterBack", 30, 394, 105, "Back")
-local apply = button(gear, "CenturionOutfitterApply", 149, 394, 237, "Equip")
+local back = button(gear, "CenturionOutfitterBack", 30, 457, 105, "Back")
+local apply = button(gear, "CenturionOutfitterApply", 149, 457, 237, "Equip")
 back:SetScript("OnClick", function()
     pending = nil
     StaticPopup_Hide(dialog)
     SelectGossipOption(15)
 end)
+
+local function respec()
+    return (pageID - 1) % 6 >= 3
+end
+
+local function switchArmor()
+    pending = nil
+    StaticPopup_Hide(dialog)
+    alliance:Disable()
+    horde:Disable()
+    apply.index = nil
+    apply:Disable()
+    SelectGossipOption(16)
+end
+alliance:SetScript("OnClick", switchArmor)
+horde:SetScript("OnClick", switchArmor)
 
 local function refresh()
     if pending then
@@ -117,6 +139,17 @@ local function refresh()
     local mask = 0
     for i, check in ipairs(checks) do
         if check:GetChecked() then mask = mask + 2^(i-1) end
+    end
+    local useHorde = pageID > 6
+    alliance:SetText(useHorde and "Alliance" or "|cff78bdff> Alliance|r")
+    horde:SetText(useHorde and "|cffff8974> Horde|r" or "Horde")
+    alliance:Disable()
+    horde:Disable()
+    if checks[2]:GetChecked() then
+        armorLabel:SetText("RANK 13 ARMOR")
+        if useHorde then alliance:Enable() else horde:Enable() end
+    else
+        armorLabel:SetText("RANK 13 ARMOR   /   Requires honor gear")
     end
     local index = mask + (stamina and 7 or 0)
     local choice = mask > 0 and options[index]
@@ -167,7 +200,7 @@ StaticPopupDialogs[dialog] = {
 }
 apply:SetScript("OnClick", function()
     if not apply.index then return end
-    local prompt = pageID > 3 and "Replace active talents and equip gear?" or "Keep talents and equip gear?"
+    local prompt = respec() and "Replace active talents and equip gear?" or "Keep talents and equip gear?"
     pending = {page = pageID, index = apply.index}
     StaticPopup_Show(dialog, prompt.."\n"..selected.."\n"..options[apply.index], nil, pending)
 end)
@@ -198,6 +231,7 @@ frame:SetScript("OnEvent", function(_, kind, id)
     local entries = {GetGossipOptions()}
     if id == 0 then
         selected = nil
+        frame:SetHeight(446)
         gear:Hide()
         picker:Show()
         for i, row in ipairs(rows) do
@@ -213,14 +247,15 @@ frame:SetScript("OnEvent", function(_, kind, id)
             end
         end
     else
-        if #entries ~= 30 or not selected then
+        if #entries ~= 32 or not selected then
             frame:Hide()
             return
         end
+        frame:SetHeight(509)
         picker:Hide()
         gear:Show()
         heading:SetText(selected)
-        apply:SetText(id > 3 and "Respec and equip" or "Equip gear")
+        apply:SetText(respec() and "Respec and equip" or "Equip gear")
         for i = 1, 14 do options[i] = entries[2*i-1] end
         refresh()
     end

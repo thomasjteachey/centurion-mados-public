@@ -57,6 +57,7 @@ for i=1,14 do
     table.insert(entries, "tabard")
 end
 entries[29], entries[30] = "Back", "gossip"
+entries[31], entries[32] = "Use Horde Rank 13 armor", "tabard"
 sent = nil
 show(4)
 local apply = CenturionOutfitterApply
@@ -66,6 +67,11 @@ for mask=0,7 do
         local box = _G["CenturionOutfitterSource"..i]
         box:SetChecked(math.floor(mask / 2^(i-1))%2==1)
         box:OnClick()
+    end
+    if math.floor(mask/2)%2 == 0 then
+        assert(CenturionOutfitterHorde.disabled and CenturionOutfitterAlliance.disabled)
+    else
+        assert(not CenturionOutfitterHorde.disabled and CenturionOutfitterAlliance.disabled)
     end
     CenturionOutfitterOutput:OnClick()
     if mask==0 then
@@ -95,11 +101,21 @@ for i=1,14 do
     table.insert(entries, "tabard")
 end
 entries[29], entries[30] = "Back", "gossip"
+entries[31], entries[32] = "Use Horde Rank 13 armor", "tabard"
 show(4)
 apply:OnClick()
 popup.def.OnAccept(popup)
 assert(sent[1]==14 and sent[2])
 show(1)
+CenturionOutfitterHorde:OnClick()
+assert(sent[1]==16 and not sent[2] and apply.disabled)
+show(7)
+assert(apply.text=="Equip gear" and apply.index==14)
+assert(CenturionOutfitterHorde.disabled and not CenturionOutfitterAlliance.disabled)
+CenturionOutfitterAlliance:OnClick()
+assert(sent[1]==16 and not sent[2])
+show(10)
+assert(apply.text=="Respec and equip" and apply.index==14)
 CenturionOutfitterBack:OnClick()
 assert(sent[1]==15 and not sent[2])
 entries[1]="Honor / Healing / Unavailable"
@@ -122,8 +138,9 @@ if __name__ == "__main__":
     assert (GAME / "LoadOrder.txt").read_text().splitlines().count(MODULE) == 1
     assert "EVENT(CENTURION_OUTFITTER_SHOW, 763)" in (UI / "Types.h").read_text()
     assert "m_entryID == 920215" in (UI / "GossipInfo.cpp").read_text()
+    assert "outfitter + 12" in (UI / "GossipInfo.cpp").read_text()
     assert "outfitter = 9202150" in (UI / "GossipInfo.cpp").read_text()
     lua = LuaRuntime()
     for script in (STUB, (GAME / MODULE).read_text(), TEST):
         lua.execute(script)
-    print("Passed build picker, 14 options, empty/unavailable, confirm, cancel, stale popup, back and close.")
+    print("Passed build picker, 14 options, both armor styles, empty/unavailable, confirm, cancel, stale popup, back and close.")

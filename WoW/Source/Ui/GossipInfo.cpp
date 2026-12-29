@@ -196,9 +196,9 @@ void CGGossipInfo::SetGossipText(int32_t textId) {
     uint32_t skill = 0;
     player->GetLanguageSkill(language, skill);
     CGChat::TranslateMessage(language, skill, buffer, CGGossipInfo::m_gossipText, sizeof(CGGossipInfo::m_gossipText), 0, 1);
-    // Bram Ironfit's build picker and six gear pages share normal gossip transport.
+    // Bram Ironfit's build picker and faction gear pages share normal gossip transport.
     constexpr uint32_t outfitter = 9202150;
-    if (object->m_obj->m_entryID == 920215 && m_gossipID >= outfitter && m_gossipID <= outfitter + 6) {
+    if (object->m_obj->m_entryID == 920215 && m_gossipID >= outfitter && m_gossipID <= outfitter + 12) {
         FrameScript_SignalEvent(SCRIPT_EVENT_CENTURION_OUTFITTER_SHOW, "%d", static_cast<int32_t>(m_gossipID - outfitter));
     } else {
         FrameScript_SignalEvent(SCRIPT_EVENT_GOSSIP_SHOW, nullptr);
