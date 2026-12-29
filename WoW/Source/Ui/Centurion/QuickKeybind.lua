@@ -417,13 +417,8 @@ function CenturionQuickKeybind_Start()
 	elseif ( InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() ) then
 		-- Like its Okay button, without bringing the game menu back.
 		returnTo = InterfaceOptionsFramePanelContainer and InterfaceOptionsFramePanelContainer.displayedPanel;
-		InterfaceOptionsFrame.lastFrame = nil;
-		InterfaceOptionsFrameOkay_OnClick(InterfaceOptionsFrameOkay, "LeftButton", true);
-		InterfaceOptionsFrame:Hide();
 	end
-	if ( GameMenuFrame and GameMenuFrame:IsShown() ) then
-		HideUIPanel(GameMenuFrame);
-	end
+	CenturionOptions.Close(true);
 	HookAll();
 	active = true;
 	ShowBars(true);

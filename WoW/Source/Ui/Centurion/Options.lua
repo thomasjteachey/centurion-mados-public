@@ -144,12 +144,15 @@ function O.Open(page)
     end
 end
 
--- Leaves the options window the way its Okay button does, without the game menu coming back.
-function O.Close()
+-- Leave options without returning to the game menu. A raw Hide leaves the
+-- center panel registered, so Escape keeps trying to close a hidden window.
+function O.Close(apply)
     if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then
         InterfaceOptionsFrame.lastFrame = nil
-        InterfaceOptionsFrameOkay_OnClick(InterfaceOptionsFrameOkay, "LeftButton", true)
-        InterfaceOptionsFrame:Hide()
+        if apply then
+            InterfaceOptionsFrameOkay_OnClick(InterfaceOptionsFrameOkay, "LeftButton", true)
+        end
+        HideUIPanel(InterfaceOptionsFrame)
     end
     if GameMenuFrame and GameMenuFrame:IsShown() then
         HideUIPanel(GameMenuFrame)
@@ -404,7 +407,7 @@ do
     local section = O.Section(home, "editMode")
     local button = section:Button("CenturionOptionsEditMode", "Edit Mode", 120, function()
         PlaySound("igMainMenuOption")
-        O.Close()
+        O.Close(true)
         if CenturionEditMode_Open then CenturionEditMode_Open() end
     end)
     local note = section:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")

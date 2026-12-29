@@ -1222,23 +1222,13 @@ local function OptionsButton(text, anchor, onClick)
 end
 
 local editModeButton = OptionsButton("Edit Mode", enableCheck, function()
-	if ( InterfaceOptionsFrame ) then
-		InterfaceOptionsFrame:Hide();
-	end
-	if ( GameMenuFrame ) then
-		GameMenuFrame:Hide();
-	end
+	CenturionOptions.Close(false);
 	if ( CenturionEditMode_Open ) then
 		CenturionEditMode_Open();
 	end
 end);
 OptionsButton("Advanced Cooldown Settings", editModeButton, function()
-	if ( InterfaceOptionsFrame ) then
-		InterfaceOptionsFrame:Hide();
-	end
-	if ( GameMenuFrame ) then
-		GameMenuFrame:Hide();
-	end
+	CenturionOptions.Close(false);
 	if ( CooldownViewerSettings_Show ) then
 		CooldownViewerSettings_Show();
 	end
