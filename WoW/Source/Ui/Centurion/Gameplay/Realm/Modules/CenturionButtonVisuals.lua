@@ -233,6 +233,7 @@ local function HideStockNumbers()
 		HideNumbers("RuneButtonIndividual" .. index .. "Cooldown");
 	end
 	HideNumbersOnAuras(TargetFrame);
+	HideNumbersOnAuras(TargetFrameToT);
 	HideNumbersOnAuras(FocusFrame);
 end
 
