@@ -42,6 +42,7 @@ namespace HD {
 
     // Called where the client picks a terrain shader: gives it our code, once and for good (Claude BLZ1: no way back
     // to Blizzard's; a shader we cannot give ours is an ERROR in hdTerrainInfo and Logs\HdErreurs.txt).
+    bool IsTerrainShader(const CGxShader* shader);
     void TerrainShader(CGxShader* shader, int32_t kind, int32_t permutation);
 
     // Sets vertex constants c49..c53 and pixel constants c16.. for our shaders (called after the client's per-chunk

@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/pipelines/Internal.hpp"
+#include "vulkan/TerrainLayers.hpp"
 
 extern bool g_hdOrdre1Shadow;   // Claude ORDRE1: hdOrdre1 (WoW/Source/WorldClient/World.cpp)
 
@@ -80,6 +81,9 @@ namespace wxlvk::vk::pipelines::detail
             }
         }
         if (windy) k.bones |= 2u;
+        if ((c.engineTexMask & terrain::ExtraSlots) == terrain::ExtraSlots &&
+            !c.gpuIndirect && std::strncmp(c.ps, "Terrain", 7) == 0)
+            k.bones |= terrain::ExtendedKey;
         // Claude INST1: a hardware-instanced draw takes the vertex module's .inst variant (Build.cpp).
         if (c.instanceCount > 1u) k.bones |= 128u;
         // Claude voie B: a GPU-driven draw takes the .bones.gpu twin (Build.cpp), its palette its own (no ring room asked).

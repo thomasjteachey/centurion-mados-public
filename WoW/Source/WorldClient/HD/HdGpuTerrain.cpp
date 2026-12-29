@@ -201,6 +201,7 @@ bool HD::GpuTerrain::Begin(const std::vector<CMapRenderChunk*>& list)
 bool HD::GpuTerrain::Add(CMapRenderChunk* chunk, int32_t layers)
 {
     Ahead(chunk);
+    if (chunk->m_extendedTextures[0]) return false; // the indirect texture table has four layer slots
     if (!chunk->m_chunkBuf || chunk->m_batch.m_primType != GxPrim_Triangles || !chunk->m_batch.m_count || chunk->m_layersCount != layers
         || layers < 1 || layers > 4 || s_used >= s_copies)
         return false;

@@ -18,6 +18,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/pipelines/Internal.hpp"
+#include "vulkan/TerrainLayers.hpp"
 #ifdef WOWDECOMP_FSR
 #include "native/Present.hpp"
 #endif
@@ -73,6 +74,8 @@ namespace wxlvk::vk::pipelines::detail
         // --- the vertex input, the interface check and the layout: where a pair is refused ----
         VertexLayout layout;
         uint32_t     samplerMask = kRowSamplerMask;
+        const bool extendedTerrain = (k.bones & terrain::ExtendedKey) && fromModules && pr &&
+            (pr->samplerMask & 31u) == 31u && !pr->cubeMask;
         // The draw's own streams: binding 0 and one per extra stream of a custom layout. A row
         // that covers a layout (CoverRow) may add the constant stream after them.
         uint32_t ownStreams = 1;
@@ -109,6 +112,7 @@ namespace wxlvk::vk::pipelines::detail
             // the module declared -- binding a 2D view to a samplerCube is invalid usage that no
             // driver reports, not a wrong picture.
             samplerMask = pr->samplerMask;
+            if (extendedTerrain) samplerMask |= terrain::ExtraSlots;
         }
         else if (!RowVertexLayout(k, *row, layout, ownStreams, needsConst))
         {
@@ -300,7 +304,7 @@ namespace wxlvk::vk::pipelines::detail
         }
         const VkShaderModule vert = fromModules ? shaders::GetPath(vertPath)
                                   : shaders::Get(ffVertex ? kFfSemanticVertStem : row->vertSpv);
-        const VkShaderModule frag = (fromModules || ffVertex) ? shaders::GetPath(fragPath) : shaders::Get(row->fragSpv);
+        const VkShaderModule frag = (fromModules || ffVertex) ? shaders::GetPath(fragPath, extendedTerrain) : shaders::Get(row->fragSpv);
         if (vert == VK_NULL_HANDLE || frag == VK_NULL_HANDLE)
         {
             why = "a SPIR-V module did not load (see the shaders line above)";
@@ -557,7 +561,7 @@ namespace wxlvk::vk::pipelines::detail
             // Cmd::texture[0], as for any module), the slice class from the vertex row (256 for
             // patter/rain, 64 for the sprites; the companion declares v[64] and reads none of it).
             out.usesRing  = true;
-            out.writeMask = pr->samplerMask;
+            out.writeMask = samplerMask;
             out.cubeMask  = pr->cubeMask;
             // The variant declares the 64-row block: its slice is the 64-row class.
             out.vconst    = pixelHigh ? Cmd::kVertexRegsHigh : (bones ? Cmd::kVertexRegs : vr->vconst); // HD: pixelHigh

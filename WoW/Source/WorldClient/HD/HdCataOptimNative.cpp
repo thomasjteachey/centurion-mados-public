@@ -10,7 +10,7 @@
 #include "Engine/Source/Model2/M2Shared.h"
 namespace HD::CataOptim::Native335 {
 bool ReadChunk(CMapChunk*c,Vec3 offset,ChunkStorage&store,Terrain::Chunk&view,Terrain::ChunkRules&rules){
- view={};rules={};if(!c||!c->m_bLoaded||!c->m_header||!c->m_height||!c->m_normals||!Finite(offset)||c->m_header->m_nLayers>4||(c->m_header->m_nLayers&&!c->m_layers))return false;
+ view={};rules={};if(!c||!c->m_bLoaded||c->m_extendedGround||!c->m_header||!c->m_height||!c->m_normals||!Finite(offset)||c->m_header->m_nLayers>4||(c->m_header->m_nLayers&&!c->m_layers))return false;
  static_assert(sizeof(CGxVertexPNC)==sizeof(Terrain::Vertex),"typed native PNC layout");
  if(c->m_vertexShading){std::array<CGxVertexPNC,145>v{};c->CreateVerticesLocal(v.data());std::memcpy(store.vertices.data(),v.data(),sizeof v);}
  else{std::array<CGxVertexPN,145>v{};c->CreateVerticesLocal(v.data());for(uint32_t i=0;i<145;++i)store.vertices[i]={{v[i].m_position.x,v[i].m_position.y,v[i].m_position.z},{v[i].m_normal.x,v[i].m_normal.y,v[i].m_normal.z},0xff7f7f7f};}

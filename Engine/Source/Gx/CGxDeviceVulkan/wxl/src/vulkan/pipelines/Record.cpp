@@ -20,6 +20,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/pipelines/Internal.hpp"
+#include "vulkan/TerrainLayers.hpp"
 
 #include "native/render/WmoGroups.hpp"
 #include "vulkan/pipelines/Async.hpp" // HD MT2 (Claude 2026-11-04): the record split between the engine thread and the record thread
@@ -160,6 +161,14 @@ namespace
             dr.windDraw = nullptr;
             failed      = nullptr;
             dr.entry    = Pipeline(key, pass, failed);
+        }
+        // A newer shader layout or a full descriptor cache must not leave a
+        // hole in the ground. The first bank is a valid four-layer material.
+        if (!dr.entry && (key.bones & wxlvk::vk::terrain::ExtendedKey))
+        {
+            key.bones &= ~wxlvk::vk::terrain::ExtendedKey;
+            failed = nullptr;
+            dr.entry = Pipeline(key, pass, failed);
         }
         if (!dr.entry && (key.bones & 4u))
         {

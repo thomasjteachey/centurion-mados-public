@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/Shaders.hpp"
+#include "vulkan/TerrainLayers.hpp"
 
 #include "common/ModulePath.hpp"
 #include "vulkan/Context.hpp"
@@ -193,7 +194,7 @@ namespace
      * @param string relative : the file under the extension's folder, with "shaders\\" prefixed
      * @return VkShaderModule module : VK_NULL_HANDLE on any refusal, each logged once per key
      */
-    VkShaderModule Load(const char* key, const char* relative)
+    VkShaderModule Load(const char* key, const char* relative, bool extendedTerrain = false)
     {
         if (Entry* e = Find(key)) return e->module; // VK_NULL_HANDLE when it failed before
 
@@ -269,9 +270,14 @@ namespace
         }
         std::memcpy(words.data(), bytes.data(), bytes.size());
 
+        if (extendedTerrain && !wxlvk::vk::terrain::Extend(words))
+        {
+            wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: unsupported extended terrain shader %s", key);
+            return VK_NULL_HANDLE;
+        }
         VkShaderModuleCreateInfo info = {};
         info.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        info.codeSize = bytes.size();
+        info.codeSize = words.size() * sizeof(uint32_t);
         info.pCode    = words.data();
 
         VkShaderModule module = VK_NULL_HANDLE;
@@ -350,7 +356,7 @@ namespace wxlvk::vk::shaders
         return Load(name, relative);
     }
 
-    VkShaderModule GetPath(const char* path)
+    VkShaderModule GetPath(const char* path, bool extendedTerrain)
     {
         if (!s.ready || !path || !*path) return VK_NULL_HANDLE;
 
@@ -366,6 +372,10 @@ namespace wxlvk::vk::shaders
         // manifest's spelling so a log line matches the manifest line it came from.
         char relative[8 + kMaxName + 1];
         std::snprintf(relative, sizeof relative, "shaders\\%s", path);
-        return Load(path, relative);
+        if (!extendedTerrain) return Load(path, relative);
+        if (std::strlen(path) + 5 > kMaxName) return VK_NULL_HANDLE;
+        char key[kMaxName + 1];
+        std::snprintf(key, sizeof key, "mcl8:%s", path);
+        return Load(key, relative, true);
     }
 }

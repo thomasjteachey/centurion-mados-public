@@ -806,6 +806,10 @@ void HD::TerrainShadersStart() {
     std::thread(CompileAll).detach();
 }
 
+bool HD::IsTerrainShader(const CGxShader* shader) {
+    return shader && shader->unused_0028 == kOursMark;
+}
+
 void HD::TerrainShader(CGxShader* shader, int32_t kind, int32_t permutation) {
     if (!shader) return;
     RegisterCVars();

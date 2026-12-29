@@ -1405,6 +1405,9 @@ void CMapChunk::RenderPrep() {
 bool CMapChunk::CanMergeChunkLayers(CMapChunk* chunkA, CMapChunk* chunkB) {
     chunkB->m_bLoaded = 1;
     chunkA->m_bLoaded = 1;
+    if (chunkA->m_extendedGround || chunkB->m_extendedGround) {
+        return false; // Each extended blend map covers exactly one chunk.
+    }
 
     if (CMap::header.m_flags & 4) {
         uint32_t count = chunkB->m_header->m_nLayers;

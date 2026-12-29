@@ -130,7 +130,8 @@ namespace wxlvk::vk::pipelines::detail
     /// declares. The client's modules use {0}, {0,1}, {0..3}, {0..8} and a few others; sixteen was ample.
     /// HD: 32. The Cata water's permutations (tranche 2: s4 and s8, its displacement maps) declare sets of their own
     /// and passed the sixteenth: the water drew nothing ("no descriptor layout for the pixel module's sampler slots").
-    constexpr uint32_t kMaxLayouts = 32;
+    /// The runtime manifests now contain 41 masks before the extended terrain shadow variants.
+    constexpr uint32_t kMaxLayouts = 64;
 
     /// The most distinct unsupported keys that get their own log line. Past this the skips are
     /// still counted, just not named -- a scene that asks for more than this many materials this

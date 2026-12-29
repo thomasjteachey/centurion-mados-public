@@ -1,4 +1,5 @@
 #include "MapRenderChunk.h"
+#include "ExtendedGround.h"
 #include <cmath>
 #include <cstring>
 #include <cstdlib> // Claude 2026-11-04 lot C3 (atoi)
@@ -254,6 +255,11 @@ void CMapRenderChunk::SetVertexFormat(EGxVertexBufferFormat format) {
 // VERIFY: 75114f19 auto
 // OFFSET: 0x007B7350
 void CMapRenderChunk::FreeLayers() {
+    for (auto& texture : m_extendedTextures) texture = nullptr;
+    for (auto& blend : m_extendedBlend) {
+        if (blend) HandleClose(reinterpret_cast<HOBJECT>(blend));
+        blend = nullptr;
+    }
     for (uint32_t i = 0; i < this->m_layersCount; i++) {
         CMapRenderChunkLayer& layer = this->m_layers[i];
         layer.m_texture = nullptr;
@@ -540,6 +546,18 @@ void CMapRenderChunk::CreateLayers() {
         }
     }
 
+    // Preserve the ordinary four layers as a fallback while the full palette streams in.
+    const auto* record = m_mapChunks[0]->m_extendedGround;
+    if (record && !m_mapChunks[1] && m_layersCount == 4 && !(m_renderFlags & 5)) {
+        auto* area = static_cast<CMapArea*>(m_mapChunks[0]->m_parentLinkList.Head()->m_ref);
+        uint32_t ids[8];
+        std::memcpy(ids, record, sizeof(ids));
+        for (int i = 0; i < 8; ++i) {
+            auto* texture = &area->m_textures[ids[i]];
+            if (!texture->m_texture) area->LoadTerrainTexture(texture, ids[i]);
+            m_extendedTextures[i] = texture->m_texture;
+        }
+    }
     this->m_renderFlags |= 0x20;
 }
 
@@ -2734,6 +2752,63 @@ void CMapRenderChunk::RenderSinglePassPixelShader() {
     }
 }
 
+// MCL8 records are immutable and live as long as the chunk. Keep both masks at
+// the same resolution and precision, even when the legacy blend map uses 4444.
+template<int Bank>
+static void ExtendedBlend(EGxTexCommand cmd, uint32_t, uint32_t, uint32_t, uint32_t,
+                          void* owner, uint32_t& stride, const void*& texels) {
+    if (cmd != GxTex_Latch) return;
+    auto* chunk = static_cast<CMapRenderChunk*>(owner)->m_mapChunks[0];
+    const uint8_t* data = chunk->m_extendedGround + 32 + Bank * ExtendedGround::MapBytes;
+    stride = 64 * 4;
+    texels = data;
+    if (Bank == 0 && (chunk->m_header->m_flags & 1) && chunk->m_shadowMap && (CWorld::enables & Enable_Shadow)) {
+        auto* dst = reinterpret_cast<uint8_t*>(CMapRenderChunk::s_defaultTex);
+        std::memcpy(dst, data, ExtendedGround::MapBytes);
+        for (int i = 0; i < 4096; ++i)
+            dst[4*i + 3] = s_shadowAlpha[(chunk->m_shadowMap[i >> 3] >> (i & 7)) & 1];
+        texels = dst;
+    }
+}
+
+bool CMapRenderChunk::DrawExtendedGround() {
+    if (!m_extendedTextures[0] || !HD::IsTerrainShader(s_currentShaderX[3])) return false;
+
+    // s0..3 and s4 are the standard textures and blend map. Leave s5..8 for
+    // shadows. s9 is the second blend map and s10..13 carry the extra textures.
+    CGxTex* slots[14] = {};
+    for (int i = 0; i < 8; ++i) {
+        if (!m_extendedTextures[i]) return false;
+        auto* tex = TextureGetGxTex(m_extendedTextures[i], 0, nullptr);
+        if (!tex) return false;
+        slots[i < 4 ? i : i + 6] = tex;
+    }
+    for (int bank = 0; bank < 2; ++bank) {
+        auto& blend = m_extendedBlend[bank];
+        const bool create = !blend;
+        if (create) {
+            CGxTexFlags flags(GxTex_Linear, 0, 0, 0, 0, 0, 1);
+            blend = TextureCreate(GxTex_2d, 64, 64, 0, GxTex_Argb8888, GxTex_Argb8888, flags, this,
+                                  bank ? ExtendedBlend<1> : ExtendedBlend<0>, "TerrainBlend", 0);
+            if (!blend) return false;
+        }
+        auto* tex = TextureGetGxTex(blend, 1, nullptr);
+        if (!tex) return false;
+        if (create) GxTexUpdate(tex, 0, 0, 64, 64, 1);
+        slots[bank ? 9 : 4] = tex;
+    }
+    for (int i = 0; i < 14; ++i) {
+        if (!slots[i]) continue;
+        g_theGxDevicePtr->RsSet(static_cast<EGxRenderState>(GxRs_Texture0 + i), slots[i]);
+        if (i != 4 && i != 9) GxTexSetWrap(slots[i], GxTex_Wrap, GxTex_Wrap);
+    }
+    SetVertexShader(this, 5, 0);
+    g_theGxDevicePtr->Draw(&m_batch, 1);
+    for (int i = 0; i < 14; ++i)
+        if (slots[i]) g_theGxDevicePtr->RsSet(static_cast<EGxRenderState>(GxRs_Texture0 + i), static_cast<CGxTex*>(nullptr));
+    return true;
+}
+
 // VERIFY: cad126b2 manual
 // OFFSET: 0x007D2D70
 void CMapRenderChunk::RenderSinglePassVertexPixelShader() {
@@ -2741,6 +2816,7 @@ void CMapRenderChunk::RenderSinglePassVertexPixelShader() {
 
     GxRsSet(GxRs_BlendingMode, GxBlend_Opaque);
     GxUpdateAlphaRef(GxRs_AlphaRef);
+    if (DrawExtendedGround()) return;
 
     if (this->m_renderFlags & 0x1) {
         float lighting[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
