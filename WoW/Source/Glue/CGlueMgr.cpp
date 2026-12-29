@@ -876,6 +876,11 @@ void CGlueMgr::UpdateCurrentScreen(const char* screen) {
 // VERIFY: 7d4f3c79 manual
 // OFFSET: 0x004D8540
 void CGlueMgr::HandleScreenshot(int32_t success) {
+    // A login-screen JPEG can finish after the player has entered the world.
+    if (!CGlueMgr::m_initialized || CGlueMgr::m_suspended) {
+        return;
+    }
+
     if (success) {
         FrameScript_SignalEvent(GLUE_EVENT_GLUE_SCREENSHOT_SUCCEEDED, nullptr);
     } else {
