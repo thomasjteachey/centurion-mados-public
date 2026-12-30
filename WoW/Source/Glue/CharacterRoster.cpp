@@ -20,7 +20,6 @@
 #include "Engine/Source/Tempest/CRect.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
-#include "WoW/Source/DB/Rec/ChrRacesRec.h"
 #include "WoW/Source/DB/Rec/CreatureDisplayInfoRec.h"
 #include "WoW/Source/DB/Rec/CreatureModelDataRec.h"
 #include "WoW/Source/Glue/CSimpleModelFFX.h"
@@ -30,7 +29,7 @@
 namespace {
 
 // The room's model space is the group's: the selected character stands at the origin, +x is towards the camera and +y
-// the left of the screen. One unit is a yard.
+// the right of the screen. One unit is a yard.
 struct Spot {
     float x;
     float y;
@@ -58,7 +57,7 @@ constexpr Place PLACES[] = {
     {2, -0.55f, {{0.0f, 0.0f}, {-1.1f, -0.5f}}, {{-2.2f, 0.5f}, {-2.2f, 0.5f}}},
     {2, 1.6f, {{-2.2f, 0.0f}, {-2.2f, 1.1f}}, {{-2.2f, 2.2f}, {0.6f, 2.2f}}},
     {2, -1.6f, {{-2.2f, 0.0f}, {-2.2f, -1.1f}}, {{-2.2f, -2.2f}, {0.6f, -2.2f}}},
-    {2, 2.65f, {{-2.2f, 0.0f}, {-3.3f, 1.1f}}, {{-1.1f, 3.0f}, {-3.3f, 1.6f}}},
+    {2, -2.65f, {{-2.2f, 0.0f}, {-3.3f, -1.1f}}, {{-1.1f, -3.0f}, {-3.3f, -1.6f}}},
 };
 
 constexpr int32_t PLACE_COUNT = sizeof(PLACES) / sizeof(PLACES[0]);
@@ -70,7 +69,7 @@ constexpr float FOV = 0.95f;
 constexpr float CAMERA_NEAREST = 4.5f;
 constexpr float CAMERA_FARTHEST = 10.5f;    // the room is built to be seen from no farther
 constexpr float CAMERA_SIDE = 1.0f;
-constexpr float FEET = 0.15f;               // of the screen's height, from the bottom
+constexpr float FEET = 0.17f;               // of the screen's height, from the bottom
 constexpr float HEAD = 0.76f;
 constexpr float LIST_WIDTH = 0.335f;        // of the character list on the right, in screen heights
 constexpr float WALK_SPEED = 3.1f;
@@ -162,14 +161,29 @@ constexpr RoomFile ROOMS[2] = {
 
 constexpr char SHADOW_PATH[] = "Interface\\Glues\\Models\\UI_FlagRoomShadow\\UI_FlagRoomShadow.m2";
 
+// Whose home is with the Horde. Our realms' ChrRaces puts all who can be played on one side.
+bool IsHordeRace(int32_t race) {
+    switch (race) {
+        case 2:     // orc
+        case 5:     // undead
+        case 6:     // tauren
+        case 8:     // troll
+        case 9:     // goblin
+        case 10:    // blood elf
+        case 24:    // Windshaper Skyborne
+            return true;
+        default:
+            return false;
+    }
+}
+
 // The side most of the characters are on, the first one's if it is a draw, so the room stays while they change places.
 const RoomFile* FindRoom() {
     int32_t sides[2] = {0, 0};
     int32_t first = -1;
 
     for (int32_t i = 0; i < Count(); i++) {
-        const ChrRacesRec* race = g_chrRacesDB.GetRecord(Display(i).m_characterInfo.m_raceID);
-        const int32_t side = race && race->m_alliance == 1 ? 1 : 0;
+        const int32_t side = IsHordeRace(Display(i).m_characterInfo.m_raceID);
         sides[side]++;
         first = first < 0 ? side : first;
     }
@@ -201,7 +215,7 @@ float Towards(float value, float target, float step) {
 // Everybody in the rows looks at the camera, a little less than all the way.
 float PlaceFacing(int32_t place) {
     const Spot spot = PlaceSpot(place);
-    return std::atan2(-s_cameraSide - spot.y, s_cameraDistance - spot.x) * 0.7f;
+    return std::atan2(s_cameraSide - spot.y, s_cameraDistance - spot.x) * 0.7f;
 }
 
 Spot OnCurve(const Spot (&p)[4], float t) {
@@ -438,7 +452,7 @@ void WantedCamera(float& distance, float& side) {
     for (const Actor& actor : s_actors) {
         if (actor.place >= 0) {
             const Spot spot = PlaceSpot(actor.place);
-            distance = std::max(distance, (std::fabs(spot.y) + actor.radius) / (spot.y < 0.0f ? right : left) + spot.x);
+            distance = std::max(distance, (std::fabs(spot.y) + actor.radius) / (spot.y > 0.0f ? right : left) + spot.x);
         }
     }
 
@@ -450,8 +464,8 @@ void WantedCamera(float& distance, float& side) {
         if (actor.place >= 0) {
             const Spot spot = PlaceSpot(actor.place);
             const float depth = distance - spot.x;
-            side = std::max(side, actor.radius - spot.y - right * depth);
-            most = std::min(most, left * depth - spot.y - actor.radius);
+            side = std::max(side, spot.y + actor.radius - right * depth);
+            most = std::min(most, left * depth + spot.y - actor.radius);
         }
     }
 
@@ -487,8 +501,8 @@ void AimCamera() {
     CameraSetFloat(s_camera, 4, FOV);
     CameraSetFloat(s_camera, 3, 0.25f * unit);
     CameraSetFloat(s_camera, 2, 300.0f * unit);
-    CameraSetCoord(s_camera, 7, C3Vector(view.eyeX * unit, -s_cameraSide * unit, view.eyeZ * unit));
-    CameraSetCoord(s_camera, 8, C3Vector((view.eyeX - 5.0f * std::cos(view.pitch)) * unit, -s_cameraSide * unit, (view.eyeZ + 5.0f * std::sin(view.pitch)) * unit));
+    CameraSetCoord(s_camera, 7, C3Vector(view.eyeX * unit, s_cameraSide * unit, view.eyeZ * unit));
+    CameraSetCoord(s_camera, 8, C3Vector((view.eyeX - 5.0f * std::cos(view.pitch)) * unit, s_cameraSide * unit, (view.eyeZ + 5.0f * std::sin(view.pitch)) * unit));
 
     if (frame->m_camera != s_camera) {
         frame->SetCamera(s_camera);
@@ -503,7 +517,7 @@ float Project(float x, float y, float z, float& screenX, float& screenY) {
     const float ahead = view.eyeX - x;
     const float up = z - view.eyeZ;
     const float depth = std::max(0.1f, ahead * std::cos(view.pitch) + up * std::sin(view.pitch));
-    screenX = 0.5f - 0.5f * (y + s_cameraSide) / (depth * halfHeight * aspect);
+    screenX = 0.5f + 0.5f * (y - s_cameraSide) / (depth * halfHeight * aspect);
     screenY = 0.5f + 0.5f * (up * std::cos(view.pitch) - ahead * std::sin(view.pitch)) / (depth * halfHeight);
     return depth;
 }
@@ -730,7 +744,7 @@ int32_t Script_CharacterGroupAt(lua_State* L) {
         float sideY;
         const float depth = Project(actor.spot.x, actor.spot.y, 0.0f, feetX, feetY);
         Project(actor.spot.x, actor.spot.y, actor.height, topX, topY);
-        Project(actor.spot.x, actor.spot.y - actor.radius, 0.0f, sideX, sideY);
+        Project(actor.spot.x, actor.spot.y + actor.radius, 0.0f, sideX, sideY);
 
         if (depth < nearest && x > 2.0f * feetX - sideX && x < sideX && y > feetY && y < topY) {
             nearest = depth;
