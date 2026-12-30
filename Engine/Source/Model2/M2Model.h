@@ -7,6 +7,7 @@
 #include <cstring>
 #include <vector>
 #include "Engine/Source/Model2/M2Light.h"
+#include "Engine/Source/Model2/M2PoseHold.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Tempest/C2Vector.h"
 #include "Engine/Source/Tempest/C3Vector.h"
@@ -259,6 +260,8 @@ class CM2Model {
     CM2Ragdoll* m_ragdoll = nullptr;
     // Claude CLOTH: swinging cape, robe, tabard and hair (M2Cloth.h). Owned by the model.
     CM2Cloth* m_cloth = nullptr;
+    // Claude CRUNCH: the drawn pose held for a moment (M2PoseHold.h).
+    M2PoseHold m_poseHold;
     // Claude SOFT: the body shape this character was made with, 0 to 1, and its parts in motion (M2Soft.h). The parts are
     // owned by the model, made by its first Animate.
     std::atomic<float> m_bodyShape{0.0f};

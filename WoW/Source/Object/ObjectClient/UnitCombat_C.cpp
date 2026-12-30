@@ -3,6 +3,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Tempest/CRandom.h"
+#include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
@@ -137,6 +138,8 @@ void CGUnit_C::StopAttack() {
 // VERIFY: f28002be manual
 // OFFSET: 0x00755E40
 void CGUnit_C::PlayVictimRound(const ATTACKROUNDINFO& info) {
+    UnitCrunch::OnRound(this, info); // Claude CRUNCH
+
     if (this->m_unit->m_unitDynamicFlags & 0x1) {
         return;
     }
@@ -376,6 +379,8 @@ void CGUnit_C::PlayCombatSpellMissEffects(uint32_t reason, const WOWGUID& source
         return;
     }
 
+    UnitCrunch::OnSpellMiss(this, source, reason); // Claude CRUNCH
+
     CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(source, TYPEMASK_UNIT, __FILE__, __LINE__));
     const CGUnitVirtualItem* weapon = nullptr;
 
@@ -596,6 +601,8 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
             }
 
         case 0x48414324:
+            UnitCrunch::OnContact(this); // Claude CRUNCH
+
             if (attacker) {
                 uint32_t victimState = attacker->m_lastAttackRound.m_victimState;
 

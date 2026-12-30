@@ -60,6 +60,7 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/ObjectClient/VehiclePassenger_C.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -2296,6 +2297,7 @@ void CGWorldFrame::OnWorldUpdate() {
     ClntObjMgrEnumVisibleObjects(UnitUpdateProc, nullptr);
     World::SetObjectCollisionCallback(ObjectCollisionProc);
     CEffect::CleanUpStaticLists();
+    UnitCrunch::Update(); // Claude CRUNCH
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);
     Spell_C_UpdateInTransitList();

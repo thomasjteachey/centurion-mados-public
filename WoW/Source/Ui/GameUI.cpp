@@ -1,6 +1,7 @@
 #include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Source/Object/ObjectClient/BodyShape.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
+#include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
@@ -1715,6 +1716,7 @@ void CGGameUI::InitializeFrameXML() {
     CataFlightRegisterCVars(); // Claude 2026-11-12 lot CF1
     UnitRagdoll::RegisterCVars(); // Claude RAGDOLL
     UnitCloth::RegisterCVars(); // Claude CLOTH
+    UnitCrunch::RegisterCVars(); // Claude CRUNCH
     BodyShape::RegisterCVars(); // Claude SOFT
 
     CRect windowRect = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -1760,6 +1762,7 @@ void CGGameUI::InitializeFrameXML() {
     LoadScriptFunctions();
     UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     UnitCloth::RegisterScripts(); // Claude CLOTH
+    UnitCrunch::RegisterScripts(); // Claude CRUNCH
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);
     CGGameUI::RegisterGameCVars();
