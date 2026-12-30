@@ -96,8 +96,9 @@ namespace wxlvk::vk::pipelines::detail
         // alpha-keyed (blend 0 / 1), colour written -- the capture's own rule for a world draw.
         if (gbuffer && !c.fixedFunction && c.depthTest && c.depthWrite && c.blend <= 1u && c.colorWrite != 0u)
             k.bones |= 4u;
-        // Claude WEAR: a character's opaque batch with blood, mud or snow on it.
-        if (c.wear && !windy && !c.gpuIndirect && c.instanceCount <= 1u && !c.fixedFunction && c.blend <= 1u && c.colorWrite != 0u)
+        // Claude WEAR: a character's batch with blood, mud or snow on it: opaque, or fading with the whole character
+        // (blend 2; M2BattleWear::Row lets no other blended batch in).
+        if (c.wear && !windy && !c.gpuIndirect && c.instanceCount <= 1u && !c.fixedFunction && c.blend <= 2u && c.colorWrite != 0u)
             k.bones |= wear::Key;
         // Claude ORDRE1: a plain caster of the sun shadows (no colour, no texture: its pixels are only their depth).
         if (c.colorWrite == 0u && g_hdOrdre1Shadow && std::strcmp(k.ps, "ShadowMapSL:3") == 0) k.bones |= 4096u;

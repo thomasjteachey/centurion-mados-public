@@ -44,7 +44,13 @@ uint32_t KindOf(const CM2Model* item) {
 }
 
 const float* M2BattleWear::Row(const CM2Model* model, float alpha, const M2Material& material) {
-    if (!s_any || !model || !(alpha >= 1.0f) || material.m_blendMode > 1 || (material.m_flags & 1)) {
+    if (!s_any || !model || material.m_blendMode > 1 || (material.m_flags & 1)) {
+        return nullptr;
+    }
+
+    // See-through by itself. One that only fades with its whole model is fine: the unit answers for that (the player's
+    // own character when the camera is close).
+    if (!(alpha >= 1.0f) && !(alpha >= model->m_alpha * 0.98f)) {
         return nullptr;
     }
 
