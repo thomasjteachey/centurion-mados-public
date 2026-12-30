@@ -432,7 +432,7 @@ void ChooseGroup(int32_t front, std::vector<bool>& group) {
         first = InGroup(s_actors[i]) ? i : -1;
     }
 
-    const bool keep = first >= 0 && front >= first && front < first + size && (front > first || !first) && (front < first + size - 1 || first + size == count);
+    const bool keep = first >= 0 && first + size <= count && front >= first && front < first + size && (front > first || !first) && (front < first + size - 1 || first + size == count);
 
     if (!keep) {
         first = std::clamp(front - size / 2, 0, count - size);
