@@ -263,7 +263,12 @@ CM2Shared* CM2Cache::CreateShared(const char* name, uint32_t flags) {
         *ext = '.';
     }
 
-    uint32_t fullPath = flags & 0x10;
+    // Centurion: models are looked up by file name alone, so the HD player model character\orc\male\hd\orcmale.m2
+    // and the original character\orc\male\orcmale.m2 were one entry: whichever loaded first was drawn for both.
+    // Eternity shows both at once (NPCs with a baked skin keep the original), and the loser wore its skin on the
+    // wrong mesh. The path is lower case here.
+    const bool hdModel = strstr(path, "\\hd\\") || strstr(path, "/hd/");
+    const bool fullPath = (flags & 0x10) || hdModel;
     char* key;
 
     if (fullPath) {
