@@ -107,6 +107,7 @@ Realm/Modules/CenturionKillCam.lua
 Realm/Modules/CenturionBarberEyes.lua
 Realm/Modules/CenturionOutfitter.lua
 Realm/Modules/CenturionEditMode.lua
+Realm/Modules/CenturionVictoryPodium.lua
 Realm/Modules/CenturionButtonVisualsArt.lua
 Realm/Modules/CenturionSpellAlertData.lua
 Realm/Modules/CenturionButtonVisuals.lua

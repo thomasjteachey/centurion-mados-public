@@ -99,6 +99,7 @@
 #include <cfloat>
 #include <cmath>
 #include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/WorldClient/HD/HdTime.h" // HD: hdTime cvar
 #include "WoW/Source/WorldClient/HD/HdFog.h" // HD: hdFog cvar
 #include "WoW/Source/WorldClient/HD/HdBloom.h" // HD: hdBloom / hdRays cvars
@@ -1375,6 +1376,7 @@ void CGWorldFrame::RegisterFrames() {
     FrameXML_RegisterFactory("DressUpModel", CGDressUpModelFrame::Create, false);
     FrameXML_RegisterFactory("TabardModel", CGTabardModelFrame::Create, false);
     FrameXML_RegisterFactory("QuestPOIFrame", CGQuestPOIFrame::Create, false);
+    VictoryPodium::RegisterFrames(); // Centurion: victory podium
 }
 
 // VERIFY: d1740d14 manual
