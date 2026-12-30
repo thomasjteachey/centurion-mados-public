@@ -2,6 +2,7 @@
 #include <cstring>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
@@ -2550,6 +2551,7 @@ int32_t CombatLog::HandleSpellNonMeleeDamageLog(CDataStore* msg, int32_t timeOff
     uint8_t debug = 0;
     msg->Get(debug);
     UnitRagdoll::OnBlow(target, caster, static_cast<int32_t>(overkill)); // Claude RAGDOLL
+    if (!periodic && (school & 1)) UnitBattleWear::OnBlow(target, caster, static_cast<int32_t>(damage), (hitInfo & 0x2) != 0, false); // Claude WEAR
 
     bool crit = (hitInfo & 0x2) != 0;
     uint32_t flags = crit ? 0x200 : 0;

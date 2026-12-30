@@ -171,6 +171,8 @@ namespace wxlvk::draw
         /// bit 5 (WXL_VK_GBUFFER_INTERIOR_BIT).
         static constexpr uint32_t kMoverRow       = 14;
         static_assert(kMoverRow < kFogRow, "the mover row precedes the fog row");
+        /// Claude WEAR: a worn character's row (vulkan/BattleWear.hpp), written only when `wear` is set.
+        static constexpr uint32_t kWearRow        = 13;
         /// The 64 vertex rows the slice carries: the register file, or `vertexConst`. Read before the
         /// slot returns, like `vertexConstHigh`.
         const float (*vertexRows)[4];
@@ -324,6 +326,9 @@ namespace wxlvk::draw
         // --- placement on the current target ---------------------------------------------------
         VkViewport   viewport;                ///< D3D's integer viewport on the target, y-down, moved onto D3D9's pixel centres
         VkRect2D     scissor;                 ///< the viewport rect, intersected with the scissor when state 20 is on
+
+        /// Claude WEAR: 1 for a batch of a character with blood, mud or snow on it (kWearRow holds the numbers).
+        uint32_t     wear;
 
         // --- the register copies (see "constants" above) -----------------------------------------
         //

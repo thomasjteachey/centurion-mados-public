@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/pipelines/Internal.hpp"
+#include "vulkan/BattleWear.hpp"
 
 namespace wxlvk::vk::pipelines::detail
 {
@@ -187,6 +188,7 @@ namespace wxlvk::vk::pipelines::detail
         {
             const PipelineEntry& e = s.pipelines[i];
             if (e.pipeline == VK_NULL_HANDLE) continue;
+            if (e.key.bones & wear::Key) continue;   // Claude WEAR: built when somebody is worn, never at the start
 #ifdef WOWDECOMP_FSR
             // The persisted key format distinguishes G-buffer, but NOT six vs seven attachments.
             // M2 variants are built lazily after overlay verification; retain the ordinary driver VkPipelineCache.
@@ -271,6 +273,7 @@ namespace wxlvk::vk::pipelines::detail
 #ifdef WOWDECOMP_FSR
             if(p.key.bones&120u)continue; // never cache a premature M2 fallback on an M1 pass
 #endif
+            if (p.key.bones & wear::Key) continue;   // Claude WEAR
             if (p.key.bones & 2u) continue;   // tree wind: built at its first draw, once its set 3 exists
             if (s.pipelineCount >= kMaxPipelines) break;
 
