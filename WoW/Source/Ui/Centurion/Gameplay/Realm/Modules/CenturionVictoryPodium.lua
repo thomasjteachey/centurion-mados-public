@@ -31,11 +31,11 @@ local LIGHT_WIDTH, LIGHT_HEIGHT = 366, 404;
 
 -- By place: its step from the middle, how high the winner's feet are, and the plate for the name.
 local LAYOUT = {
-	{ x = 0,     feet = 135, plate = 93, name = GameFontNormalLarge },
-	{ x = -STEP, feet = 103, plate = 65, name = GameFontNormal },
-	{ x = STEP,  feet = 103, plate = 65, name = GameFontNormal },
+	{ x = 0,     feet = 135, plate = 93 },
+	{ x = -STEP, feet = 103, plate = 65 },
+	{ x = STEP,  feet = 103, plate = 65 },
 };
-local PIXELS_PER_YARD = (HEIGHT - 2 * BORDER) / 5.7;    -- VIEW_HEIGHT in VictoryPodium.cpp
+local PIXELS_PER_YARD = (HEIGHT - 2 * BORDER) / 6.2;    -- VIEW_HEIGHT in VictoryPodium.cpp
 
 -- PodiumReason in the server's BattlegroundPodium.h: what earned the place, and how they show it.
 local CHEER, ROAR, FLEX, WAVE, BOW, SALUTE = 68, 74, 82, 67, 66, 113;
@@ -148,9 +148,8 @@ local function Build()
 		model:SetPosition(0, layout.x / PIXELS_PER_YARD, layout.feet / PIXELS_PER_YARD);
 		model:SetFacing(-0.0018 * layout.x);   -- the outer two turn a little to the middle
 
-		local name = text:CreateFontString(nil, "ARTWORK");
-		name:SetFontObject(layout.name);
-		name:SetWidth(STEP - 24);
+		local name = text:CreateFontString(nil, "ARTWORK", "GameFontNormal");    -- a name and a surname, one a line
+		name:SetWidth(STEP - 18);
 		name:SetHeight(28);
 		name:SetPoint("BOTTOM", text, "BOTTOM", layout.x, layout.plate - 20);
 		local value = text:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge");

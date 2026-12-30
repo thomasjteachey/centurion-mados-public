@@ -132,7 +132,7 @@ int32_t WeaponVisual(const ItemDisplayInfoRec& item, uint32_t enchantments) {
 // The scene, in yards. Every winner has a frame over the whole panel and stands where SetPosition(0, right, up)
 // puts them, from the middle of its lower edge: one camera for all three, so a gnome is as small beside a tauren
 // as in the world. CenturionVictoryPodium.lua knows the height.
-constexpr float VIEW_HEIGHT = 5.7f;
+constexpr float VIEW_HEIGHT = 6.2f;
 constexpr float VIEW_DISTANCE = 14.0f;
 constexpr float VIEW_RAISE = 1.4f; // the camera looks slightly down, as the drawn steps are seen
 
