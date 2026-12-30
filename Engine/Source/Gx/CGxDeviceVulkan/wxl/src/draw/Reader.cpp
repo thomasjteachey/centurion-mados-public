@@ -66,6 +66,7 @@
 // Claude PERF2: set by CM2SceneRender::DrawBatch round its draw (the engine thread that calls Draw)
 extern thread_local float g_hdM2DrawReach;
 extern thread_local uint32_t g_hdM2DrawBones;
+extern thread_local const float* g_hdM2Wear;   // Claude WEAR: Model2/M2BattleWear.h
 // Claude INST1: set by CM2Model::RenderBatchShadowMap round a hardware-instanced draw
 extern thread_local uint32_t g_hdM2InstCount;
 extern thread_local uint32_t g_hdM2InstRows;
@@ -999,6 +1000,11 @@ namespace wxlvk::draw
         WriteMoverRow(c);
         c.modelReach = g_hdM2DrawReach;   // Claude PERF2 (Model2/CM2SceneRender.cpp)
         c.modelBones = g_hdM2DrawBones;
+        if (g_hdM2Wear)   // Claude WEAR
+        {
+            c.wear = 1u;
+            std::memcpy(c.pixelConst[Cmd::kWearRow], g_hdM2Wear, sizeof c.pixelConst[Cmd::kWearRow]);
+        }
         c.instanceCount = g_hdM2InstCount;   // Claude INST1
         c.instanceRows  = g_hdM2InstRows;
         const wxlvk::vk::gpufixed::Armed* const gpu = wxlvk::vk::gpufixed::Current();

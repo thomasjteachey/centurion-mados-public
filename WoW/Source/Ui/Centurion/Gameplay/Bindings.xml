@@ -24,4 +24,7 @@
 	<Binding name="TOGGLELEGACYSYSTEM" header="CENTURIONLEGACY">
 		CenturionLegacy_Toggle();
 	</Binding>
+	<Binding name="CENTURION_SPRAY" header="CENTURIONSPRAYS">
+		CenturionSprays_Key();
+	</Binding>
 </Bindings>

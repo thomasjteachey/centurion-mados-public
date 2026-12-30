@@ -34,6 +34,7 @@
 #include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Game/GameClient/NameCache.h"
 #include "WoW/Source/Ui/UILCD/LCD.h"
+#include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WowServices/WDataStore.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/FriendList.h"
@@ -1134,6 +1135,10 @@ void CGChat::AddChatMessage(const char* text, int32_t type, const char* senderNa
             default:
                 channel = "UNKNOWN";
                 break;
+        }
+
+        if (Sprays::OnAddonMessage(buffer, message, senderGuid)) { // Sprays: where the others' are, once a second in a full place
+            return;
         }
 
         FrameScript_SignalEvent(SCRIPT_EVENT_CHAT_MSG_ADDON, "%s%s%s%s", buffer, message, channel, senderName ? senderName : "");

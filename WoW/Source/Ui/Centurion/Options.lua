@@ -21,6 +21,7 @@
 --     Names             the names over heads
 --   Display             Edit Mode, your character, bags and tooltips, what is on screen
 --   Quests and Map      quests, tracker, map, minimap
+--   Battlegrounds and Arenas  what you see during and after a match
 --   Chat and Social     stock, and trades and loot messages
 --   Auction House       CENTURION_Options.lua
 --   Accessibility       color blind mode, subtitles, target tooltip
@@ -28,7 +29,8 @@
 --   Presets             CENTURION_Options.lua
 --
 -- Video window: Resolution, Frame Rate, Effects, Lighting and Distance, Centurion Graphics
--- (HD packs, cloth, HD interface; built here), Stereo. CenturionGraphicsOptions.h orders it.
+-- (HD packs, HD interface; built here), Characters and Combat (cloth, wear, hits, deaths; built
+-- here), Stereo. CenturionGraphicsOptions.h orders it.
 --
 -- Rules for anything added later:
 --   * One setting, one place, on the page a player would open to look for it. What the 3D world
@@ -75,8 +77,11 @@ local LAYOUT = {
     { "CenturionNameplateOptionsPanel", "Nameplates", {
         { "InterfaceOptionsNamesPanel", "Names" },
     } },
-    { "InterfaceOptionsDisplayPanel", "Display" },
+    { "InterfaceOptionsDisplayPanel", "Display", {
+        { "CenturionCharacterScreenOptionsPanel", "Character Screen" },
+    } },
     { "InterfaceOptionsObjectivesPanel", "Quests and Map" },
+    { "CenturionMatchOptionsPanel", "Battlegrounds and Arenas" },
     { "InterfaceOptionsSocialPanel", "Chat and Social", {
         { "InterfaceOptionsBattlenetPanel", "Battle.net" },
     } },
@@ -484,7 +489,9 @@ function Section:DropDown(name, width, choices, get, set)
 end
 
 -- The section in a page's slot, made on first use. A slot the page did not list goes last.
+-- panel.routes[key] is the page a slot has moved to, for modules that still name the old one.
 function O.Section(panel, key, heading)
+    panel = panel.routes and panel.routes[key] or panel
     local section = panel.sections[key]
     if section then return section end
     local known
@@ -544,7 +551,9 @@ O.Section(camera, "character"):CVarCheck("CenturionSolidZoomCheck", "centurionSo
 -- ------------------------------------------------------------------ Combat
 local combat = UseStock(InterfaceOptionsCombatPanel, "How you attack, target and cast.")
 -- casting, targeting: CenturionCombatInputOptions.lua adds to them. alerts: CenturionButtonVisuals.lua
-O.Slots(combat, { { "attacking", 1 }, { "targeting", 1 }, { "threat", 1 }, { "casting", 2 }, { "alerts", 2 } })
+-- killCam: CenturionKillCam.lua
+O.Slots(combat, { { "attacking", 1 }, { "targeting", 1 }, { "threat", 1 }, { "casting", 2 }, { "alerts", 2 },
+    { "killCam", 2 } })
 InterfaceOptionsCombatPanelEnemyCastBars:Hide() -- its two boxes are on Unit Frames and Nameplates
 do
     local section = O.Section(combat, "attacking", "Attacking")
@@ -574,6 +583,7 @@ end
 local timers = O.Page("CenturionCombatOptionsPanel", "Timers and Meters", 10,
     "Timers and meters for a fight. Place them in Edit Mode.")
 O.Slots(timers, { "cooldownViewer", "swingTimer", "damageMeter" })
+timers.routes = { killCam = combat }
 do
     -- WoW Forever's swing timer (CenturionSwingTimer.lua)
     local section = O.Section(timers, "swingTimer", "Swing timer")
@@ -642,8 +652,8 @@ O.Section(names, "tags"):CVarCheck("CenturionNameTagsCheck", "centurionNameTags"
 
 -- ------------------------------------------------------------------ Display
 local display = UseStock(InterfaceOptionsDisplayPanel, "Which windows, frames and effects you see.")
--- character: ExpandedCharacterPane.lua adds the WoW Forever window
-O.Slots(display, { { "editMode", 0 }, { "character", 1 }, { "bags", 2 }, { "screen", 2 } })
+-- character: ExpandedCharacterPane.lua adds the WoW Forever window. sprays: CenturionSprays.lua, on a realm that has them
+O.Slots(display, { { "editMode", 0 }, { "character", 1 }, { "bags", 2 }, { "screen", 2 }, { "sprays", 0 } })
 O.home = display -- where a module puts a setting that has no better page
 do
     local section = O.Section(display, "editMode")
@@ -705,6 +715,13 @@ do
     section:Stock("InterfaceOptionsDisplayPanelShowClock")
 end
 
+-- ------------------------------------------------------------------ Battlegrounds and Arenas
+-- match: CenturionVictoryPodium.lua, and whatever else a match shows; they ask for it on O.home
+local match = O.Page("CenturionMatchOptionsPanel", "Battlegrounds and Arenas", 55,
+    "What you see and hear during a match, and when it ends.")
+O.Slots(match, { "match" })
+display.routes = { match = match }
+
 -- ------------------------------------------------------------------ Chat and Social
 local social = UseStock(InterfaceOptionsSocialPanel)
 O.Slots(social, { { "more", under = InterfaceOptionsSocialPanelChatMouseScroll, x = 2, y = -4 } })
@@ -747,10 +764,10 @@ if CenturionGetGraphicsPacks then
 end
 
 local graphics = NewPanel("CenturionGraphicsPacksPanel", "Centurion Graphics",
-    "HD art, moving cloth and hair, and a sharper interface. Changes apply at once.", 1, VideoOptionsFrame.panelContainer)
+    "HD art and a sharper interface. Changes apply at once.", 1, VideoOptionsFrame.panelContainer)
 graphics.videoPage = true
 OptionsFrame_AddCategory(VideoOptionsFrame, graphics)
-O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 }, { "cloth", 2 } })
+O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 } })
 
 if activePacks ~= nil then
     local groups = {
@@ -832,29 +849,43 @@ if activePacks ~= nil then
 end
 
 do
-    -- UnitCloth.cpp reads the CVar every frame: 0 is off, 1 the most
-    local section = O.Section(graphics, "cloth", "Cloth & hair")
-    local slider = section:Slider("CenturionClothPhysicsSlider", "Swing", 0, 100, 5,
-        function(value) return value < 1 and "Off" or format("%d%%", value) end,
-        function() return (tonumber(GetCVar("clothPhysics")) or 0) * 100 end,
-        function(value) SetCVar("clothPhysics", format("%.2f", value / 100)) end)
-    slider.Default = function() SetCVar("clothPhysics", GetCVarDefault("clothPhysics")) end
-    slider.tooltipText = "How freely capes, robes, tabards and long hair swing with movement and wind."
-
-    -- BodyShape.cpp: the size is picked on the character creation screen
-    local jiggle = section:Slider("CenturionBodyJiggleSlider", "Body jiggle", 0, 100, 5,
-        function(value) return value < 1 and "Off" or format("%d%%", value) end,
-        function() return (tonumber(GetCVar("bodyJiggle")) or 0) * 100 end,
-        function(value) SetCVar("bodyJiggle", format("%.2f", value / 100)) end)
-    jiggle.Default = function() SetCVar("bodyJiggle", GetCVarDefault("bodyJiggle")) end
-    jiggle.tooltipText = "How much the chest size or bulge that characters were created with moves by itself."
-end
-
-do
     local section = O.Section(graphics, "interface", "Interface")
     section:CVarCheck("CenturionHDFontsCheck", "centurionHDFonts", "HD fonts")
     section:CVarCheck("CenturionIconSnapCheck", "centurionIconSnap", "Sharp icons in text")
     section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits (restart required)")
+end
+
+-- ------------------------------------------------------------------ Video > Characters and Combat
+local effects = NewPanel("CenturionEffectsPanel", "Characters and Combat",
+    "How characters move, and how fights look and feel. Changes apply at once.", 1, VideoOptionsFrame.panelContainer)
+effects.videoPage = true
+OptionsFrame_AddCategory(VideoOptionsFrame, effects)
+O.Slots(effects, { { "cloth", 1 }, { "fights", 2 } })
+do
+    -- A CVar from 0 (off) to 1 (the most), which the client reads as it goes
+    local function Amount(section, name, label, cvar, tooltip)
+        local slider = section:Slider(name, label, 0, 100, 5,
+            function(value) return value < 1 and "Off" or format("%d%%", value) end,
+            function() return (tonumber(GetCVar(cvar)) or 0) * 100 end,
+            function(value) SetCVar(cvar, format("%.2f", value / 100)) end)
+        slider.Default = function() SetCVar(cvar, GetCVarDefault(cvar)) end
+        slider.tooltipText = tooltip
+    end
+
+    local section = O.Section(effects, "cloth", "Cloth & hair")
+    Amount(section, "CenturionClothPhysicsSlider", "Swing", "clothPhysics", -- UnitCloth.cpp
+        "How freely capes, robes, tabards and long hair swing with movement and wind.")
+    -- BodyShape.cpp: the size is picked on the character creation screen
+    Amount(section, "CenturionBodyJiggleSlider", "Body jiggle", "bodyJiggle",
+        "How much the chest size or bulge that characters were created with moves by itself.")
+
+    section = O.Section(effects, "fights", "Fights")
+    Amount(section, "CenturionBattleWearSlider", "Battle Wear", "battleWear", -- UnitBattleWear.cpp
+        "Blood, mud and snow on characters after a fight, a run over bare ground or a snowfall. Water washes it off.")
+    Amount(section, "CenturionCrunchSlider", "Crunch", "crunch", -- UnitCrunch.cpp
+        "How heavy big hits feel: a critical melee hit stands still for an instant, a big hit you deal or take nudges the camera, and metal on metal sparks.")
+    Amount(section, "CenturionDeathPhysicsSlider", "Death Physics", "ragdollDeaths", -- UnitRagdoll.cpp
+        "How many bodies may go limp and drop their weapons at the same time. Lower is lighter on your computer; deaths beyond that play the usual animation. A body always ends up in the same place.")
 end
 
 -- ------------------------------------------------------------------ the list
