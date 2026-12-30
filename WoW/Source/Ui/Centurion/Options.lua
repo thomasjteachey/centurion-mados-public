@@ -574,6 +574,16 @@ do
 end
 
 do
+    -- UnitBattleWear.cpp reads the CVar every frame: 0 is off, 1 the most
+    local section = O.Section(graphics, "characters", "Characters & effects")
+    local slider = section:Slider("CenturionBattleWearSlider", "Battle Wear", 0, 100, 5,
+        function(value) return value < 1 and "Off" or format("%d%%", value) end,
+        function() return (tonumber(GetCVar("battleWear")) or 0) * 100 end,
+        function(value) SetCVar("battleWear", format("%.2f", value / 100)) end)
+    slider.tooltipText = "Blood, mud and snow on characters after a fight, a run over bare ground or a snowfall. Water washes it off."
+end
+
+do
     local section = O.Section(graphics, "interface", "Interface")
     section:CVarCheck("CenturionHDFontsCheck", "centurionHDFonts", "HD fonts")
     section:CVarCheck("CenturionIconSnapCheck", "centurionIconSnap", "Sharp icons in text")

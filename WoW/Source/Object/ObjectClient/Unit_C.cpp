@@ -1,5 +1,6 @@
 #include "Unit_C.h"
 #include "WoW/Common/CenturionClient.h"
+#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
@@ -1410,6 +1411,7 @@ void CGUnit_C::PreAnimate(CGWorldFrame* frame) {
     uint32_t time = FrameTime::s_curTimeMs;
     UnitRagdoll::PreAnimate(this); // Claude RAGDOLL
     UnitCloth::PreAnimate(this); // Claude CLOTH
+    UnitBattleWear::PreAnimate(this); // Claude WEAR
 
     if (this->m_vehiclePassenger) {
         this->m_vehiclePassenger->CheckForVehicleTransitionAnimTimeout();

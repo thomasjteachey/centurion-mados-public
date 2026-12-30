@@ -428,6 +428,7 @@ void CM2SceneRender::SetupMaterial() {
 // draw's Cmd, vulkan/pipelines/Record.cpp ModelBound turns it into the draw's exact bounding sphere). -1 / 0: unknown.
 thread_local float g_hdM2DrawReach = -1.0f;
 thread_local uint32_t g_hdM2DrawBones = 0;
+extern thread_local const float* g_hdM2Wear; // Claude WEAR: M2BattleWear.h
 bool g_hdM2ExactBounds = true;   // hdShadowExactBounds (hd/lumen/LvClient.cpp)
 namespace {
 // The farthest of a skin section's vertices from the model's origin, bind pose: |v| over
@@ -536,7 +537,9 @@ void CM2SceneRender::DrawBatch() {
         // Claude PERF2: the section's own extent and bone count, for the shadow replay's culling (exact bound)
         g_hdM2DrawReach = !g_hdM2ExactBounds ? -1.0f : HdSectionReach(this->m_curShared ? this->m_curShared->m_data : nullptr, this->m_curShared ? this->m_curShared->m_skinData : nullptr, this->m_curSkinSection);
         g_hdM2DrawBones = g_hdM2DrawReach >= 0.0f ? this->m_curSkinSection->m_boneCount : 0u;
+        g_hdM2Wear = M2BattleWear::Row(this->m_curModel, element->m_alpha, *this->m_curMaterial); // Claude WEAR
         g_theGxDevicePtr->Draw(&batch, 1);
+        g_hdM2Wear = nullptr;
         g_hdM2DrawReach = -1.0f;
         g_hdM2DrawBones = 0;
     } else if (sharedVertices) {

@@ -21,6 +21,7 @@
 
 #include "vulkan/pipelines/Internal.hpp"
 #include "vulkan/TerrainLayers.hpp"
+#include "vulkan/BattleWear.hpp"
 
 #include "native/render/WmoGroups.hpp"
 #include "vulkan/pipelines/Async.hpp" // HD MT2 (Claude 2026-11-04): the record split between the engine thread and the record thread
@@ -141,7 +142,15 @@ namespace
 
         // --- the pipeline ----------------------------------------------------------------------
         const char* failed = nullptr;
+        if ((key.bones & wxlvk::vk::wear::Key) && !WearTurn(key, pass)) key.bones &= ~wxlvk::vk::wear::Key;   // Claude WEAR
         dr.entry = Pipeline(key, pass, failed);
+        if (!dr.entry && (key.bones & wxlvk::vk::wear::Key))
+        {
+            // Claude WEAR: whatever went wrong with the worn variant, the character is drawn as it always was.
+            key.bones &= ~wxlvk::vk::wear::Key;
+            failed = nullptr;
+            dr.entry = Pipeline(key, pass, failed);
+        }
 #ifdef WOWDECOMP_FSR
         if(!dr.entry&&(key.bones&16u)){
             FsrUnsafeNote("velocity pipeline failed",c,nullptr,0,c.blend,c.colorWrite);

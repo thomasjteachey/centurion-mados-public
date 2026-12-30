@@ -871,6 +871,11 @@ namespace wxlvk::vk::pipelines::detail
     void VerifyPrewarmed(uint32_t i);
     const PipelineEntry* Pipeline(const Key& k, VkRenderPass pass, const char*& failed);
 
+    /// Claude WEAR: whether a worn draw may ask Pipeline() now: its pipeline is there already, or none was built for
+    /// wear in the last moment. A fight's first blood wants a few dozen at once; the draws wait their turn in the
+    /// clean pipeline instead of the frame waiting for all of them.
+    bool WearTurn(const Key& k, VkRenderPass pass);
+
     // Samplers.cpp
     VkSampler Sampler(uint32_t key);
 

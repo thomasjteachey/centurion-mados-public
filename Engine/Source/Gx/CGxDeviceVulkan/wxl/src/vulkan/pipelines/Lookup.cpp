@@ -159,6 +159,21 @@ namespace wxlvk::vk::pipelines::detail
             || (e.pipeline != VK_NULL_HANDLE && e.builtGeneration != wxlvk::shaders::translated::Generation());
     }
 
+    bool WearTurn(const Key& k, VkRenderPass pass)
+    {
+        constexpr ULONGLONG kBetweenMs = 60;
+        static ULONGLONG    last       = 0;
+        for (uint32_t p = KeyHash(k, pass); s.pipeHash[p] != 0; p = (p + 1) & (kPipeHashSlots - 1))
+        {
+            const PipelineEntry& e = s.pipelines[s.pipeHash[p] - 1];
+            if (e.pass == pass && SameKey(e.key, k)) return true;
+        }
+        const ULONGLONG now = GetTickCount64();
+        if (now - last < kBetweenMs) return false;
+        last = now;
+        return true;
+    }
+
     /**
      * The cached pipeline for a key and pass, built on first use.
      *

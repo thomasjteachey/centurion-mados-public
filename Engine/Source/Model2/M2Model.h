@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "Engine/Source/Model2/M2BattleWear.h"
 #include "Engine/Source/Model2/M2Light.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Tempest/C2Vector.h"
@@ -272,6 +273,7 @@ class CM2Model {
     // owned by the model, made by its first Animate.
     std::atomic<float> m_bodyShape{0.0f};
     CM2Soft* m_soft = nullptr;
+    M2BattleWear m_battleWear; // Claude WEAR: blood, mud and snow on a character
 
     static void (*s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);
     static TSGrowableArray<M2ModelCallback> s_sequenceCallbacks;

@@ -1,5 +1,6 @@
 #include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Source/Object/ObjectClient/BodyShape.h"
+#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
@@ -1717,6 +1718,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitRagdoll::RegisterCVars(); // Claude RAGDOLL
     KillCam::RegisterCVars(); // Claude KILLCAM
     UnitCloth::RegisterCVars(); // Claude CLOTH
+    UnitBattleWear::RegisterCVars(); // Claude WEAR
     BodyShape::RegisterCVars(); // Claude SOFT
 
     CRect windowRect = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -1763,6 +1765,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     UnitCloth::RegisterScripts(); // Claude CLOTH
     KillCam::RegisterScripts(); // Claude KILLCAM
+    UnitBattleWear::RegisterScripts(); // Claude WEAR
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);
     CGGameUI::RegisterGameCVars();
