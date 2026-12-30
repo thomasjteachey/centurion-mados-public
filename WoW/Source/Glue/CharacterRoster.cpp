@@ -122,7 +122,15 @@ float s_cameraDistance = 0.0f;
 float s_cameraSide = 0.0f;                  // to the right of the front place
 uint32_t s_lastTime;
 CCamera* s_camera;
-CVar* s_group;
+
+// What the character screen shows, and where the group stands. Both are options of the game itself (Interface Options);
+// a change there is seen the next time the character screens open.
+enum Screen { SCREEN_CLASSIC, SCREEN_GROUP, SCREEN_COUNT };
+
+CVar* s_screenOption;
+CVar* s_battlegroundOption;
+int32_t s_screen = SCREEN_GROUP;
+int32_t s_battleground = -1;                // in ROOMS
 
 int32_t Count() {
     return static_cast<int32_t>(CCharacterSelection::s_characterList.Count());
@@ -142,11 +150,7 @@ CM2Model* RoomModel() {
 }
 
 bool Wanted() {
-    if (!s_group) {
-        s_group = CVar::Register("characterGroup", "Claude ROSTER: 1 = all characters stand together on the character screen, 0 = only the selected one", 1, "1", nullptr, 0, false, nullptr, false);
-    }
-
-    return !s_group || s_group->m_intValue;
+    return s_screen == SCREEN_GROUP;
 }
 
 struct RoomFile {
@@ -154,10 +158,27 @@ struct RoomFile {
     const char* path;
 };
 
-constexpr RoomFile ROOMS[2] = {
-    {"FlagRoomAlliance", "Interface\\Glues\\Models\\UI_FlagRoomAlliance\\UI_FlagRoomAlliance.m2"},
-    {"FlagRoomHorde", "Interface\\Glues\\Models\\UI_FlagRoomHorde\\UI_FlagRoomHorde.m2"},
+// The battlegrounds in the order of the option, each held by the Alliance and by the Horde.
+constexpr RoomFile ROOMS[][2] = {
+    {
+        {"FlagRoomAlliance", "Interface\\Glues\\Models\\UI_FlagRoomAlliance\\UI_FlagRoomAlliance.m2"},
+        {"FlagRoomHorde", "Interface\\Glues\\Models\\UI_FlagRoomHorde\\UI_FlagRoomHorde.m2"},
+    },
+    {
+        {"GroupArathiAlliance", "Interface\\Glues\\Models\\UI_GroupArathiAlliance\\UI_GroupArathiAlliance.m2"},
+        {"GroupArathiHorde", "Interface\\Glues\\Models\\UI_GroupArathiHorde\\UI_GroupArathiHorde.m2"},
+    },
+    {
+        {"GroupGilneasAlliance", "Interface\\Glues\\Models\\UI_GroupGilneasAlliance\\UI_GroupGilneasAlliance.m2"},
+        {"GroupGilneasHorde", "Interface\\Glues\\Models\\UI_GroupGilneasHorde\\UI_GroupGilneasHorde.m2"},
+    },
+    {
+        {"GroupTwinPeaksAlliance", "Interface\\Glues\\Models\\UI_GroupTwinPeaksAlliance\\UI_GroupTwinPeaksAlliance.m2"},
+        {"GroupTwinPeaksHorde", "Interface\\Glues\\Models\\UI_GroupTwinPeaksHorde\\UI_GroupTwinPeaksHorde.m2"},
+    },
 };
+
+constexpr int32_t BATTLEGROUND_COUNT = sizeof(ROOMS) / sizeof(ROOMS[0]);
 
 constexpr char SHADOW_PATH[] = "Interface\\Glues\\Models\\UI_FlagRoomShadow\\UI_FlagRoomShadow.m2";
 
@@ -192,8 +213,18 @@ const RoomFile* FindRoom() {
         return nullptr;
     }
 
-    const RoomFile* room = &ROOMS[sides[0] == sides[1] ? first : sides[1] > sides[0]];
-    return SFile::FileExistsEx(room->path, 0) ? room : nullptr;
+    const int32_t side = sides[0] == sides[1] ? first : sides[1] > sides[0];
+
+    // Warsong Gulch if the art of the chosen one is not installed.
+    for (int32_t battleground : {std::max(0, s_battleground), 0}) {
+        const RoomFile* room = &ROOMS[battleground][side];
+
+        if (SFile::FileExistsEx(room->path, 0)) {
+            return room;
+        }
+    }
+
+    return nullptr;
 }
 
 Spot PlaceSpot(int32_t place) {
@@ -500,7 +531,7 @@ void AimCamera() {
     const View view = CurrentView();
     CameraSetFloat(s_camera, 4, FOV);
     CameraSetFloat(s_camera, 3, 0.25f * unit);
-    CameraSetFloat(s_camera, 2, 300.0f * unit);
+    CameraSetFloat(s_camera, 2, 3000.0f * unit);     // the sky outdoors is that far away
     CameraSetCoord(s_camera, 7, C3Vector(view.eyeX * unit, s_cameraSide * unit, view.eyeZ * unit));
     CameraSetCoord(s_camera, 8, C3Vector((view.eyeX - 5.0f * std::cos(view.pitch)) * unit, s_cameraSide * unit, (view.eyeZ + 5.0f * std::sin(view.pitch)) * unit));
 
@@ -764,44 +795,47 @@ int32_t Script_CharacterGroupAt(lua_State* L) {
     return 3;
 }
 
-// GetCharacterGroup(): whether there is a choice between the group and one character, whether it is the group, and how
-// many of it are on the screen.
-int32_t Script_GetCharacterGroup(lua_State* L) {
+}
+
+void CharacterRoster::Register() {
+    FrameScript_RegisterFunction("CharacterGroupAt", &Script_CharacterGroupAt);
+    Choose();
+}
+
+void CharacterRoster::Unregister() {
+    FrameScript_UnregisterFunction("CharacterGroupAt");
+}
+
+void CharacterRoster::Choose() {
+    if (!s_screenOption) {
+        s_screenOption = CVar::Register("characterGroup", "Claude ROSTER: the character screen shows 0 = the selected character, 1 = all of them at a battleground flag", 1, "1", nullptr, 0, false, nullptr, false);
+        s_battlegroundOption = CVar::Register("characterPlace", "Claude ROSTER: where the characters stand together: 0 = random, 1 = Warsong Gulch, 2 = Arathi Basin, 3 = Battle for Gilneas, 4 = Twin Peaks", 1, "0", nullptr, 0, false, nullptr, false);
+    }
+
+    const int32_t screen = s_screenOption ? s_screenOption->m_intValue : SCREEN_GROUP;
+    s_screen = screen >= 0 && screen < SCREEN_COUNT ? screen : SCREEN_GROUP;
+    const int32_t chosen = s_battlegroundOption ? s_battlegroundOption->m_intValue : 0;
+
+    if (chosen >= 1 && chosen <= BATTLEGROUND_COUNT) {
+        s_battleground = chosen - 1;
+    } else if (s_battleground < 0) {
+        s_battleground = OsGetAsyncTimeMs() % BATTLEGROUND_COUNT;
+    } else {
+        // Another one than last time.
+        s_battleground = (s_battleground + 1 + OsGetAsyncTimeMs() % (BATTLEGROUND_COUNT - 1)) % BATTLEGROUND_COUNT;
+    }
+}
+
+int CharacterRoster::Standing() {
     int32_t standing = 0;
 
-    if (CharacterRoster::Shown()) {
+    if (Shown()) {
         for (const Actor& actor : s_actors) {
             standing += InGroup(actor) && actor.load == LOAD_READY;
         }
     }
 
-    lua_pushboolean(L, Count() > 1 && FindRoom());
-    lua_pushboolean(L, Wanted());
-    lua_pushnumber(L, standing);
-    return 3;
-}
-
-// SetCharacterGroup(on): the choice, kept for the next time.
-int32_t Script_SetCharacterGroup(lua_State* L) {
-    if (s_group) {
-        s_group->Set(lua_toboolean(L, 1) ? "1" : "0", true, false, false, true);
-    }
-
-    return 0;
-}
-
-}
-
-void CharacterRoster::Register() {
-    FrameScript_RegisterFunction("CharacterGroupAt", &Script_CharacterGroupAt);
-    FrameScript_RegisterFunction("GetCharacterGroup", &Script_GetCharacterGroup);
-    FrameScript_RegisterFunction("SetCharacterGroup", &Script_SetCharacterGroup);
-}
-
-void CharacterRoster::Unregister() {
-    FrameScript_UnregisterFunction("CharacterGroupAt");
-    FrameScript_UnregisterFunction("GetCharacterGroup");
-    FrameScript_UnregisterFunction("SetCharacterGroup");
+    return standing;
 }
 
 void CharacterRoster::Reset() {
@@ -856,9 +890,11 @@ bool CharacterRoster::Shown() {
         return false;
     }
 
-    for (const RoomFile& room : ROOMS) {
-        if (!SStrCmpI(room.path, model->m_shared->m_fileName, STORM_MAX_STR)) {
-            return true;
+    for (const auto& rooms : ROOMS) {
+        for (const RoomFile& room : rooms) {
+            if (!SStrCmpI(room.path, model->m_shared->m_fileName, STORM_MAX_STR)) {
+                return true;
+            }
         }
     }
 

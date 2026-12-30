@@ -137,6 +137,20 @@ namespace DevClientAutomation {
         return 0;
     }
 
+    // DevCharacterScreen([screen, battleground]): sets the character screen's options (see CharacterRoster::Choose) and
+    // shows them at once. Returns how many of the group stand there.
+    inline int32_t Script_DevCharacterScreen(lua_State* L) {
+        if (lua_isnumber(L, 1)) {
+            CVar::Lookup("characterGroup")->Set(lua_tolstring(L, 1, nullptr), true, false, false, true);
+            CVar::Lookup("characterPlace")->Set(lua_isnumber(L, 2) ? lua_tolstring(L, 2, nullptr) : "0", true, false, false, true);
+            CharacterRoster::Reset();
+            CharacterRoster::Choose();
+            FrameScript_Execute("CharacterSelect_SelectCharacter(CharacterSelect.selectedIndex, 1)", "DevCharacterScreen", nullptr);
+        }
+        lua_pushnumber(L, CharacterRoster::Standing());
+        return 1;
+    }
+
     // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out.
     inline bool s_backRequested = false;
     inline bool GlueScriptWaits() {
@@ -146,6 +160,7 @@ namespace DevClientAutomation {
     inline void StartGlueScript() {
         FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
         FrameScript_RegisterFunction("DevGlueList", &Script_DevGlueList);
+        FrameScript_RegisterFunction("DevCharacterScreen", &Script_DevCharacterScreen);
         if (!RunGlueScript()) Report("The glue script could not be read.");
     }
 
