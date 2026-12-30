@@ -225,8 +225,7 @@ watcher:SetScript("OnUpdate", function(self, elapsed)
 end);
 
 if ( CenturionOptions ) then
-	-- The Centurion page, or Display where the options have no such page.
-	local section = CenturionOptions.Section(CenturionOptions.home or InterfaceOptionsDisplayPanel, "match", "In a match");
+	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
 	section:CVarCheck("CenturionPlayOfTheGameCheck", "playOfTheGame", "Play of the Game",
 		"When a battleground or arena ends, see its best moment once more before the final scores. You can skip it at any time.");
 end
