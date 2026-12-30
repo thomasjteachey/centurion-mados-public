@@ -6,7 +6,7 @@
 -- behind the picture. Nobody has to wait for them: Show Scoreboard, Escape and Leave Battleground are there from the
 -- first moment on, and when the play itself is slow to arrive the card just gives way to them.
 --
--- Options > Interface > Centurion: "Play of the Game" (CVar playOfTheGame, on by default).
+-- Options > Interface, "In a match": "Play of the Game" (CVar playOfTheGame, on by default).
 
 if ( not CenturionPlayOfTheGame ) then
 	return;     -- a client without it
@@ -225,7 +225,8 @@ watcher:SetScript("OnUpdate", function(self, elapsed)
 end);
 
 if ( CenturionOptions ) then
-	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
+	-- The Centurion page, or Display where the options have no such page.
+	local section = CenturionOptions.Section(CenturionOptions.home or InterfaceOptionsDisplayPanel, "match", "In a match");
 	section:CVarCheck("CenturionPlayOfTheGameCheck", "playOfTheGame", "Play of the Game",
 		"When a battleground or arena ends, see its best moment once more before the final scores. You can skip it at any time.");
 end
