@@ -260,6 +260,15 @@ int32_t Script_QaWearEverybody(lua_State* L) {
     return 0;
 }
 
+// MadosQAWearWeather(type, strength): the weather a server would send. 0 none, 1 rain, 2 snow.
+int32_t Script_QaWearWeather(lua_State* L) {
+    if (World::s_weather) {
+        World::s_weather->SetType(static_cast<uint32_t>(lua_tonumber(L, 1)), static_cast<float>(lua_tonumber(L, 2)), nullptr, false, 1.0f);
+    }
+
+    return 0;
+}
+
 // MadosQAWearInfo(unit): blood, mud, snow, how much of it shows, ground type, weather type and strength, water depth in
 // body heights, whether the head was found and its radius and height, how many characters are remembered.
 int32_t Script_QaWearInfo(lua_State* L) {
@@ -303,6 +312,7 @@ void UnitBattleWear::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQAWear", &Script_QaWear);
     FrameScript_RegisterFunction("MadosQAWearEverybody", &Script_QaWearEverybody);
+    FrameScript_RegisterFunction("MadosQAWearWeather", &Script_QaWearWeather);
     FrameScript_RegisterFunction("MadosQAWearInfo", &Script_QaWearInfo);
 #endif
 }
@@ -375,8 +385,11 @@ void UnitBattleWear::PreAnimate(CGUnit_C* unit) {
         wear.head = M2BattleWear::MeasureHead(*model->m_shared, wear.skull, wear.headX, wear.headZ);
     }
 
-    // Nothing on what can be seen through: stealth, ghosts, somebody fading in or away.
-    const bool solid = model->m_effectiveAlpha >= 0.999f && model->m_alpha >= 0.999f
+    // Nothing on what can be seen through: stealth, ghosts, somebody fading in or away. The player's own character also
+    // turns see-through when the camera comes close (m_alphaScale); that alone takes nothing off.
+    const bool close = unit->m_alphaScale != 0xFF && unit->m_obj->m_guid == ClntObjMgrGetActivePlayer();
+    const bool solid = unit->m_alpha == 0xFF && model->m_baseAlpha >= 0.999f
+        && (close || (model->m_effectiveAlpha >= 0.999f && model->m_alpha >= 0.999f))
         && !(Player(unit) && (static_cast<CGPlayer_C*>(unit)->m_player->m_playerFlags & kGhost));
     wear.shown = solid ? std::min(wear.shown + seconds, 1.0f) : 0.0f;
 

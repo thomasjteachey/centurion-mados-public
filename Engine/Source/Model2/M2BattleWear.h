@@ -21,7 +21,7 @@ struct M2BattleWear {
     static bool s_any;
 
     // The numbers for one batch about to be drawn, nullptr for a clean one. What a character wears on the shoulders and
-    // the head and holds in its hands goes by the character. Nothing see-through, unlit or blended takes any.
+    // the head and holds in its hands goes by the character. Nothing unlit, blended or see-through by itself takes any.
     static const float* Row(const CM2Model* model, float alpha, const M2Material& material);
 
     // The head of a character model, from its mesh. False when it has none that can be told.
