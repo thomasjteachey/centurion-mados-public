@@ -130,6 +130,11 @@ class CM2LooseItem {
     uint32_t m_wallTries = 0;       // how often it slipped off a wall since it last woke,
     C3Vector m_slip;                // which way it does so,
     float m_slipTime = 0.0f;        // and for how long yet
+    C3Vector m_thin;                // across its flat side, as it left the hand
+    C3Vector m_tipping;             // the spin that tips it over when it balances on its edge,
+    float m_tipTime = 0.0f;         // for how long yet,
+    float m_tipped = 0.0f;          // how flat it lay before,
+    uint32_t m_tips = 0;            // and how often it was
 
     static uint32_t s_active;
     static uint32_t s_count;
