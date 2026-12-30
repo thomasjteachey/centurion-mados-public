@@ -98,12 +98,8 @@ local function Skip()
 	frame.leave:Hide();
 	frame:SetFrameStrata("BACKGROUND");
 	UIParent:Show();
-	-- The game opens them by itself; if it could not while the interface was away, now.
 	if ( GetBattlefieldWinner() ) then
-		if ( not WorldStateScoreFrame:IsShown() ) then
-			ShowUIPanel(WorldStateScoreFrame);
-		end
-		WorldStateScoreFrame_Update();      -- and what stands beside them finds its place
+		WorldStateScoreFrame_Update();      -- opens them if they are not, and what stands beside them finds its place
 	end
 end
 
