@@ -57,14 +57,36 @@ local function DeathPopup()
 	if ( not popupPutAway ) then
 		return;
 	end
+	if ( UnitIsDead("player") and not UnitIsGhost("player") and not Raised() and not StaticPopup_Visible(DEATH_DIALOG)
+			and not StaticPopup_Show(DEATH_DIALOG) ) then
+		return;     -- no room for it on the screen (four popups are up): the watcher asks again
+	end
 	popupPutAway = nil;
-	if ( UnitIsDead("player") and not UnitIsGhost("player") and not Raised() ) then
-		local name = StaticPopup_Visible(DEATH_DIALOG);
-		return name and _G[name] or StaticPopup_Show(DEATH_DIALOG);
+end
+
+-- As the usual popup: nobody is released out of the air, or the corpse stays up there.
+local function Falling()
+	return IsFalling() and not IsOutOfBounds();
+end
+
+local grey;
+local function Buttons(falling)
+	if ( falling ~= grey ) then
+		grey = falling;
+		if ( falling ) then
+			release:Disable();
+			rise:Disable();
+		else
+			release:Enable();
+			rise:Enable();
+		end
 	end
 end
 
 local function Press(which)
+	if ( Falling() ) then
+		return;
+	end
 	frame:Hide();
 	local popup = StaticPopup_Visible(DEATH_DIALOG);
 	popup = popup and _G[popup];
@@ -141,7 +163,7 @@ watcher:SetScript("OnEvent", function(self, event)
 	self:Hide();
 end);
 
--- Only from a death until its kill cam is over, or does not come.
+-- Only from a death until its kill cam is over (and the usual popup back), or does not come.
 watcher:SetScript("OnUpdate", function(self)
 	local state, name, guid = CenturionKillCam("state");
 	if ( state == "playing" ) then
@@ -150,9 +172,13 @@ watcher:SetScript("OnUpdate", function(self)
 		elseif ( popupPutAway and StaticPopup_Visible(DEATH_DIALOG) ) then
 			StaticPopup_Hide(DEATH_DIALOG);     -- the game put it up again
 		end
+		Buttons(Falling() and true or false);
 	elseif ( state ~= "waiting" ) then
 		frame:Hide();
-		self:Hide();
+		DeathPopup();
+		if ( not popupPutAway ) then
+			self:Hide();
+		end
 	end
 end);
 

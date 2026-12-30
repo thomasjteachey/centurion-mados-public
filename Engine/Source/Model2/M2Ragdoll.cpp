@@ -739,6 +739,9 @@ void CM2Ragdoll::Shove(const C3Vector& from, float speed) {
         this->m_age = kShovedAge;       // slack joints, and a few seconds to come to rest again
     }
 
+    // Awake and nearly out of time: the same few seconds, or it is put to rest while it is in the air.
+    this->m_age = std::min(this->m_age, kShovedAge);
+
     this->m_calm = 0;
     this->m_still = 0;
     this->m_window = 0.0f;

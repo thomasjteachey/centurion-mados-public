@@ -16,6 +16,7 @@
 
 #include "vulkan/pipelines/Internal.hpp"
 #include "shaders/Translated.hpp" // Claude 2026-11-05 lot SOL1
+#include <algorithm>
 
 namespace wxlvk::vk::pipelines::detail
 {
@@ -159,19 +160,28 @@ namespace wxlvk::vk::pipelines::detail
             || (e.pipeline != VK_NULL_HANDLE && e.builtGeneration != wxlvk::shaders::translated::Generation());
     }
 
+    static ULONGLONG s_wearFrom = 0;    // Claude WEAR: a worn pipeline has been let through at this time and is being built
+    static ULONGLONG s_wearNext = 0;    // and the next one not before this
+
     bool WearTurn(const Key& k, VkRenderPass pass)
     {
-        constexpr ULONGLONG kBetweenMs = 60;
-        static ULONGLONG    last       = 0;
         for (uint32_t p = KeyHash(k, pass); s.pipeHash[p] != 0; p = (p + 1) & (kPipeHashSlots - 1))
         {
             const PipelineEntry& e = s.pipelines[s.pipeHash[p] - 1];
             if (e.pass == pass && SameKey(e.key, k)) return true;
         }
         const ULONGLONG now = GetTickCount64();
-        if (now - last < kBetweenMs) return false;
-        last = now;
+        if (now < s_wearNext) return false;
+        s_wearFrom = now;
         return true;
+    }
+
+    void WearBuilt()
+    {
+        if (!s_wearFrom) return;
+        const ULONGLONG now = GetTickCount64();
+        s_wearNext = now + std::clamp<ULONGLONG>((now - s_wearFrom) * 4, 60, 1000);
+        s_wearFrom = 0;
     }
 
     /**

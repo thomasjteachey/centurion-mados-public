@@ -53,6 +53,7 @@ namespace {
 constexpr int32_t kWorldState = 45120;  // 0 = the realm has none; else 1 + 10 * seconds between two sprays
 constexpr float kSize = 2.6f;           // yards across
 constexpr float kReach = 10.0f;         // how far ahead of the player a spray goes
+constexpr float kOver = 1.6f;           // and how far over the middle of the screen, where the player's own back is
 constexpr float kWall = 0.7f;           // |normal z| under this is a wall
 constexpr float kWallDepth = 0.5f;      // the paint reaches this far in front of and behind the point
 constexpr float kFloorDepth = 1.2f;     // stairs, rocks, a slope
@@ -993,6 +994,13 @@ bool Look(const C3Vector& from, const C3Vector& to, const C3Vector& ahead, Spot&
     return CutOut(spot.at, MakeFrame(normal, spot.turn), nullptr, nullptr) >= kMinCover;
 }
 
+// The realm asks the same: seen from the player's head, up to just in front of the surface.
+bool InView(const C3Vector& head, const Spot& spot) {
+    C3Vector hit;
+    float t = 1.0f;
+    return !World::Intersect(head, spot.at + spot.normal * 0.3f, &hit, &t, kIntersect, nullptr);
+}
+
 bool FindSpot(CGPlayer_C* player, Spot& spot) {
     CGCamera* camera = CGWorldFrame::GetActiveCamera();
     if (!camera) {
@@ -1007,25 +1015,32 @@ bool FindSpot(CGPlayer_C* player, Spot& spot) {
     }
     flat.Normalize();
 
-    // What the player looks at, from beside their head on: the camera behind them may have a pillar in the way.
-    C3Vector from = camera->m_position + ahead * std::max(Dot(head - camera->m_position, ahead), 0.0f);
+    // What the player looks at, from beside their head on: the camera behind them may have a pillar in the way. With
+    // the camera behind them the middle of the screen is their own back, so aim over it, or they would never see their
+    // own spray; under a low ceiling, where that is no use, straight ahead.
+    const float back = std::max(Dot(head - camera->m_position, ahead), 0.0f);
+    const C3Vector beside = camera->m_position + ahead * back;
+    const C3Vector froms[] = { beside + camera->Up() * (kOver * std::min(back / 4.0f, 1.0f)), beside, head };
     C3Vector hit;
     float t = 1.0f;
-    if (World::Intersect(head, from, &hit, &t, kIntersect, nullptr)) {
-        from = head;
-    }
-    if (Look(from, from + ahead * kReach, flat, spot)) {
-        return true;
+    for (const C3Vector& from : froms) {
+        t = 1.0f;
+        if (World::Intersect(head, from, &hit, &t, kIntersect, nullptr)) {
+            continue;
+        }
+        if (Look(from, from + ahead * kReach, flat, spot) && InView(head, spot)) {
+            return true;
+        }
     }
 
-    // Open country, a crate, the sky: the ground in front of them.
-    for (const float step : { 3.0f, 1.5f, 0.0f }) {
+    // Open country, a crate, the sky: the ground in front of them, first where their own back does not hide it.
+    for (const float step : { 8.0f, 5.0f, 3.0f, 1.5f, 0.0f }) {
         const C3Vector over = head + flat * step;
         t = 1.0f;
         if (step > 0.0f && World::Intersect(head, over, &hit, &t, kIntersect, nullptr)) {
             continue;
         }
-        if (Look(over, over - C3Vector(0.0f, 0.0f, 7.0f), flat, spot)) {
+        if (Look(over, over - C3Vector(0.0f, 0.0f, 7.0f), flat, spot) && InView(head, spot)) {
             return true;
         }
     }

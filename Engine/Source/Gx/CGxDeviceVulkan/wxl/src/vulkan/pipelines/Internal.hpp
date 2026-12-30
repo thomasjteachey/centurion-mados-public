@@ -875,6 +875,9 @@ namespace wxlvk::vk::pipelines::detail
     /// wear in the last moment. A fight's first blood wants a few dozen at once; the draws wait their turn in the
     /// clean pipeline instead of the frame waiting for all of them.
     bool WearTurn(const Key& k, VkRenderPass pass);
+    /// Claude WEAR: after the Pipeline() call for a worn draw. The wait for the next one counts from here, and is longer
+    /// after a slow build: counted from the start, every build longer than the wait let the next one into the same frame.
+    void WearBuilt();
 
     // Samplers.cpp
     VkSampler Sampler(uint32_t key);

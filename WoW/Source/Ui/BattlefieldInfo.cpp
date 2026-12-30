@@ -1457,7 +1457,7 @@ int32_t QSortScoreData(const void* a, const void* b) {
             case 16: {
                 uint32_t stat = criteria->m_column - 9;
 
-                if (stat >= CGBattlefieldInfo::m_numWorldStateStats) {
+                if (stat >= CGBattlefieldInfo::m_numWorldStateStats + VictoryPodium::ExtraColumns()) { // Centurion: hard control column
                     continue;
                 }
 
@@ -1688,7 +1688,7 @@ int32_t Packet_MSG_PVP_LOG_DATA(void* param, NETMESSAGE msgId, uint32_t time, CD
         }
     }
 
-    VictoryPodium::Read(msg, done != 0); // Centurion: victory podium
+    VictoryPodium::Read(msg, done != 0); // Centurion: victory podium and hard control column
 
     if (!CGBattlefieldInfo::m_nameCachePending) {
         BattlefieldNameCacheCallback();
