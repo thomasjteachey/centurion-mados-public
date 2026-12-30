@@ -1,6 +1,7 @@
 #include "Engine/Source/Model2/M2LooseItem.h"
 #include <algorithm>
 #include <cmath>
+#include <emmintrin.h>
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Shared.h"
@@ -14,7 +15,8 @@ namespace {
 
 constexpr float kStep = 1.0f / 120.0f;
 constexpr uint32_t kIterations = 8;
-constexpr uint32_t kGroundBudget = 6;       // ground rays a frame once it is on its way
+constexpr uint32_t kGroundBudget = 6;       // ground rays a frame for one item,
+constexpr uint32_t kFrameRays = 32;         // and for all that are on the move: an area spell can fell a whole crowd at once
 constexpr float kSampleReach = 0.12f;       // yd: a point this far from where its ground was looked up looks again,
 constexpr float kSlowReach = 0.03f;         // or this far as it comes to rest
 constexpr float kStepUp = 0.3f;             // yd: higher than this above a point and the unit, it is a rail or a beam, not the ground
@@ -106,6 +108,58 @@ void SolidVertices(const CM2Shared* shared, std::vector<C3Vector>& out) {
     }
 }
 
+// The vertices told from the item's middle, four at a time: a crowd's weapons are all looked through in one frame.
+struct Hull {
+    std::vector<__m128> x, y, z;
+
+    void Fill(const std::vector<C3Vector>& mesh, const C3Vector& middle) {
+        const size_t count = (mesh.size() + 3) / 4;
+        this->x.resize(count);
+        this->y.resize(count);
+        this->z.resize(count);
+
+        for (size_t i = 0; i < count; i++) {
+            alignas(16) float at[3][4];
+
+            for (size_t k = 0; k < 4; k++) {
+                const C3Vector& vertex = mesh[std::min(i * 4 + k, mesh.size() - 1)];
+                at[0][k] = vertex.x - middle.x;
+                at[1][k] = vertex.y - middle.y;
+                at[2][k] = vertex.z - middle.z;
+            }
+
+            this->x[i] = _mm_load_ps(at[0]);
+            this->y[i] = _mm_load_ps(at[1]);
+            this->z[i] = _mm_load_ps(at[2]);
+        }
+    }
+
+    // The farthest one that way.
+    C3Vector Farthest(const C3Vector& towards) const {
+        const __m128 dx = _mm_set1_ps(towards.x), dy = _mm_set1_ps(towards.y), dz = _mm_set1_ps(towards.z);
+        __m128 best = _mm_set1_ps(-1.0e9f);
+        __m128i where = _mm_setzero_si128();
+
+        for (size_t i = 0; i < this->x.size(); i++) {
+            const __m128 along = _mm_add_ps(_mm_add_ps(_mm_mul_ps(this->x[i], dx), _mm_mul_ps(this->y[i], dy)), _mm_mul_ps(this->z[i], dz));
+            const __m128i better = _mm_castps_si128(_mm_cmpgt_ps(along, best));
+            best = _mm_max_ps(best, along);
+            where = _mm_or_si128(_mm_and_si128(better, _mm_set1_epi32(static_cast<int32_t>(i))), _mm_andnot_si128(better, where));
+        }
+
+        alignas(16) float most[4];
+        alignas(16) int32_t index[4];
+        _mm_store_ps(most, best);
+        _mm_store_si128(reinterpret_cast<__m128i*>(index), where);
+        const size_t k = std::max_element(most, most + 4) - most;
+        alignas(16) float at[3][4];
+        _mm_store_ps(at[0], this->x[index[k]]);
+        _mm_store_ps(at[1], this->y[index[k]]);
+        _mm_store_ps(at[2], this->z[index[k]]);
+        return C3Vector(at[0][k], at[1][k], at[2][k]);
+    }
+};
+
 }
 
 uint32_t CM2LooseItem::ActiveCount() {
@@ -185,10 +239,13 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
     float high[3] = {-1.0e9f, -1.0e9f, -1.0e9f};
 
     for (C3Vector& vertex : mesh) {
-        vertex = vertex * world;
+        const float x = vertex.x, y = vertex.y, z = vertex.z;
+        vertex.x = x * world.a0 + y * world.b0 + z * world.c0 + world.d0;
+        vertex.y = x * world.a1 + y * world.b1 + z * world.c1 + world.d1;
+        vertex.z = x * world.a2 + y * world.b2 + z * world.c2 + world.d2;
 
         for (uint32_t k = 0; k < 3; k++) {
-            const float along = Dot(vertex, axis[k]);
+            const float along = vertex.x * axis[k].x + vertex.y * axis[k].y + vertex.z * axis[k].z;
             low[k] = std::min(low[k], along);
             high[k] = std::max(high[k], along);
         }
@@ -251,22 +308,12 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
         loose->m_points.push_back(point);
     };
 
+    Hull hull;
+    hull.Fill(mesh, middle);
+
     auto support = [&](float x, float y, float z, bool even = false) {
-        const C3Vector towards = even ? axis[0] * x + axis[1] * y + axis[2] * z
-            : axis[0] * (x / std::max(half[0], 0.01f)) + axis[1] * (y / std::max(half[1], 0.01f)) + axis[2] * (z / std::max(half[2], 0.01f));
-        float best = -1.0e9f;
-        C3Vector found(0.0f, 0.0f, 0.0f);
-
-        for (const C3Vector& vertex : mesh) {
-            const float along = Dot(vertex - middle, towards);
-
-            if (along > best) {
-                best = along;
-                found = vertex - middle;
-            }
-        }
-
-        return found;
+        return hull.Farthest(even ? axis[0] * x + axis[1] * y + axis[2] * z
+            : axis[0] * (x / std::max(half[0], 0.01f)) + axis[1] * (y / std::max(half[1], 0.01f)) + axis[2] * (z / std::max(half[2], 0.01f)));
     };
 
     // Corners in pairs along the longest side, and two points between each pair: a spear across a ledge lies on its
@@ -320,9 +367,11 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
     loose->m_mark = loose->m_pos;
     loose->m_markTurn[0] = loose->m_rot[0];
     loose->m_markTurn[1] = loose->m_rot[1];
+    // The ground is looked up on its way down: it is a yard above it, and there may be more items in this frame.
+    float below;
     loose->FindFloor();
-    loose->RefreshGround(static_cast<uint32_t>(loose->m_points.size()), 0.0f);
-    loose->m_lost = loose->Lost();
+    loose->m_lost = loose->Lost(below);
+    loose->ForgetGround(loose->m_lost ? loose->m_floor : below);
 
     if (loose->m_lost) {
         // The unit died against a wall or on a ledge, and the item hangs past it: it comes back in an arc.
@@ -369,67 +418,100 @@ void CM2LooseItem::FindFloor() {
     }
 }
 
-// Looks up the ground again under the points that moved away from where it was last looked up.
-void CM2LooseItem::RefreshGround(uint32_t budget, float reach) {
-    const uint32_t count = static_cast<uint32_t>(this->m_points.size());
+// Looks up the ground again under the points that moved away from where it was last looked up, those nearest to it first.
+// True when there is none left.
+bool CM2LooseItem::RefreshGround(uint32_t budget, float reach) {
+    while (true) {
+        Point* next = nullptr;
+        float nearest = 0.0f;
 
-    for (uint32_t i = 0; i < count && budget; i++) {
-        const uint32_t index = (this->m_cursor + i) % count;
-        Point& point = this->m_points[index];
-        const C3Vector at = this->m_pos + point.offset;
-        const float dx = at.x - point.groundX;
-        const float dy = at.y - point.groundY;
+        for (Point& point : this->m_points) {
+            const float dx = this->m_pos.x + point.offset.x - point.groundX;
+            const float dy = this->m_pos.y + point.offset.y - point.groundY;
+            const float over = this->m_pos.z + point.offset.z - point.groundZ;
 
-        if (point.known && dx * dx + dy * dy < reach * reach) {
-            continue;
+            if ((!point.known || dx * dx + dy * dy > reach * reach) && (!next || over < nearest)) {
+                next = &point;
+                nearest = over;
+            }
         }
 
-        // From a little above the point, or above the highest ground there can be so far from the unit: a point that is
-        // in the ground, or was pulled back from below a ledge, still finds the top of it.
+        if (!next || !budget) {
+            return !next;
+        }
+
+        Point& point = *next;
+        const C3Vector at = this->m_pos + point.offset;
+
+        // From a little above the point, or above the highest ground there can be so far from the unit: what is steeper
+        // than 45 degrees up from it is a wall, not a hillside. So a point that is in the ground, or was pulled back
+        // from below a ledge, still finds the top of it.
         const float aside = this->m_carried ? 0.0f : hypotf(at.x - this->m_anchor.x, at.y - this->m_anchor.y);
         const float low = std::max(at.z, this->m_floor) + kStepUp + 0.05f;
         const float high = std::max(low, this->m_floor + aside + kStepUp + 0.05f);
-        float height = this->m_floor;
+        const float before = point.groundZ;
+        const float along = point.known ? hypotf(at.x - point.groundX, at.y - point.groundY) : hypotf(point.offset.x, point.offset.y);
+        float height = before;
+        float hit;
+        bool found = this->Probe(at, high, hit);
 
-        // A rail or a beam above the point is not under it (M2Ragdoll.cpp: a body once climbed a wall that way), and
-        // what is steeper than 45 degrees up from the unit is a wall, not a hillside.
-        auto under = [&](float from) {
-            return this->Probe(at, from, height) && (this->m_carried || !(height > this->m_floor + kStepUp + aside
-                || (height > at.z + kStepUp && height > this->m_floor + kStepUp)));
-        };
+        if (found && !this->m_carried) {
+            // Not ground to lie on: a wall's top, or a beam that a point over a rail would climb to from below.
+            const bool steep = hit > this->m_floor + kStepUp + aside;
+            const bool climbs = hit > std::min(at.z, point.seenFrom) + 0.1f && hit > before + kStepUp + along;
 
-        // Then what lies below it, if that is not the inside of a hill.
-        if (!under(high) && !(high > low && under(low) && height > this->m_floor - kDrop - aside)) {
-            height = point.known ? point.groundZ : this->m_floor;
+            if (hit > this->m_floor + kStepUp && (steep || climbs || hit > at.z + kStepUp)) {
+                // A rail or a beam above the point is not under it (M2Ragdoll.cpp: a body once climbed a wall that
+                // way); the ground is what lies below it. With nothing there, the point is inside a hill.
+                float below;
+                budget -= budget > 1 ? 1 : 0;
+
+                if (high > low && this->Probe(at, low, below) && below <= at.z + kStepUp && below > this->m_floor - kDrop - aside) {
+                    hit = below;
+                } else {
+                    found = !steep && !climbs;
+                }
+            }
+        }
+
+        if (found) {
+            height = hit;
         }
 
         point.groundX = at.x;
         point.groundY = at.y;
         point.groundZ = height;
+        point.seenFrom = at.z;
         point.known = true;
         budget--;
+    }
+}
 
-        if (!budget) {
-            this->m_cursor = (index + 1) % count;
-        }
+// Until it is looked up, a point's ground is as high as this.
+void CM2LooseItem::ForgetGround(float height) {
+    for (Point& point : this->m_points) {
+        point.groundZ = height;
+        point.seenFrom = this->m_pos.z + point.offset.z;
+        point.known = false;
     }
 }
 
 // No ground there that belongs to the unit's place: none at all, or more than 45 degrees down from it.
-bool CM2LooseItem::Hollow(const C3Vector& at) const {
+bool CM2LooseItem::Hollow(const C3Vector& at, float& height) const {
+    height = this->m_floor;
+
     if (!this->m_params.ground) {
         return false;
     }
 
     const float aside = hypotf(at.x - this->m_anchor.x, at.y - this->m_anchor.y);
-    float height;
     return !this->Probe(at, std::max(at.z, this->m_floor) + kStepUp, height) || height < this->m_floor - kDrop - aside;
 }
 
 // Its middle is somewhere the unit could not have dropped it: past a ledge, or behind something solid.
-bool CM2LooseItem::Lost() const {
+bool CM2LooseItem::Lost(float& height) const {
     const C3Vector eye = this->m_base + C3Vector(this->m_anchor.x, this->m_anchor.y, this->m_floor + 0.8f);
-    return this->Hollow(this->m_pos) || (this->m_params.wall && this->m_params.wall(eye, this->Center() + C3Vector(0.0f, 0.0f, 0.3f)));
+    return this->Hollow(this->m_pos, height) || (this->m_params.wall && this->m_params.wall(eye, this->Center() + C3Vector(0.0f, 0.0f, 0.3f)));
 }
 
 void CM2LooseItem::Turn(float h) {
@@ -572,6 +654,7 @@ void CM2LooseItem::Wake() {
     this->m_window = 0.0f;
     this->m_still = 0;
     this->m_unsettled = 0;
+    this->m_settling = false;
     this->m_drift = C3Vector(0.0f, 0.0f, 0.0f);
 }
 
@@ -604,6 +687,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
                 point.groundX += move.x;
                 point.groundY += move.y;
                 point.groundZ += move.z;
+                point.seenFrom += move.z;
             }
 
             if (Len(this->m_drift) > 0.3f) {
@@ -625,13 +709,8 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
     if (distance > kJump) {
         this->m_pos += move;
         this->m_mark += move;
-
-        for (Point& point : this->m_points) {
-            point.known = false;
-        }
-
         this->FindFloor();
-        this->RefreshGround(static_cast<uint32_t>(this->m_points.size()), 0.0f);
+        this->ForgetGround(this->m_floor);
         this->Place();
         return;
     }
@@ -639,6 +718,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
     const float passed = dt;
     dt = std::min(dt, 0.1f);
     this->m_carried = distance > kCarrySpeed * passed;
+    bool landed = false;
 
     if (this->m_carried) {
         // The server throws the unit: the item flies along with it, step by step. Not by the speed it goes at: the
@@ -647,6 +727,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         const C3Vector speed = Limit(move * (1.0f / passed), kMaxSpeed);
         this->m_anchorSpeed = this->m_flying ? this->m_anchorSpeed + (speed - this->m_anchorSpeed) * (1.0f - expf(-12.0f * dt)) : speed;
         this->m_flying = true;
+        this->m_settling = false;
         this->m_pos += move;
         this->m_floor = anchor.z;
     } else if (this->m_flying) {
@@ -661,24 +742,47 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
             this->m_velocity.y *= kSlideSpeed / slide;
         }
 
-        this->m_lost = this->Lost();
+        float below;
+        this->m_lost = this->Lost(below);
+
+        for (Point& point : this->m_points) {
+            // Looked up somewhere on the way: what lies under its middle is a better guess until its turn comes.
+            if (hypotf(this->m_pos.x + point.offset.x - point.groundX, this->m_pos.y + point.offset.y - point.groundY) > 0.25f) {
+                point.groundZ = this->m_lost ? this->m_floor : below;
+                point.seenFrom = this->m_pos.z + point.offset.z;
+                point.known = false;
+            }
+        }
+
+        landed = true;
     } else if (Len(anchor - this->m_floorAt) > 0.05f) {
         this->FindFloor();
     }
 
-    if (this->m_age > kMaxAge && !this->m_flying) {
-        // Out of time, on the edge of something: held as it is, and down on the ground without a jump.
-        this->RefreshGround(static_cast<uint32_t>(this->m_points.size()), 0.002f);
+    // Every item steps once a frame, so this is what all of them look up together.
+    const uint32_t budget = std::clamp(kFrameRays / std::max(s_active, 1u), 2u, kGroundBudget);
+
+    if ((this->m_settling || this->m_age > kMaxAge) && !this->m_flying) {
+        // At rest, or out of time on the edge of something: held as it is until the ground under all of it is known.
         this->m_velocity = C3Vector(0.0f, 0.0f, 0.0f);
         this->m_spin = this->m_velocity;
         this->m_age += passed;
-        const float gap = this->Gap();
-        const float most = kSettleSpeed * dt;
 
-        if (fabsf(gap) <= most) {
-            this->Sleep();
-        } else {
-            this->m_pos.z -= std::clamp(gap, -most, most);
+        if (this->RefreshGround(budget, 0.001f)) {
+            const float gap = this->Gap();
+            const float most = kSettleSpeed * dt;
+
+            if (fabsf(gap) > 0.02f && this->m_unsettled < 4 && this->m_age <= kMaxAge) {
+                // The ground is not where it seemed on the way here: it is not at rest yet.
+                this->m_unsettled++;
+                this->m_still = 0;
+                this->m_settling = false;
+            } else if (fabsf(gap) <= most) {
+                this->Sleep();
+            } else {
+                // Down on the ground without a jump.
+                this->m_pos.z -= std::clamp(gap, -most, most);
+            }
         }
 
         this->Place();
@@ -725,7 +829,8 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
     const float reach = this->m_params.reach + (this->m_carried ? kFlightSlack : 0.0f);
 
     if (this->m_lost && !this->m_carried) {
-        this->m_lost = away > 0.05f && this->Lost();
+        float below;
+        this->m_lost = away > 0.05f && (landed || this->Lost(below));
         const float speed = this->m_lost ? kPullSpeed / away : 0.0f;
         this->m_velocity.x = -offX * speed;
         this->m_velocity.y = -offY * speed;
@@ -742,11 +847,12 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
             this->m_velocity.x -= out * outX;
             this->m_velocity.y -= out * outY;
         }
-    } else if (!this->m_carried && gone > 1.0e-4f) {
+    } else if (!this->m_carried && !landed && gone > 1.0e-4f) {
+        float below;
         const float ahead = 0.12f / gone;
         const C3Vector lift = this->m_base + C3Vector(0.0f, 0.0f, 0.15f);
 
-        if (this->Hollow(this->m_pos)) {
+        if (this->Hollow(this->m_pos, below)) {
             // Tipping over a ledge: a push back, or it would rock on the edge for ever.
             this->m_pos.x = from.x;
             this->m_pos.y = from.y;
@@ -761,7 +867,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
     }
 
     const bool slow = Len(this->m_velocity) + Len(this->m_spin) * this->m_length < 1.0f;
-    this->RefreshGround(kGroundBudget, slow ? kSlowReach : kSampleReach);
+    this->RefreshGround(budget, slow ? kSlowReach : kSampleReach);
     this->Place();
 
     // At rest: neither its middle nor its ends went anywhere for half a second.
@@ -780,20 +886,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         this->m_still = !this->m_carried && !this->m_lost && moved < 0.012f + 0.02f * std::clamp((this->m_age - kTireAge) / kTireTime, 0.0f, 1.0f) ? this->m_still + 1 : 0;
     }
 
-    if (this->m_still >= 2 && this->m_unsettled < 4) {
-        // Is the ground still where it was looked up on the way here?
-        this->RefreshGround(static_cast<uint32_t>(this->m_points.size()), 0.0f);
-
-        if (fabsf(this->Gap()) > 0.02f) {
-            this->m_unsettled++;
-            this->m_still = 0;
-        }
-    }
-
-    if (this->m_still >= 2) {
-        this->Sleep();
-        this->Place();
-    }
+    this->m_settling = this->m_still >= 2;
 }
 
 // Where the hand would have to be: turned about the item's middle, and moved with it.
