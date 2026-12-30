@@ -26,6 +26,11 @@ constexpr float kRaisedUnit = 1.2f;         // and a thrown one may end up this 
 constexpr float kWallSide = 0.15f;          // yd aside; ground that falls off by more than kWallDrop there is no place to lie on
 constexpr float kWallDrop = 0.33f;          // yd: 65 degrees, and more than a step of a staircase
 constexpr uint32_t kWallTries = 8;
+constexpr float kFlat = 0.77f;              // a flat thing at rest lies within 40 degrees of flat,
+constexpr float kFlatShare = 0.5f;          // and flat is what is no more than half as thick as it is wide
+constexpr float kTipSpin = 3.0f;            // rad/s to tip it over,
+constexpr float kTipTime = 0.25f;           // s at a time
+constexpr uint32_t kTips = 3;
 constexpr float kMinHalf = 0.05f;           // yd: the box is never thinner than this for its inertia (a blade would spin like a drill)
 constexpr float kMaxSize = 8.0f;            // yd: half the longest side
 constexpr float kSlop = 0.004f;             // yd it may sink in before it is lifted out
@@ -365,6 +370,12 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
 
     // The rim of a round shield, on both its faces.
     const uint32_t thin = half[0] <= half[1] && half[0] <= half[2] ? 0 : half[1] <= half[2] ? 1 : 2;
+    const float wide = half[0] + half[1] + half[2] - half[thin] - half[longest];
+    loose->m_thin = axis[thin];
+
+    if (longest == thin || half[thin] > kFlatShare * wide) {
+        loose->m_tips = kTips;      // a staff, a mace: there is no flat side to it
+    }
 
     for (uint32_t i = 0; i < 24; i++) {
         float sign[3];
@@ -697,6 +708,8 @@ void CM2LooseItem::Wake() {
     this->m_unsettled = 0;
     this->m_wallTries = 0;
     this->m_slipTime = 0.0f;
+    this->m_tips = 0;
+    this->m_tipTime = 0.0f;
     this->m_settling = false;
     this->m_drift = C3Vector(0.0f, 0.0f, 0.0f);
 }
@@ -847,6 +860,11 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
             this->m_velocity.z = std::max(this->m_velocity.z, 0.0f);
         }
     } else {
+        if (this->m_tipTime > 0.0f) {
+            this->m_tipTime -= passed;
+            this->m_spin = this->m_tipping;
+        }
+
         for (uint32_t s = 0; s < steps; s++) {
             this->Substep(dt / steps);
         }
@@ -943,6 +961,22 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         }
 
         this->m_still = !this->m_carried && !this->m_lost && moved < 0.012f + 0.02f * std::clamp((this->m_age - kTireAge) / kTireTime, 0.0f, 1.0f) ? this->m_still + 1 : 0;
+    }
+
+    if (this->m_still >= 2 && this->m_tips < kTips) {
+        // Swords and shields are flat, and thick enough to balance on the end of a guard or on a rim. None would for long.
+        const C3Vector thin = this->m_rot[0] * this->m_thin.x + this->m_rot[1] * this->m_thin.y + this->m_rot[2] * this->m_thin.z;
+        C3Vector over;
+
+        if (this->m_tips && fabsf(thin.z) < this->m_tipped + 0.1f) {
+            this->m_tips = kTips;       // it fell back: it leans on something
+        } else if (fabsf(thin.z) < kFlat && Unit(Cross(thin, C3Vector(0.0f, 0.0f, thin.z < 0.0f ? -1.0f : 1.0f)), over)) {
+            this->m_tips++;
+            this->m_tipped = fabsf(thin.z);
+            this->m_still = 0;
+            this->m_tipping = over * kTipSpin;
+            this->m_tipTime = kTipTime;
+        }
     }
 
     this->m_settling = this->m_still >= 2;
