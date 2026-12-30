@@ -38,6 +38,7 @@
 #include "Engine/Source/Tempest/CImVector.h"
 #include "Engine/Source/Tempest/CRandom.h"
 #include "WoW/Common/ComponentCore/ComponentUtils.h"
+#include "WoW/Common/ComponentCore/GearPaint.h"
 #include "WoW/Common/TextureCache.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/CharHairGeosetsRec.h"
@@ -1230,6 +1231,7 @@ void CComponentRequest::DestroyCachedTextures() {
     }
 
     this->m_layerCount = 0;
+    this->m_paint.reset(); // Gear paint
 }
 
 // VERIFY: 29f640c9 auto
@@ -3656,6 +3658,110 @@ void CCharacterComponent::GeosRenderPrep() {
     this->m_flags &= ~0x4;
 }
 
+// Gear paint: paints one section of a finished picture. The armor is laid over black and over white once more,
+// into a picture of its own for each thread, to learn how far it covers the skin.
+static void PaintLayers(const GearPaint::Canvas& canvas, COMPONENT_SECTIONS section, void* const* layers, uint32_t count, MipBits* target, MipBits* (&grounds)[2]) {
+    const CompSectionInfo& info = s_sectionInfo[section];
+
+    if (!count || !canvas.Covers(info.m_pos, info.m_size, s_textureSize)) {
+        return;
+    }
+
+    for (int32_t i = 0; i < 2; i++) {
+        if (!grounds[i]) {
+            grounds[i] = TextureAllocMippedImg(PIXEL_ARGB8888, s_textureSize, s_textureSize);
+        }
+
+        GearPaint::Fill(grounds[i], info.m_pos, info.m_size, s_textureSize, CCharacterComponent::s_mipLevels, i ? 255 : 0);
+
+        for (uint32_t layer = 0; layer < count; layer++) {
+            CCharacterComponent::PasteToSection(section, layers[layer], grounds[i]);
+        }
+    }
+
+    canvas.Blend(target, grounds[0], grounds[1], info.m_pos, info.m_size, s_textureSize, CCharacterComponent::s_mipLevels);
+}
+
+// Gear paint, on the component worker.
+static void PaintRequest(const CComponentRequest& request, MipBits* target) {
+    static MipBits* s_grounds[2];
+
+    if (!request.m_paint) {
+        return;
+    }
+
+    for (int32_t section = SECTION_ARM_UPPER; section <= SECTION_FOOT; section++) {
+        void* layers[40];
+        uint32_t count = 0;
+
+        for (uint32_t i = 0; i < request.m_layerCount; i++) {
+            void* texture = request.m_layerTextures[i];
+
+            if (request.m_layerSections[i] == section && texture != request.m_underwear[0] && texture != request.m_underwear[1]) {
+                layers[count++] = texture;
+            }
+        }
+
+        PaintLayers(*request.m_paint, static_cast<COMPONENT_SECTIONS>(section), layers, count, target, s_grounds);
+    }
+}
+
+// Gear paint, on the game thread. The same layers as the section's RenderPrep function takes.
+void CCharacterComponent::PaintSection(COMPONENT_SECTIONS section) {
+    static MipBits* s_grounds[2];
+
+    if (!this->m_paint || section > SECTION_FOOT) {
+        return;
+    }
+
+    const int32_t robe = (this->m_flags & 0x20) != 0;
+    int32_t first = 0;
+    int32_t last = 7;
+
+    switch (section) {
+        case SECTION_ARM_UPPER:
+            last = 2;
+            break;
+        case SECTION_HAND:
+        case SECTION_FOOT:
+            last = 1;
+            break;
+        case SECTION_TORSO_UPPER:
+            last = 5;
+            break;
+        case SECTION_LEG_UPPER:
+            first = robe;
+            last = 3 - robe;
+            break;
+        case SECTION_LEG_LOWER:
+            first = robe;
+            last = robe ? 4 : 6;
+            break;
+        default:
+            break;
+    }
+
+    void* layers[7];
+    uint32_t count = 0;
+
+    for (int32_t layer = first; layer < last; layer++) {
+        if ((1 << layer) & this->m_section[section].m_layerMask) {
+            layers[count++] = this->m_section[section].m_layerTex[layer];
+        }
+    }
+
+    PaintLayers(*this->m_paint, section, layers, count, CCharacterComponent::s_textureBuffer, s_grounds);
+}
+
+// Gear paint. Only the sections are marked, not the whole texture: the character stays on screen meanwhile.
+void CCharacterComponent::SetPaint(const std::shared_ptr<const GearPaint::Canvas>& paint) {
+    if (this->m_paint != paint) {
+        this->m_paint = paint;
+        this->SetDirtySections((1u << (SECTION_FOOT + 1)) - 1);
+        this->Prep();
+    }
+}
+
 // VERIFY: f3bbc113 manual
 // OFFSET: 0x004EE0D0
 void CCharacterComponent::PrepSections() {
@@ -3665,6 +3771,7 @@ void CCharacterComponent::PrepSections() {
         }
 
         (this->*CCharacterComponent::m_prepFunc[section])();
+        this->PaintSection(static_cast<COMPONENT_SECTIONS>(section)); // Gear paint
 
         if (!(this->m_flags & 0x1) && this->m_gxTexFormat != GxTex_Dxt1) {
             const CompSectionInfo& info = s_sectionInfo[section];
@@ -3726,6 +3833,7 @@ void CCharacterComponent::RenderPrepAll() {
 
     for (int32_t section = 0; section < NUM_COMPONENT_SECTIONS; section++) {
         (this->*CCharacterComponent::m_prepFunc[section])();
+        this->PaintSection(static_cast<COMPONENT_SECTIONS>(section)); // Gear paint
     }
 
     if (this->m_gxTexFormat == GxTex_Dxt1) {
@@ -5066,6 +5174,7 @@ void CCharacterComponent::ProcessComponentRequest(CComponentRequest* request) {
     }
 
     EyeColors::Paint(dstMips, s_textureSize, request->m_eyeRace, request->m_eyeSex, request->m_eyeColor);
+    PaintRequest(*request, dstMips); // Gear paint
     if (request->m_format == GxTex_Dxt1) {
         ComputeMipLevels(dstMips, request->m_mipBits->m_mipBits);
     }
@@ -5309,6 +5418,9 @@ void CCharacterComponent::CreateComponentRequest() {
     m_request->m_eyeRace = (m_dirtySections & (1u << head)) ? EyeRace(*this, upper) : 0;
     m_request->m_eyeSex = m_data.m_preferences.m_sexID;
     m_request->m_eyeColor = m_request->m_eyeRace ? EffectiveEyeColor() : 0;
+    m_request->m_paint = m_paint; // Gear paint
+    m_request->m_underwear[0] = m_baseVariation[VARIATION_UNDERWEAR].m_texture[0];
+    m_request->m_underwear[1] = m_baseVariation[VARIATION_UNDERWEAR].m_texture[1];
 
     for (int32_t section = 0; section < NUM_COMPONENT_SECTIONS; section++) {
         if ((1 << section) & this->m_dirtySections) {

@@ -106,6 +106,7 @@
 #include "WoW/Source/WorldClient/MapObjGroup.h"
 #include "WoW/Source/WorldClient/MapRenderChunk.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
+#include "WoW/Source/WorldClient/GearPainting.h"
 #include "WoW/Source/WorldClient/Particulate.h"
 #include "WoW/Source/WorldClient/ShadowQuery.h"
 #include "WoW/Source/WorldClient/SortTable.h"
@@ -1405,6 +1406,7 @@ void World::SetFarClip(float farClip) {
 void CWorld::LoadMap(const char* mapName, C3Vector* position, int32_t zoneID, int32_t unused_a4) {
     // Centurion: the base or the raid and battleground graphics settings, chosen before the map reads them.
     CenturionGraphicsProfile::OnLoadMap(zoneID);
+    GearPainting::Reset(); // Gear paint: the realm tells again on the new map
 
     World::s_farClip = World::ValidateFarClip(CWorldParam::cvar_farClip->m_floatValue, zoneID);
     World::s_nearClip = 0.2f;
