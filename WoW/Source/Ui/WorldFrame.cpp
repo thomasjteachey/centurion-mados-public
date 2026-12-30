@@ -1,4 +1,5 @@
 #include "WorldFrame.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #ifdef WOWDECOMP_FSR
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrPass.h"
 #endif
@@ -1771,6 +1772,8 @@ void CGWorldFrame::UpdateObject(CGObject_C* object, uint32_t flags) {
         return;
     }
 
+    visible = KillCam::Pose(object, visible); // Claude KILLCAM
+
     if ((object->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_CORPSE)) && visible && !(object->m_modelFlags & 0x100000)) {
         CModelRecord* record;
 
@@ -2205,6 +2208,7 @@ void CGWorldFrame::OnWorldUpdate() {
         }
     }
 
+    KillCam::Frame(); // Claude KILLCAM: before the camera moves
     this->UpdateSpectatorFollow(player);
     CGObject_C* target = ClntObjMgrObjectPtr(this->m_camera->m_targetGUID, TYPEMASK_OBJECT, __FILE__, __LINE__);
 
@@ -2233,6 +2237,7 @@ void CGWorldFrame::OnWorldUpdate() {
 
     CVehiclePassenger_C::UpdateAll(FrameTime::s_curTimeMs);
     CGCamera::UpdateCallback(nullptr, this->m_camera);
+    KillCam::PlaceCamera(this->m_camera); // Claude KILLCAM
 
     CGCamera* camera = this->m_camera;
     C3Vector camPos = camera->m_position;
@@ -2299,6 +2304,8 @@ void CGWorldFrame::OnWorldUpdate() {
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);
     Spell_C_UpdateInTransitList();
+
+    KillCam::PlaceWorld(); // Claude KILLCAM
 
     C3Vector position = (this->m_camera->m_model || !target) ? camPos : target->GetPosition();
     CWorld::Update(&camPos, &camTarget, &position);

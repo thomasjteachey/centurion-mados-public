@@ -4,6 +4,7 @@
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Tempest/CRandom.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
@@ -801,6 +802,7 @@ int32_t Packet_Group_29(void* param, NETMESSAGE msgId, uint32_t time, CDataStore
         case SMSG_ATTACKER_STATE_UPDATE: {
             ATTACKROUNDINFO info;
             info.Unpack(*msg);
+            KillCam::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude KILLCAM
             UnitRagdoll::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude RAGDOLL
             CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(info.m_attacker, TYPEMASK_UNIT, __FILE__, __LINE__));
 

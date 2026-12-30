@@ -2,6 +2,7 @@
 #include "WoW/Source/Object/ObjectClient/BodyShape.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
@@ -1714,6 +1715,7 @@ void CGGameUI::InitializeFrameXML() {
     g_scriptProfileCVar = CVar::Register("scriptProfile", "Whether or not script profiling is enabled", 0, "0", nullptr, 5, false, nullptr, false);
     CataFlightRegisterCVars(); // Claude 2026-11-12 lot CF1
     UnitRagdoll::RegisterCVars(); // Claude RAGDOLL
+    KillCam::RegisterCVars(); // Claude KILLCAM
     UnitCloth::RegisterCVars(); // Claude CLOTH
     BodyShape::RegisterCVars(); // Claude SOFT
 
@@ -1760,6 +1762,7 @@ void CGGameUI::InitializeFrameXML() {
     LoadScriptFunctions();
     UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     UnitCloth::RegisterScripts(); // Claude CLOTH
+    KillCam::RegisterScripts(); // Claude KILLCAM
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);
     CGGameUI::RegisterGameCVars();

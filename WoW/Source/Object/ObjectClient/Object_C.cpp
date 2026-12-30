@@ -1,4 +1,5 @@
 #include "Object_C.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "WoW/Source/Game/GameClient/ProjectTex.h"
@@ -1531,6 +1532,10 @@ void CGObject_C::PlayEffectName(int32_t attachType, uint32_t a3, int32_t spellId
 // VERIFY: 3b7cacb6 manual
 // OFFSET: 0x00745230
 void CGObject_C::PlaySpellVisualKit(const PlaySpellVisuaKitData& data) {
+    if (KillCam::OnVisualKit(this, data)) { // Claude KILLCAM
+        return;
+    }
+
     uint32_t flags = 0;
     int32_t spellId = 0;
     int32_t hasEffect = 0;

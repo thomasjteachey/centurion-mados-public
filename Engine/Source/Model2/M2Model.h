@@ -257,6 +257,12 @@ class CM2Model {
     std::atomic<const M2FacePose*> m_facePose{nullptr};
     // Claude RAGDOLL: a limp body that replaces the animated bones (M2Ragdoll.h). Owned by the model.
     CM2Ragdoll* m_ragdoll = nullptr;
+    // Claude KILLCAM: a pose from outside in place of the animated bones, bind pose -> world, one matrix per bone.
+    // It holds only while s_poseEpoch is the one it came with, so whoever owns it can drop it for all models at once.
+    const C44Matrix* m_pose = nullptr;
+    uint32_t m_poseCount = 0;
+    uint32_t m_poseEpoch = 0;
+    static uint32_t s_poseEpoch;    // 0: nobody poses models
     // Claude CLOTH: swinging cape, robe, tabard and hair (M2Cloth.h). Owned by the model.
     CM2Cloth* m_cloth = nullptr;
     // Claude SOFT: the body shape this character was made with, 0 to 1, and its parts in motion (M2Soft.h). The parts are
@@ -299,6 +305,8 @@ class CM2Model {
     void SetFaceAppearance(uint32_t skin, uint32_t face);
     // Claude RAGDOLL: main thread only, never while the scene animates.
     void SetRagdoll(CM2Ragdoll* ragdoll);
+    void SetPose(const C44Matrix* world, uint32_t count);
+    bool Posed() const { return CM2Model::s_poseEpoch && this->m_pose && this->m_poseEpoch == CM2Model::s_poseEpoch; }
     // Claude CLOTH: main thread only, never while the scene animates. nullptr: the animated cloth again.
     void SetCloth(CM2Cloth* cloth);
     void SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matrix);

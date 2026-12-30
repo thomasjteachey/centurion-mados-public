@@ -4,7 +4,7 @@
 --
 --   Centurion          Edit Mode; WoW Forever style windows; what is drawn in the world
 --     Combat           timers and meters for a fight: swing timer, Auto Shot
---                      (the Cooldown Manager and Damage Meter switches belong here too)
+--                      (the Cooldown Manager and Damage Meter switches belong here too), kill cam
 --     Unit Frames      what is drawn on unit frames: combo points, diminishing returns icons
 --     Graphics         the HD packs and the HD interface switches
 --     Gamepad          GamePadOptions.lua
@@ -436,7 +436,7 @@ end
 -- Manager, Swing Timer, Damage Meter. Auto Shot is ours.
 local combat = O.Page("CenturionCombatOptionsPanel", "Combat", 10,
     "Timers and meters for a fight. Place them in Edit Mode.")
-O.Slots(combat, { "cooldownViewer", "swingTimer", "damageMeter", "autoShot" })
+O.Slots(combat, { "cooldownViewer", "swingTimer", "damageMeter", "autoShot", "killCam" })
 
 do
     -- WoW Forever's swing timer (CenturionSwingTimer.lua)

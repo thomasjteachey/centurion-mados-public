@@ -2,6 +2,7 @@
 #include "WoW/Common/CenturionClient.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -708,6 +709,7 @@ int32_t UnitHealthUpdateHandler(WOWGUID guid, uint32_t fieldOffset, uint32_t fie
             }
 
             unit->OnDeath();
+            KillCam::OnDeath(unit); // Claude KILLCAM
             UnitRagdoll::OnDeath(unit); // Claude RAGDOLL: a real death only (Feign Death comes through the dynamic flag)
         }
     } else if (oldHealth <= 0) {
@@ -959,6 +961,10 @@ float CGUnit_C::GetModelScale(const CreatureDisplayInfoRec* displayInfo, const C
 // VERIFY: 3f33188f manual
 // OFFSET: 0x007370D0
 void CGUnit_C::UpdateWorldObject(int32_t a2) {
+    if (KillCam::Holds(this)) { // Claude KILLCAM: it stands somewhere else in the picture
+        return;
+    }
+
     if (this->m_worldObject) {
         C44Matrix matrix;
         CM2Model* model = this->GetObjectModel();
@@ -8257,7 +8263,7 @@ const CGUnitVirtualItem* CGUnit_C::GetVirtualItem(uint32_t slot, bool ignoreDisa
 // OFFSET: 0x0071FEF0
 C3Vector CGUnit_C::GetNamePosition() const {
     // Claude RAGDOLL: a limp body's bones tumble, and the name would tumble with them.
-    if (this->m_worldModel->m_ragdoll) {
+    if (this->m_worldModel->m_ragdoll && !this->m_worldModel->Posed()) {
         return this->m_worldModel->m_ragdoll->Label();
     }
 
@@ -17043,6 +17049,10 @@ void CGUnit_C::HandleSpellEventSound() {
 // VERIFY: 28e7526d auto
 // OFFSET: 0x0072AF60
 int32_t CGUnit_C::PlaySpellVisualKit_DelayLightningEffects(const SpellRec* spell, const SpellVisualKitRec* kit, SPELL_VISUAL_KIT_TYPE type, const C3Vector* position, WOWGUID guid, int32_t a6, int32_t a7, int32_t a8, int32_t a9, uint32_t a10, const SpellVisualRec* visual) {
+    if (KillCam::Replaying()) { // Claude KILLCAM
+        return 0;
+    }
+
     if (!spell || !visual || !Spell_C_SpellVisualHasChainEffect(visual) || a8 || !(kit->m_flags & 0x1)) {
         return 0;
     }
@@ -17054,6 +17064,10 @@ int32_t CGUnit_C::PlaySpellVisualKit_DelayLightningEffects(const SpellRec* spell
 // VERIFY: 6c474fbc auto
 // OFFSET: 0x0073A6C0
 void CGUnit_C::PlaySpellVisualKit_HandleWeapons(const SpellRec* spell, const SpellVisualKitRec* kit, const C3Vector* position, WOWGUID guid, uint32_t a5, uint32_t flags, void (*callback)(CM2Model*, uint32_t, uint32_t, int32_t, uint32_t, uint64_t), int32_t* hasEffect) {
+    if (KillCam::Replaying()) { // Claude KILLCAM
+        return;
+    }
+
     int32_t spellId = 0;
 
     if (spell) {
@@ -17104,6 +17118,10 @@ static bool ShouldKeepMeleePoseForInstantCast(const CGUnit_C& unit, int32_t cast
 // VERIFY: 810cddf4 manual
 // OFFSET: 0x0073B140
 void CGUnit_C::PlaySpellVisualKit_PlayAnims(const SpellRec* spell, const SpellVisualKitRec* kit, SPELL_VISUAL_KIT_TYPE type, const C3Vector* position, int32_t a5, int32_t a6, WOWGUID guid, uint32_t a8, const SpellVisualRec* visual, uint32_t a10, int32_t a11) {
+    if (KillCam::Replaying()) { // Claude KILLCAM: the recorded pose moves
+        return;
+    }
+
     int32_t spellId = 0;
 
     if (spell) {
