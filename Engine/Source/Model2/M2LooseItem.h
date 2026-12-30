@@ -51,6 +51,9 @@ class CM2LooseItem {
     // Kicks it, awake or asleep.
     void Shove(const C3Vector& velocity, const C3Vector& spin);
     bool Asleep() const;
+    // Its unit is gone from the world, but may come back: it holds still, and no longer counts as one on the move.
+    void Suspend();
+    bool Suspended() const;         // it was on the move then, so it may hang in the air
     // Where the hand would have to be for the item to be where it is.
     const C44Matrix& Hand() const;
     C3Vector Center() const;
@@ -88,6 +91,7 @@ class CM2LooseItem {
     void Place();
     void Substep(float h);
     void Sleep();
+    bool OnWall(C3Vector& down) const;
     void Wake();
     float Gap() const;
     C3Vector InverseInertia(const C3Vector& v) const;
@@ -122,6 +126,10 @@ class CM2LooseItem {
     bool m_settling = false;        // it lies still: only the ground under it is still looked up
     bool m_lost = false;            // behind a wall or past a ledge, on its way back
     bool m_asleep = false;
+    bool m_suspended = false;
+    uint32_t m_wallTries = 0;       // how often it slipped off a wall since it last woke,
+    C3Vector m_slip;                // which way it does so,
+    float m_slipTime = 0.0f;        // and for how long yet
 
     static uint32_t s_active;
     static uint32_t s_count;

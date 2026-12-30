@@ -10177,6 +10177,7 @@ void CGUnit_C::SetAttacking(WOWGUID guid) {
 // OFFSET: 0x007237F0
 void CGUnit_C::Reenable() {
     CGObject_C::Reenable();
+    UnitRagdoll::OnReenable(this); // Claude RAGDOLL
 
     if (this->m_nameDesc) {
         PlayerNameDelete(this->m_nameDesc);
@@ -10536,6 +10537,7 @@ CGUnit_C::~CGUnit_C() {
 // VERIFY: 1ffc0186 manual
 // OFFSET: 0x00734FD0
 void CGUnit_C::Disable() {
+    UnitRagdoll::OnDisable(this); // Claude RAGDOLL
     CGObject_C::Disable();
     CMissileCollision::RemoveUnitFromSystem(this);
 

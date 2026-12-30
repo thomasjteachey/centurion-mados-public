@@ -384,6 +384,24 @@ void UnitRagdoll::OnDeath(CGUnit_C* unit) {
     s_pending.push_back(pending);
 }
 
+void UnitRagdoll::OnDisable(CGUnit_C* unit) {
+    if (unit->m_worldModel && unit->m_worldModel->m_ragdoll) {
+        unit->m_worldModel->m_ragdoll->Suspend();
+        UnitLoose::Suspend(unit->m_worldModel);
+    }
+}
+
+void UnitRagdoll::OnReenable(CGUnit_C* unit) {
+    if (!unit->m_worldModel || !unit->m_worldModel->m_ragdoll) {
+        return;
+    }
+
+    if (unit->m_worldModel->m_ragdoll->Suspended() || UnitLoose::Suspended(unit->m_worldModel)) {
+        unit->m_worldModel->SetRagdoll(nullptr);
+        UnitLoose::Return(unit->m_worldModel);
+    }
+}
+
 void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
     CM2Model* model = unit->m_worldModel;
 
