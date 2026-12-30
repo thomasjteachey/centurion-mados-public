@@ -28,7 +28,7 @@
 namespace wxlvk::stages::timing
 {
     /// Lanes there are: the points first, then the stages in registration order.
-    constexpr uint32_t kLanes = 24; // 8 points + 16 stages
+    constexpr uint32_t kLanes = 41; // 9 points + 32 stages
 
     /// One lane's figures.
     struct Lane
