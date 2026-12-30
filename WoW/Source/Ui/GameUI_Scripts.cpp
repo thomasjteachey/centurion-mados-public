@@ -153,9 +153,9 @@
 #include "WoW/Source/Ui/LossOfControl.h"
 #include "WoW/Source/Ui/CooldownViewer.h"
 #include "WoW/Source/Ui/DamageMeter.h"
-#include "WoW/Source/Ui/MatchMusic.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "WoW/Source/Ui/VideoOptions.h"
+#include "WoW/Source/Ui/MatchMusic.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -6574,9 +6574,9 @@ void LoadScriptFunctions() {
     LossOfControl::RegisterScriptFunctions();
     CooldownViewer::RegisterScriptFunctions();
     DamageMeter::RegisterScriptFunctions();
-    MatchMusic::RegisterScriptFunctions(); // Centurion: match music
     CenturionGraphicsProfile::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
+    MatchMusic::RegisterScriptFunctions(); // Centurion: match music
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
     MinimapRegisterScriptFunctions();
@@ -6665,9 +6665,9 @@ void UnloadScriptFunctions() {
     LossOfControl::UnregisterScriptFunctions();
     CooldownViewer::UnregisterScriptFunctions();
     DamageMeter::UnregisterScriptFunctions();
-    MatchMusic::UnregisterScriptFunctions(); // Centurion: match music
     CenturionGraphicsProfile::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
+    MatchMusic::UnregisterScriptFunctions(); // Centurion: match music
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();
     ScriptEventsUnregisterFunctions();
