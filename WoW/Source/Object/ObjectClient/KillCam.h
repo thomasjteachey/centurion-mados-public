@@ -9,8 +9,8 @@ class CGUnit_C;
 class PlaySpellVisuaKitData;
 struct WOWGUID;
 
-// Claude KILLCAM: after the player dies, the last seconds once more from behind the killer. CVar killCam (0 = off, the
-// default: a player has to ask for it).
+// Claude KILLCAM: after the player dies, the last seconds once more from behind the killer. CVar killCam (on by default,
+// 0 = off).
 //
 // While it is on, the client keeps about five seconds of how every unit near the player was drawn: one matrix per
 // bone, the place, the missiles in flight and the spell effects that started. A second after the death the same
