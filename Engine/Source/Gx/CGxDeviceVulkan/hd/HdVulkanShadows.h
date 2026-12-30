@@ -16,6 +16,7 @@ struct Settings {
  float farBias=.25f; // HD (Claude) O1: hdSunFarBias, receiver-plane bias in texels of slope (0 = none, .71 = full half diagonal)
  bool farFix=true; // HD (Claude) O1: hdSunFarFix (0 = shadows exactly as before O1, for A/B)
  float penumbraMin=.3f; // HD (Claude) SH3: hdSunPenumbraMin, narrowest penumbra radius in yards (soft start of a hill's shadow)
+ bool unitContact=true; // Centurion: hdSunUnitContact, a unit's contact shadow ends where its soft map shadow takes over
  uint32_t contactOpt=0;
  bool light=true; // Claude OMBRE1 hdOmbre1: the vertical blur inside the apply pass, the uniform blur windows left as they are, the finer tiles (same image); false = before
  uint32_t tiles=0; // Claude SOLMM1 hdSunTiles: 1 the PCSS skips its taps where the map region is all lit or all dark, 3 control

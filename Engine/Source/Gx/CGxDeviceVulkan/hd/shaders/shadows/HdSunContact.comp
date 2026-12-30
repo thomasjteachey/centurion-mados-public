@@ -9,6 +9,8 @@
 #define HD_SUN_LAT1
 #endif
 #include "HdSunCommon.glsl"
+// Centurion: the pixel is a unit (a player, a creature, what they carry): the G-buffer's mover bit, in a record of its own.
+bool unitAt(ivec2 sp,float z){return (uint(texelFetch(sceneAlbedo,sp,0).a*255.0+.5)&64u)!=0u&&matching(texelFetch(sceneNormal,sp,0).w,z);}
 // HD (Claude) OPT5, 4 nov 2026: same image, less work. (1) Grass pixels take v=1 below, so their contact ray is not
 // marched. (2) A facet fully turned away from the sun ends at the back-face value, which is never above a marched
 // result (that result is mix(1,s,strength) with s>=0, so >= 1-strength), so the march is skipped there too.
@@ -80,7 +82,12 @@ void main(){ivec2 px=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(px,
      // HD (Claude) RM6, 8 nov 2026 (Max): the ground of the hills no longer casts the contact ray's shadow (the dark
      // zigzag along the foot of every hill). A terrain sample is skipped and the march goes on; grass, rocks, models,
      // buildings and characters still shade as before.
-     if(!ownPlane&&!terrainAt(sp,surface)){ray=mix(1.0,smoothstep(.85,1.0,t),c.contact.z);break;}}
+     if(!ownPlane&&!terrainAt(sp,surface)){float open=smoothstep(.85,1.0,t);
+      // Centurion: a unit is in the shadow map, whose softest edge is extra.w yards wide. A part thinner than that (a tail, a
+      // staff) leaves the map nearly white, and the ray, which only knows hit or miss, drew it with a hard edge beside the
+      // body's soft shadow. So a unit's contact shadow ends within that same width; its map shadow alone goes on from there.
+      if((pc.flags.w&2u)!=0u&&unitAt(sp,surface)){float w=max(c.extra.w,.3);open=max(open,smoothstep(.35*w,w,c.contact.y+t*c.sun.w));if(open>=1.0)continue;}
+      ray=mix(1.0,open,c.contact.z);break;}}
    }
   }
   if(!backFace)back=1;
