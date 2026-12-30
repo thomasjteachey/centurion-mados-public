@@ -20,6 +20,7 @@ class CCharacterSelection {
     static float s_charFacing;
     static uint32_t s_raceRestrictions[10];
 
+    static bool BuildCharacter(int32_t index); // Claude ROSTER
     static void ClearCharacterList();
     static void EnumerateCharactersCallback(CHARACTER_INFO& info, void* param);
     static void GenericLightingCallback(CM2Model* model, CM2Lighting* lighting, void* arg);
