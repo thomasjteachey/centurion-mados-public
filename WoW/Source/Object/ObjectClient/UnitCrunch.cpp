@@ -100,6 +100,13 @@ CGUnit_C* Unit(const WOWGUID& guid) {
 
 // ------------------------------------------------------------------ the freeze
 
+// A unit that moves is held as well. Its upper body, where the swing or the flinch is: the legs run on, or they would
+// slide over the ground. All of it when nothing up there moves for itself: an animal, which has only its head to spare,
+// and a creature that never flinches.
+bool HoldsLegs(const CGUnit_C* unit, bool flinches) {
+    return !unit->m_movement || !(unit->m_movement->m_flags & kMoving) || unit->m_torsoKeyBone != 4 || (flinches && unit->DoNotPlayWoundAnim());
+}
+
 void Hold(CGUnit_C* unit, float strength, uint32_t delay) {
     CM2Model* model = unit ? unit->m_worldModel : nullptr;
 
@@ -119,7 +126,7 @@ void Hold(CGUnit_C* unit, float strength, uint32_t delay) {
     model->m_poseHold.m_start = now + delay;
     model->m_poseHold.m_hold = static_cast<uint16_t>(hold);
     model->m_poseHold.m_catchUp = static_cast<uint16_t>(hold * kCatchUp);
-    model->m_poseHold.m_root = !unit->m_movement || !(unit->m_movement->m_flags & kMoving);
+    model->m_poseHold.m_root = HoldsLegs(unit, delay != 0);
     s_tally.holds++;
     s_tally.holdMs = static_cast<uint32_t>(hold);
 }
