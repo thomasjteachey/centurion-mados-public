@@ -19,7 +19,7 @@
 -- Differences from Forever that 3.3.5 forces: class icons stand in for specialization icons,
 -- the menus are stock drop-down menus, and Edit Mode is Centurion's (CenturionEditMode.lua).
 --
--- Options > Interface > Centurion > Combat: "Enable Damage Meter" (CVar damageMeterEnabled,
+-- Options > Interface > Combat > Timers and Meters: "Enable Damage Meter" (CVar damageMeterEnabled,
 -- off by default) and "Auto Reset Damage Meter" (CVar damageMeterResetOnNewInstance).
 
 local Art = CenturionDamageMeterArt or {};
@@ -1876,7 +1876,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
 	end
 end);
 
--- ---- options (the Combat page of Centurion/Options.lua keeps a slot for them) --------
+-- ---- options (the Timers and Meters page of Centurion/Options.lua keeps a slot for them) --------
 
 local function CreateOptions()
 	if ( not CenturionOptions or not CenturionCombatOptionsPanel ) then

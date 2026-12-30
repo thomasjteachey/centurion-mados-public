@@ -1,29 +1,47 @@
--- Centurion options: Interface > Game > Centurion.
+-- The options pages: which page a setting is on, and the tools modules use to add theirs.
 --
--- The pages, in the order of the list (what a player reaches for first comes first):
+-- Interface window, in the order of its list (LAYOUT below; indented pages sit under the one
+-- above them). Stock pages keep their frames, but settings have moved between them, and there
+-- is no "Centurion" group: a setting is on the page named for what it changes.
 --
---   Centurion          Edit Mode; WoW Forever style windows; what is drawn in the world
---     Combat           timers and meters for a fight: swing timer, Auto Shot
---                      (the Cooldown Manager and Damage Meter switches belong here too)
---     Unit Frames      what is drawn on unit frames: combo points, diminishing returns icons
---     Graphics         the HD packs and the HD interface switches
---     Gamepad          GamePadOptions.lua
---     Gamepad Bindings GamePadOptions.lua
---     Auction House    CENTURION_Options.lua
---     Presets          CENTURION_Options.lua
+--   Controls            looting, dismounting, interacting
+--     Mouse             stock
+--     Camera            stock, and keeping your character opaque when zoomed in
+--     Gamepad           GamePadOptions.lua
+--     Gamepad Bindings  GamePadOptions.lua
+--   Combat              attacking, targeting, casting, threat warnings, alerts
+--     Timers and Meters Cooldown Manager, swing timer, damage meter
+--     Combat Text       stock
+--   Action Bars         stock, and the countdown on cooldowns
+--   Unit Frames         party, raid, arena, target, focus, your cast bar
+--     Status Text       stock
+--     Buffs and Debuffs stock
+--     Combo Points and DR  combo points, diminishing returns icons
+--   Nameplates          their look, and who has one
+--     Names             the names over heads
+--   Display             Edit Mode, your character, bags and tooltips, what is on screen
+--   Quests and Map      quests, tracker, map, minimap
+--   Chat and Social     stock, and trades and loot messages
+--   Auction House       CENTURION_Options.lua
+--   Accessibility       color blind mode, subtitles, target tooltip
+--   Help                tutorials, tips, Lua errors
+--   Presets             CENTURION_Options.lua
+--
+-- Video window: Resolution, Frame Rate, Effects, Lighting and Distance, Centurion Graphics
+-- (HD packs, cloth, HD interface; built here), Stereo. CenturionGraphicsOptions.h orders it.
 --
 -- Rules for anything added later:
---   * One setting, one place. If a stock Interface page already has the box, do not add a
---     second one here.
---   * A page is named for what the player is doing, and holds only that. A page that is
---     full gets a sibling; nothing spills onto an unrelated page.
---   * A page is a column of sections. Each section has a slot, and the page lists its slots
---     in order, so where a section sits does not depend on which module loads first. A
---     module fills its section with CenturionOptions.Section(page, slot, heading) and the
---     section's own methods (Check, CVarCheck, Slider, DropDown, Button, Note, Row).
---   * A module with a page of its own makes it with CenturionOptions.Page (or builds the
---     frame itself and hands it to CenturionOptions.Register) with a place in the order.
---     Pages go into the list at login, sorted, whatever order the modules loaded in.
+--   * One setting, one place, on the page a player would open to look for it. What the 3D world
+--     looks like belongs in the Video window; how the game plays or the interface looks, here.
+--   * A page is named for what it changes, and holds only that. A page that is full gets a page
+--     under it; nothing spills onto an unrelated page.
+--   * A page is made of sections. Each section has a slot, and the page lists its slots in
+--     order, so where a section sits does not depend on which module loads first. A module
+--     fills its section with CenturionOptions.Section(page, slot, heading) and the section's
+--     own methods (Check, CVarCheck, Slider, DropDown, Button, Note, Row; Stock for a control
+--     of the stock pages). A slot the page does not list goes under the first column.
+--   * A module with a page of its own makes it with CenturionOptions.Page (or builds the frame
+--     itself and hands it to CenturionOptions.Register) and adds it to LAYOUT.
 --
 -- The stock panel container is 413 x 428: every page is laid out to fit it.
 
@@ -36,10 +54,58 @@ local COLUMN_WIDTH = 186   -- a page with two columns
 local COLUMN_STEP = 195
 local SECTION_GAP = 14
 
+-- { frame, name in the list, the pages under it }
+local LAYOUT = {
+    { "InterfaceOptionsControlsPanel", "Controls", {
+        { "InterfaceOptionsMousePanel", "Mouse" },
+        { "InterfaceOptionsCameraPanel", "Camera" },
+        { "CenturionGamePadPanel", "Gamepad" },
+        { "CenturionGamePadButtonsPanel", "Gamepad Bindings" },
+    } },
+    { "InterfaceOptionsCombatPanel", "Combat", {
+        { "CenturionCombatOptionsPanel", "Timers and Meters" },
+        { "InterfaceOptionsCombatTextPanel", "Combat Text" },
+    } },
+    { "InterfaceOptionsActionBarsPanel", "Action Bars" },
+    { "InterfaceOptionsUnitFramePanel", "Unit Frames", {
+        { "InterfaceOptionsStatusTextPanel", "Status Text" },
+        { "InterfaceOptionsBuffsPanel", "Buffs and Debuffs" },
+        { "CenturionUnitFrameOptionsPanel", "Combo Points and DR" },
+    } },
+    { "CenturionNameplateOptionsPanel", "Nameplates", {
+        { "InterfaceOptionsNamesPanel", "Names" },
+    } },
+    { "InterfaceOptionsDisplayPanel", "Display" },
+    { "InterfaceOptionsObjectivesPanel", "Quests and Map" },
+    { "InterfaceOptionsSocialPanel", "Chat and Social", {
+        { "InterfaceOptionsBattlenetPanel", "Battle.net" },
+    } },
+    { "CenturionAuctionOptionsPanel", "Auction House" },
+    { "CenturionAccessibilityOptionsPanel", "Accessibility" },
+    { "InterfaceOptionsHelpPanel", "Help" },
+    { "CenturionInterfaceOptionsPanel", "Presets" },
+    { "InterfaceOptionsLanguagesPanel", "Languages" },
+}
+-- stock pages whose settings are all on other pages now
+local EMPTIED = { "InterfaceOptionsFeaturesPanel" }
+
 -- ------------------------------------------------------------------ pages
-local home
-local children = {}        -- the pages under Centurion
-local listed = false       -- true once they are in the Interface list
+local queued = {}          -- pages made before the list is put together
+local listed = false       -- true once it is
+local renamed = {}         -- a stock page's old name -> its frame
+local moved = {}           -- stock controls that changed pages, until their page has set them up
+
+-- The stock pages' own handlers: each walks self.controls, so they serve any page.
+local stock = {}
+for _, method in ipairs({ "okay", "cancel", "default", "refresh" }) do
+    stock[method] = InterfaceOptionsUnitFramePanel[method]
+end
+
+-- The stock pages settings move between.
+local StockPanels = {}
+for _, name in ipairs({ "Controls", "Combat", "Display", "Objectives", "Names", "UnitFrame", "Features", "Help" }) do
+    table.insert(StockPanels, _G["InterfaceOptions" .. name .. "Panel"])
+end
 
 local function LoadWidgets(panel)
     for _, widget in ipairs(panel.widgets) do
@@ -47,13 +113,31 @@ local function LoadWidgets(panel)
     end
 end
 
-local function NewPanel(globalName, name, subtitle, subtitleLines)
-    local panel = CreateFrame("Frame", globalName, UIParent)
-    panel.name = name
-    panel:Hide()
+-- Gives a frame what sections need. A stock page keeps its own handlers.
+local function Prepare(panel)
     panel.widgets = {}
     panel.sections = {}
     panel.slots = {}
+    panel.controls = panel.controls or {}
+    for method, handler in pairs(stock) do
+        panel[method] = panel[method] or handler
+    end
+    -- the Defaults button also resets the boxes and sliders that follow a CVar
+    local default = panel.default
+    panel.default = function(self, ...)
+        default(self, ...)
+        for _, widget in ipairs(self.widgets) do
+            if widget.Default then widget:Default() end
+        end
+        LoadWidgets(self)
+    end
+    panel:HookScript("OnShow", LoadWidgets)
+end
+
+local function NewPanel(globalName, name, subtitle, subtitleLines, parent)
+    local panel = CreateFrame("Frame", globalName, parent or UIParent)
+    panel.name = name
+    panel:Hide()
 
     local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", LEFT, -16)
@@ -74,74 +158,64 @@ local function NewPanel(globalName, name, subtitle, subtitleLines)
         panel.contentTop = -(40 + 12 * subtitleLines + 12)
     end
 
-    panel:SetScript("OnShow", LoadWidgets)
+    Prepare(panel)
     return panel
 end
 
--- Selecting Centurion, or landing on one of its pages, opens its part of the list; the
--- stock list keeps a parent's pages folded away until its + is clicked.
-local expander = CreateFrame("Frame")
-expander:Hide()
-expander:SetScript("OnUpdate", function(self)
-    self:Hide()
-    if not home.collapsed or not InterfaceOptionsFrameCategories then return end
-    local toggled = false
-    if InterfaceOptionsListButton_ToggleSubCategories then
-        for _, button in ipairs(InterfaceOptionsFrameCategories.buttons or {}) do
-            if button.element == home and button:IsShown() then
-                InterfaceOptionsListButton_ToggleSubCategories(button)
-                toggled = true
-                break
-            end
-        end
+-- Lays a stock page out in sections. Without a subtitle it keeps its stock layout, and only
+-- slots that hang under one of its controls make sense on it.
+local function UseStock(panel, subtitle)
+    Prepare(panel)
+    panel.rowGap = -2 -- the stock pages hold more boxes than ours
+    if subtitle then
+        local text = _G[panel:GetName() .. "SubText"]
+        text:SetHeight(12)
+        text:SetText(subtitle)
+        panel.contentTop = -62
     end
-    if not toggled then
-        -- its row is scrolled out of the list
-        home.collapsed = false
-        for _, page in ipairs(children) do
-            page.hidden = false
-        end
-        InterfaceCategoryList_Update()
-    end
-    -- Centurion is the last group of the list: scroll to its end so every page shows
-    local bar = InterfaceOptionsFrameCategoriesListScrollBar
-    if bar and InterfaceOptionsFrameCategoriesList and InterfaceOptionsFrameCategoriesList:IsShown() then
-        local _, last = bar:GetMinMaxValues()
-        bar:SetValue(last)
-    end
-end)
-
-local function Expand()
-    expander:Show()
+    return panel
 end
 
--- A page built elsewhere joins the list here. order: see the list at the top of this file.
+-- A page built elsewhere joins the list here. order: only for a page LAYOUT does not name.
 function O.Register(panel, order)
-    panel.parent = home.name
     panel.centurionOrder = order or 1000
-    table.insert(children, panel)
-    panel:HookScript("OnShow", Expand)
     if listed then
         InterfaceOptions_AddCategory(panel)
+    else
+        table.insert(queued, panel)
     end
     return panel
 end
 
--- A page under Centurion: title, optional subtitle, panel.widgets loaded whenever it shows.
+-- A new page: title, optional subtitle, panel.widgets loaded whenever it shows.
 function O.Page(globalName, name, order, subtitle, subtitleLines)
     return O.Register(NewPanel(globalName, name, subtitle, subtitleLines), order)
 end
 
--- Opens the options window on a page, also when the list has not drawn its row yet.
+-- Opens the right options window on a page, also when the list has not drawn its row yet.
 function O.Open(page)
     if type(page) == "string" then page = _G[page] end
     if not page then return end
+    if page.videoPage then
+        if InterfaceOptionsFrame:IsShown() then
+            InterfaceOptionsFrame.lastFrame = nil
+            HideUIPanel(InterfaceOptionsFrame)
+        end
+        OptionsFrame_OpenToCategory(VideoOptionsFrame, page.name)
+        return
+    end
     InterfaceOptionsFrame_OpenToCategory(page)
     if InterfaceOptionsFramePanelContainer.displayedPanel ~= page then
         InterfaceOptionsList_DisplayPanel(page)
         InterfaceOptionsFrameCategories.selection = page
         InterfaceCategoryList_Update()
     end
+end
+
+-- Stock code and addons open pages by the names they had.
+local OpenToCategory = InterfaceOptionsFrame_OpenToCategory
+function InterfaceOptionsFrame_OpenToCategory(panel)
+    return OpenToCategory(type(panel) == "string" and renamed[panel] or panel)
 end
 
 -- Leave options without returning to the game menu. A raw Hide leaves the
@@ -166,12 +240,25 @@ local function Restack(panel)
     for _, slot in ipairs(panel.slots) do
         local section = panel.sections[slot.key]
         if section and section.used > 0 then
-            local column = slot.column or 1
-            local y = bottoms[column] and (bottoms[column] - SECTION_GAP) or panel.contentTop
             section:ClearAllPoints()
-            section:SetPoint("TOPLEFT", panel, "TOPLEFT", LEFT + (column - 1) * COLUMN_STEP, y)
-            bottoms[column] = y - section.used
-            if bottoms[column] < lowest then lowest = bottoms[column] end
+            if slot.under then
+                section:SetPoint("TOPLEFT", slot.under, "BOTTOMLEFT", slot.x or 0, slot.y or 0)
+            else
+                local column = slot.column or 1
+                local above = bottoms[column]
+                if column == 0 then
+                    -- across the page: under whatever is lowest, and everything after goes under it
+                    for index = 1, 2 do
+                        if bottoms[index] and (not above or bottoms[index] < above) then above = bottoms[index] end
+                    end
+                end
+                local y = above and (above - SECTION_GAP) or panel.contentTop
+                section:SetPoint("TOPLEFT", panel, "TOPLEFT", LEFT + (max(column, 1) - 1) * COLUMN_STEP, y)
+                local bottom = y - section.used
+                bottoms[column] = bottom
+                if column == 0 then bottoms[1], bottoms[2] = bottom, bottom end
+                if bottom < lowest then lowest = bottom end
+            end
         end
     end
     if panel.footer then
@@ -182,11 +269,13 @@ local function Restack(panel)
 end
 
 -- Names a page's sections in the order they sit. A slot is a key, or { key, column } on a
--- page with two columns.
+-- page with two columns (column 0: across both), or { key, under = control, x =, y =, width = }
+-- to hang under a control of a page that keeps its stock layout.
 function O.Slots(panel, slots)
     for _, slot in ipairs(slots) do
         if type(slot) == "table" then
-            table.insert(panel.slots, { key = slot[1], column = slot[2] })
+            table.insert(panel.slots, { key = slot[1], column = slot[2], under = slot.under,
+                x = slot.x, y = slot.y, width = slot.width })
             panel.columns = true
         else
             table.insert(panel.slots, { key = slot })
@@ -232,8 +321,36 @@ function Section:Check(name, label, tooltip, get, set, indent)
     check.Load = function(self)
         self:SetChecked(get() and true or false)
     end
-    self:Place(check, 26, (indent or 0) - 2, 2)
+    self:Place(check, 26, (indent or 0) - 2, self.panel.rowGap or 2)
     return self:Widget(check)
+end
+
+-- Moves a control of the stock pages here, with everything it does. label and tooltip replace
+-- its own; a label that made sense under a heading of its old page may not on the new one.
+function Section:Stock(name, indent, label, tooltip)
+    local control = _G[name]
+    if not control then return end
+    indent = indent or 0
+    for _, element in ipairs(StockPanels) do
+        for _, owned in ipairs(element.controls or {}) do
+            if owned == control then
+                table.insert(moved, { control = control, from = element, panel = self.panel })
+                local entry = (label or tooltip) and element.options and element.options[control.cvar or control.label]
+                if entry then
+                    -- the old text also names the event the setting sends, and its tooltip
+                    entry.event = entry.event or entry.text
+                    entry.tooltip = tooltip or _G["OPTION_TOOLTIP_" .. gsub(entry.text, "_TEXT$", "")] or entry.tooltip
+                    entry.text = label or _G[entry.text] or entry.text
+                end
+            end
+        end
+    end
+    control:SetParent(self)
+    if control.type == CONTROLTYPE_DROPDOWN then
+        -- its label, when it has one, stands above it; its art starts 16 px left of the box
+        return self:Place(control, 32, indent - 16, _G[name .. "Label"] and 18 or 0)
+    end
+    return self:Place(control, 26, indent - 2, self.panel.rowGap or 2)
 end
 
 -- A box for a 0/1 CVar. It is greyed out when this client does not have the CVar.
@@ -253,6 +370,13 @@ function Section:CVarCheck(name, cvar, label, tooltip, onChange, indent)
         local value = Read()
         self:SetChecked(value == "1")
         if value ~= nil then self:Enable() else self:Disable() end
+    end
+    check.Default = function()
+        local ok, value = pcall(GetCVarDefault, cvar)
+        if ok and value and value ~= Read() then
+            SetCVar(cvar, value)
+            if onChange then onChange(value == "1") end
+        end
     end
     return check
 end
@@ -363,15 +487,16 @@ end
 function O.Section(panel, key, heading)
     local section = panel.sections[key]
     if section then return section end
-    local known = false
+    local known
     for _, slot in ipairs(panel.slots) do
-        if slot.key == key then known = true end
+        if slot.key == key then known = slot end
     end
     if not known then
-        table.insert(panel.slots, { key = key })
+        known = { key = key }
+        table.insert(panel.slots, known)
     end
     section = CreateFrame("Frame", nil, panel)
-    section:SetWidth(panel.columns and COLUMN_WIDTH or WIDTH)
+    section:SetWidth(known.width or (panel.columns and known.column ~= 0 and COLUMN_WIDTH) or WIDTH)
     section:SetHeight(1)
     section.panel, section.key, section.used = panel, key, 0
     for name, method in pairs(Section) do
@@ -395,16 +520,133 @@ function O.Footer(panel, region)
     Restack(panel)
 end
 
--- ------------------------------------------------------------------ Centurion (home)
-home = NewPanel("CenturionOptionsPanel", "Centurion", "More pages are listed under Centurion on the left.")
-home:HookScript("OnShow", Expand)
-InterfaceOptions_AddCategory(home)
-O.home = home
--- forever: the character window, nameplates and player cast bar modules add their boxes
-O.Slots(home, { "editMode", "forever", "world" })
-
+-- ------------------------------------------------------------------ Controls
+local controls = UseStock(InterfaceOptionsControlsPanel, "How you loot, and how you interact with the world.")
+-- interact: CenturionCombatInputOptions.lua
+O.Slots(controls, { { "looting", 1 }, { "general", 1 }, { "interact", 2 } })
 do
-    local section = O.Section(home, "editMode")
+    local section = O.Section(controls, "looting", "Looting")
+    section:Stock("InterfaceOptionsControlsPanelAutoLootCorpse")
+    section:Stock("InterfaceOptionsControlsPanelLootAtMouse")
+    section:Stock("InterfaceOptionsControlsPanelAutoLootKeyDropDown")
+
+    section = O.Section(controls, "general", "General")
+    section:Stock("InterfaceOptionsControlsPanelAutoDismount")
+    section:Stock("InterfaceOptionsControlsPanelAutoClearAFK")
+end
+
+-- ------------------------------------------------------------------ Camera
+local camera = UseStock(InterfaceOptionsCameraPanel)
+O.Slots(camera, { { "character", under = InterfaceOptionsCameraPanelSmartPivot, x = 2, y = -8 } })
+O.Section(camera, "character"):CVarCheck("CenturionSolidZoomCheck", "centurionSolidZoom", "Solid When Zoomed In",
+    "Keep your character opaque when the camera is close to it.")
+
+-- ------------------------------------------------------------------ Combat
+local combat = UseStock(InterfaceOptionsCombatPanel, "How you attack, target and cast.")
+-- casting, targeting: CenturionCombatInputOptions.lua adds to them. alerts: CenturionButtonVisuals.lua
+O.Slots(combat, { { "attacking", 1 }, { "targeting", 1 }, { "threat", 1 }, { "casting", 2 }, { "alerts", 2 } })
+InterfaceOptionsCombatPanelEnemyCastBars:Hide() -- its two boxes are on Unit Frames and Nameplates
+do
+    local section = O.Section(combat, "attacking", "Attacking")
+    section:Stock("InterfaceOptionsCombatPanelAttackOnAssist")
+    section:Stock("InterfaceOptionsCombatPanelAutoRange")
+    section:Stock("InterfaceOptionsCombatPanelStopAutoAttack")
+    section:CVarCheck("CenturionRightClickAutoShotCheck", "rightClickAutoShot", "Right-Click Auto Shot",
+        "Right-clicking an enemy that is out of melee range starts Auto Shot. Up close it starts Auto Attack as before.")
+
+    section = O.Section(combat, "targeting", "Targeting")
+    section:Stock("InterfaceOptionsControlsPanelStickyTargeting")
+
+    section = O.Section(combat, "threat", "Threat")
+    section:Stock("InterfaceOptionsDisplayPanelAggroWarningDisplay")
+    section:Stock("InterfaceOptionsDisplayPanelShowAggroPercentage")
+    section:Stock("InterfaceOptionsDisplayPanelPlayAggroSounds")
+
+    section = O.Section(combat, "casting", "Casting")
+    section:Stock("InterfaceOptionsCombatPanelAutoSelfCast")
+    section:Stock("InterfaceOptionsCombatPanelSelfCastKeyDropDown")
+    section:Stock("InterfaceOptionsCombatPanelFocusCastKeyDropDown")
+end
+
+-- ------------------------------------------------------------------ Combat > Timers and Meters
+-- Forever keeps these switches on one page ("Advanced Options"), in this order. The Cooldown
+-- Manager and the damage meter add theirs from their own files.
+local timers = O.Page("CenturionCombatOptionsPanel", "Timers and Meters", 10,
+    "Timers and meters for a fight. Place them in Edit Mode.")
+O.Slots(timers, { "cooldownViewer", "swingTimer", "damageMeter" })
+do
+    -- WoW Forever's swing timer (CenturionSwingTimer.lua)
+    local section = O.Section(timers, "swingTimer", "Swing timer")
+    section:CVarCheck("CenturionSwingTimerCheck", "showSwingTimer", "Enable Swing Timer",
+        "Show timing bars for your equipped weapon auto attacks, helping you see when your next swing or shot will occur. Move and resize the bars in Edit Mode.",
+        function() if CenturionSwingTimer_Refresh then CenturionSwingTimer_Refresh() end end)
+end
+
+-- ------------------------------------------------------------------ Unit Frames
+local unitFrames = UseStock(InterfaceOptionsUnitFramePanel, "What the frames of players, targets and groups show.")
+-- player: PlayerCastBar.lua
+O.Slots(unitFrames, { { "player", 1 }, { "target", 1 }, { "group", 2 }, { "arena", 2 } })
+do
+    local section = O.Section(unitFrames, "target", "Target and focus")
+    section:Stock("InterfaceOptionsCombatPanelEnemyCastBarsOnPortrait", 0, "Target Cast Bar")
+    section:Stock("InterfaceOptionsUnitFramePanelFullSizeFocusFrame")
+    section:Stock("InterfaceOptionsCombatPanelTargetOfTarget")
+    section:Stock("InterfaceOptionsCombatPanelTOTDropDown")
+
+    section = O.Section(unitFrames, "group", "Party and raid")
+    section:Stock("InterfaceOptionsUnitFramePanelPartyBackground")
+    section:Stock("InterfaceOptionsUnitFramePanelPartyPets")
+    section:Stock("InterfaceOptionsUnitFramePanelPartyInRaid", 0, "Hide Party in Raid")
+    section:Stock("InterfaceOptionsUnitFramePanelRaidRange")
+
+    section = O.Section(unitFrames, "arena", "Arena")
+    section:Stock("InterfaceOptionsUnitFramePanelArenaEnemyFrames")
+    section:Stock("InterfaceOptionsUnitFramePanelArenaEnemyCastBar", 14)
+    section:Stock("InterfaceOptionsUnitFramePanelArenaEnemyPets", 14)
+end
+
+-- comboPoints: ComboPoints.lua. diminish: CENTURION_Options.lua (the Diminish module).
+O.Slots(O.Page("CenturionUnitFrameOptionsPanel", "Combo Points and DR", 20,
+    "Extras on your frame and your target's frame."), { "comboPoints", "diminish" })
+
+-- ------------------------------------------------------------------ Nameplates
+local nameplates = O.Page("CenturionNameplateOptionsPanel", "Nameplates", 25,
+    "The health bars over units in the world.")
+nameplates.rowGap = -2
+-- look: Nameplates.lua adds the WoW Forever style
+O.Slots(nameplates, { { "look", 0 }, { "show", 0 }, { "friendly", 1 }, { "enemy", 2 } })
+do
+    local section = O.Section(nameplates, "look", "Look")
+    section:Stock("InterfaceOptionsCombatPanelNameplateClassColors", 0, "Class Colors")
+    section:Stock("InterfaceOptionsCombatPanelEnemyCastBarsOnNameplates", 0, "Enemy Cast Bars")
+    section:Stock("InterfaceOptionsNamesPanelUnitNameplatesAllowOverlap", 0, "Allow Overlapping")
+
+    O.Section(nameplates, "show", "Show nameplates for")
+    for slot, names in pairs({
+        friendly = { "Friends", "FriendlyPets", "FriendlyGuardians", "FriendlyTotems" },
+        enemy = { "Enemies", "EnemyPets", "EnemyGuardians", "EnemyTotems" },
+    }) do
+        section = O.Section(nameplates, slot)
+        for index, name in ipairs(names) do
+            section:Stock("InterfaceOptionsNamesPanelUnitNameplates" .. name, index > 1 and 10 or 0)
+        end
+    end
+end
+
+-- ------------------------------------------------------------------ Nameplates > Names
+local names = UseStock(InterfaceOptionsNamesPanel)
+InterfaceOptionsNamesPanelUnitNameplates:Hide() -- its boxes are on the Nameplates page
+O.Slots(names, { { "tags", under = InterfaceOptionsNamesPanelFriendly, x = 2, y = -6, width = 340 } })
+O.Section(names, "tags"):CVarCheck("CenturionNameTagsCheck", "centurionNameTags", "World, Tournament and Bot Tags",
+    "Show World, Tournament or Bot above the names of players.")
+
+-- ------------------------------------------------------------------ Display
+local display = UseStock(InterfaceOptionsDisplayPanel, "Which windows, frames and effects you see.")
+-- character: ExpandedCharacterPane.lua adds the WoW Forever window
+O.Slots(display, { { "editMode", 0 }, { "character", 1 }, { "bags", 2 }, { "screen", 2 } })
+O.home = display -- where a module puts a setting that has no better page
+do
+    local section = O.Section(display, "editMode")
     local button = section:Button("CenturionOptionsEditMode", "Edit Mode", 120, function()
         PlaySound("igMainMenuOption")
         O.Close(true)
@@ -417,53 +659,84 @@ do
         if CenturionEditMode_Open then self:Enable() else self:Disable() end
     end
     section:Widget(button)
+
+    section = O.Section(display, "character", "Your character")
+    section:Stock("InterfaceOptionsDisplayPanelShowHelm")
+    section:Stock("InterfaceOptionsDisplayPanelShowCloak")
+    section:Stock("InterfaceOptionsFeaturesPanelEquipmentManager", 0, "Equipment Manager",
+        OPTION_USE_EQUIPMENT_MANAGER_DESCRIPTION)
+    section:Stock("InterfaceOptionsFeaturesPanelPreviewTalentChanges", 0, nil,
+        OPTION_PREVIEW_TALENT_CHANGES_DESCRIPTION)
+
+    section = O.Section(display, "bags", "Bags and tooltips")
+    section:Stock("InterfaceOptionsDisplayPanelShowFreeBagSpace")
+    section:Stock("InterfaceOptionsDisplayPanelShowItemLevel")
+    section:Stock("InterfaceOptionsHelpPanelEnhancedTooltips")
+    section:Stock("InterfaceOptionsHelpPanelBeginnerTooltips")
+
+    section = O.Section(display, "screen", "On screen")
+    section:Stock("InterfaceOptionsDisplayPanelScreenEdgeFlash")
+    section:CVarCheck("CenturionOutlineCheck", "centurionOutline", "Outline Your Target",
+        "Outline your target and the unit under the cursor.")
 end
+-- their descriptions are tooltips now
+InterfaceOptionsFeaturesPanelEquipmentManagerDescription:Hide()
+InterfaceOptionsFeaturesPanelPreviewTalentChangesDescription:Hide()
 
-O.Section(home, "forever", "WoW Forever style")
-
+-- ------------------------------------------------------------------ Quests and Map
+local quests = UseStock(InterfaceOptionsObjectivesPanel, "Quest text, the objectives tracker and the maps.")
+O.Slots(quests, { { "quests", 1 }, { "tracker", 1 }, { "map", 2 }, { "minimap", 2 } })
 do
-    local section = O.Section(home, "world", "In the world")
-    section:CVarCheck("CenturionNameTagsCheck", "centurionNameTags",
-        "Show World, Tournament and Bot above player names")
-    section:CVarCheck("CenturionOutlineCheck", "centurionOutline",
-        "Outline your target and the unit under the cursor")
-    section:CVarCheck("CenturionSolidZoomCheck", "centurionSolidZoom",
-        "Keep your character opaque when zoomed in")
+    local section = O.Section(quests, "quests", "Quests")
+    section:Stock("InterfaceOptionsObjectivesPanelInstantQuestText")
+    section:Stock("InterfaceOptionsObjectivesPanelAutoQuestTracking", 0, "Track New Quests")
+    section:Stock("InterfaceOptionsObjectivesPanelAutoQuestProgress", 0, "Track Quest Progress")
+
+    section = O.Section(quests, "tracker", "Objectives tracker")
+    section:Stock("InterfaceOptionsObjectivesPanelWatchFrameWidth", 0, "Wider Tracker")
+    section:Stock("InterfaceOptionsDisplayPanelWorldPVPObjectiveDisplay")
+
+    section = O.Section(quests, "map", "World map")
+    section:Stock("InterfaceOptionsObjectivesPanelAdvancedWorldMap")
+    section:Stock("InterfaceOptionsObjectivesPanelMapQuestDifficulty")
+
+    section = O.Section(quests, "minimap", "Minimap")
+    section:Stock("InterfaceOptionsDisplayPanelRotateMinimap")
+    section:Stock("InterfaceOptionsDisplayPanelShowClock")
 end
 
--- ------------------------------------------------------------------ Combat
--- Forever keeps these switches on one page ("Advanced Options"), in this order: Cooldown
--- Manager, Swing Timer, Damage Meter. Auto Shot is ours.
-local combat = O.Page("CenturionCombatOptionsPanel", "Combat", 10,
-    "Timers and meters for a fight. Place them in Edit Mode.")
-O.Slots(combat, { "cooldownViewer", "swingTimer", "damageMeter", "autoShot" })
-
+-- ------------------------------------------------------------------ Chat and Social
+local social = UseStock(InterfaceOptionsSocialPanel)
+O.Slots(social, { { "more", under = InterfaceOptionsSocialPanelChatMouseScroll, x = 2, y = -4 } })
 do
-    -- WoW Forever's swing timer (CenturionSwingTimer.lua)
-    local section = O.Section(combat, "swingTimer", "Swing timer")
-    section:CVarCheck("CenturionSwingTimerCheck", "showSwingTimer", "Enable Swing Timer",
-        "Show timing bars for your equipped weapon auto attacks, helping you see when your next swing or shot will occur. Move and resize the bars in Edit Mode.",
-        function() if CenturionSwingTimer_Refresh then CenturionSwingTimer_Refresh() end end)
+    local section = O.Section(social, "more")
+    section:Stock("InterfaceOptionsDisplayPanelDetailedLootInfo")
+    section:Stock("InterfaceOptionsControlsPanelBlockTrades")
 end
 
+-- ------------------------------------------------------------------ Accessibility
+local access = O.Page("CenturionAccessibilityOptionsPanel", "Accessibility", 65,
+    "Options that make the game easier to see, hear and control.")
+-- target: CenturionCombatInputOptions.lua
+O.Slots(access, { "seeing", "target" })
 do
-    -- The other Auto Shot switch, autoRangedCombat, is the stock box on Interface > Combat
-    -- (the client acts on it since Auto Shot counts as its ranged attack). It is not
-    -- repeated here.
-    local section = O.Section(combat, "autoShot", "Auto Shot")
-    section:CVarCheck("CenturionRightClickAutoShotCheck", "rightClickAutoShot", "Right-click starts Auto Shot",
-        "Right-clicking an enemy that is out of melee range starts Auto Shot. Up close it starts Auto Attack as before.")
-    section:Note("Switching to Auto Attack when the target closes in is Interface > Combat > "
-        .. (AUTO_RANGED_COMBAT_TEXT or "Auto Attack/Auto Shot") .. ".", 2, 26)
+    local section = O.Section(access, "seeing", "Seeing and hearing")
+    section:Stock("InterfaceOptionsDisplayPanelColorblindMode")
+    section:Stock("InterfaceOptionsDisplayPanelCinematicSubtitles")
 end
 
--- ------------------------------------------------------------------ Unit Frames
--- comboPoints: ComboPoints.lua. diminish: CENTURION_Options.lua (the Diminish module).
-local unitFrames = O.Page("CenturionUnitFrameOptionsPanel", "Unit Frames", 20,
-    "Extras on your frame and your target's frame.")
-O.Slots(unitFrames, { "comboPoints", "diminish" })
+-- ------------------------------------------------------------------ Help
+local help = UseStock(InterfaceOptionsHelpPanel, "Tutorials, tips and error messages.")
+O.Slots(help, { "help" })
+do
+    local section = O.Section(help, "help")
+    section:Stock("InterfaceOptionsHelpPanelShowTutorials")
+    section:Stock("InterfaceOptionsHelpPanelLoadingScreenTips")
+    section:Stock("InterfaceOptionsHelpPanelShowLuaErrors")
+    section:Place(InterfaceOptionsHelpPanelResetTutorials, 22, 0, 12)
+end
 
--- ------------------------------------------------------------------ Graphics
+-- ------------------------------------------------------------------ Video > Centurion Graphics
 local function HasPack(selection, index)
     return math.floor(selection / 2 ^ (index - 1)) % 2 == 1
 end
@@ -473,8 +746,10 @@ if CenturionGetGraphicsPacks then
     activePacks, _, _, supportedPacks = CenturionGetGraphicsPacks()
 end
 
-local graphics = O.Page("CenturionGraphicsPacksPanel", "Graphics", 30,
-    "HD art packs and a sharper interface.")
+local graphics = NewPanel("CenturionGraphicsPacksPanel", "Centurion Graphics",
+    "HD art, moving cloth and hair, and a sharper interface. Changes apply at once.", 1, VideoOptionsFrame.panelContainer)
+graphics.videoPage = true
+OptionsFrame_AddCategory(VideoOptionsFrame, graphics)
 O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 }, { "cloth", 2 } })
 
 if activePacks ~= nil then
@@ -563,6 +838,7 @@ do
         function(value) return value < 1 and "Off" or format("%d%%", value) end,
         function() return (tonumber(GetCVar("clothPhysics")) or 0) * 100 end,
         function(value) SetCVar("clothPhysics", format("%.2f", value / 100)) end)
+    slider.Default = function() SetCVar("clothPhysics", GetCVarDefault("clothPhysics")) end
     slider.tooltipText = "How freely capes, robes, tabards and long hair swing with movement and wind."
 
     -- BodyShape.cpp: the size is picked on the character creation screen
@@ -570,6 +846,7 @@ do
         function(value) return value < 1 and "Off" or format("%d%%", value) end,
         function() return (tonumber(GetCVar("bodyJiggle")) or 0) * 100 end,
         function(value) SetCVar("bodyJiggle", format("%.2f", value / 100)) end)
+    jiggle.Default = function() SetCVar("bodyJiggle", GetCVarDefault("bodyJiggle")) end
     jiggle.tooltipText = "How much the chest size or bulge that characters were created with moves by itself."
 end
 
@@ -578,32 +855,118 @@ do
     section:CVarCheck("CenturionHDFontsCheck", "centurionHDFonts", "HD fonts")
     section:CVarCheck("CenturionIconSnapCheck", "centurionIconSnap", "Sharp icons in text")
     section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits (restart required)")
-
-    local video = graphics:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    video:SetPoint("BOTTOMLEFT", graphics, "BOTTOMLEFT", LEFT, 16)
-    video:SetText("Lighting, shadows and view distance are under Video > Mados HD.")
 end
 
--- ------------------------------------------------------------------ into the list
--- A page goes straight under its parent, so the last one added ends up first: add them
--- from the bottom of the order up. Every module has loaded by PLAYER_LOGIN. A page that a
--- module adds to the list by itself (parent "Centurion") lands below these.
-local lister = CreateFrame("Frame")
-lister:RegisterEvent("PLAYER_LOGIN")
-lister:SetScript("OnEvent", function(self)
-    self:UnregisterEvent("PLAYER_LOGIN")
-    if listed then return end
-    listed = true
-    local sorted = {}
-    for index, page in ipairs(children) do
+-- ------------------------------------------------------------------ the list
+-- The stock list is a local table of InterfaceOptionsFrame.lua, which can only be added to.
+-- Its own refresh hands the table to the global securecall, so a stand-in for that one call
+-- (which also ends the loop before it does anything) gets hold of it.
+local function StockList()
+    local list
+    local real = securecall
+    securecall = function(_, elements) list = list or elements end
+    InterfaceOptionsOptionsFrame_RefreshCategories()
+    securecall = real
+    return list
+end
+
+local function Arrange()
+    local list = StockList()
+    if type(list) ~= "table" then return end
+
+    -- what there is: the stock pages that registered, then ours
+    local known, rest = {}, {}
+    for _, page in ipairs(list) do
+        known[page] = true
+        table.insert(rest, page)
+    end
+    for index, page in ipairs(queued) do
         page.centurionIndex = index
-        sorted[index] = page
     end
-    table.sort(sorted, function(a, b)
-        if a.centurionOrder ~= b.centurionOrder then return a.centurionOrder > b.centurionOrder end
-        return a.centurionIndex > b.centurionIndex
+    table.sort(queued, function(a, b)
+        if a.centurionOrder ~= b.centurionOrder then return a.centurionOrder < b.centurionOrder end
+        return a.centurionIndex < b.centurionIndex
     end)
-    for _, page in ipairs(sorted) do
-        InterfaceOptions_AddCategory(page)
+    for _, page in ipairs(queued) do
+        if not known[page] then
+            known[page] = true
+            table.insert(rest, page)
+        end
     end
+
+    local placed, order = {}, {}
+    local function Put(entry, parent)
+        local page = _G[entry[1]]
+        if not page or not known[page] then return end
+        if page.name and page.name ~= entry[2] then renamed[page.name] = page end
+        page.name = entry[2]
+        page.parent = parent and parent.name or nil
+        page.hidden = false
+        local title = page.title or _G[entry[1] .. "Title"]
+        if title and title.SetText then title:SetText(entry[2]) end
+        placed[page] = true
+        table.insert(order, page)
+        return page
+    end
+    for _, entry in ipairs(LAYOUT) do
+        local page = Put(entry)
+        for _, child in ipairs(entry[3] or {}) do
+            if Put(child, page) and page then
+                page.hasChildren = true
+                page.collapsed = false -- the whole list fits: nothing starts folded away
+            end
+        end
+    end
+    for _, name in ipairs(EMPTIED) do
+        if _G[name] then _G[name].hidden = true end
+    end
+    -- a page LAYOUT does not name keeps its place among its kind, after the others
+    for _, page in ipairs(rest) do
+        if not placed[page] then table.insert(order, page) end
+    end
+
+    for index in ipairs(list) do list[index] = nil end
+    for index, page in ipairs(order) do list[index] = page end
+    InterfaceCategoryList_Update()
+end
+
+-- A stock control is set up by the page it was made on, at the first PLAYER_ENTERING_WORLD.
+-- After that the page it is on now takes it over: its Defaults, Okay and Cancel.
+local function HandOver()
+    local target = {}
+    for _, move in ipairs(moved) do target[move.control] = move.panel end
+    local pages = {}
+    for _, move in ipairs(moved) do pages[move.from] = true end
+    for page in pairs(pages) do
+        local kept = {}
+        for _, control in ipairs(page.controls) do
+            local panel = target[control]
+            if panel and panel ~= page then
+                table.insert(panel.controls, control)
+            else
+                table.insert(kept, control)
+            end
+        end
+        page.controls = kept
+    end
+    moved = {}
+end
+
+local lister = CreateFrame("Frame")
+lister:Hide()
+lister:RegisterEvent("PLAYER_LOGIN")
+lister:RegisterEvent("PLAYER_ENTERING_WORLD")
+lister:SetScript("OnEvent", function(self, event)
+    self:UnregisterEvent(event)
+    if event == "PLAYER_LOGIN" then
+        -- every module has loaded
+        Arrange()
+        listed = true
+    else
+        self:Show() -- one frame later every stock page has had the event
+    end
+end)
+lister:SetScript("OnUpdate", function(self)
+    self:Hide()
+    HandOver()
 end)

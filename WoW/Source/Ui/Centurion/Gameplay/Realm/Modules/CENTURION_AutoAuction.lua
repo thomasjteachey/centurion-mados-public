@@ -1296,7 +1296,7 @@ local function HandleCommand(msg)
     end
 end
 
--- For the Auction House page under Interface > Game > Centurion
+-- For the Auction House page under Interface
 -- (CENTURION_Options.lua). Set does what the matching /aa command does.
 CenturionAutoAuction_Options = {
     Get = function(key)

@@ -1,5 +1,5 @@
--- CENTURION: the Auction House and Presets pages under Interface > Game > Centurion, and
--- the diminishing returns section of its Unit Frames page, for the settings of the modules
+-- CENTURION: the Auction House and Presets pages of the Interface options, and the
+-- diminishing returns section of Unit Frames > Combo Points and DR, for the settings of the modules
 -- that used to be addons (Auto Auction, Diminish, ClassBoot, First Run Defaults).
 --
 -- Loads after those modules, so their hooks exist: CenturionAutoAuction_Options,
