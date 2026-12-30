@@ -11,6 +11,7 @@
 #include "Engine/Source/Base/Status.h"
 #include "Engine/Source/BLPFile/Types.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
+#include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Gx/CGxBuf.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -34,6 +35,7 @@
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/UIUtil/Camera.h"
 #include "WoW/Source/Ui/CGWorldStateInfo.h"
+#include "WoW/Source/Ui/ChatFrame.h"
 #include "WoW/Source/Ui/Types.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
@@ -725,8 +727,8 @@ CMapObjDefGroup* PieceGroup(const Piece& piece) {
         if (!(def->m_position == piece.defAt) || !def->m_owner || piece.group >= def->m_owner->m_groupInfoCount || !def->m_owner->IsGroupLoaded(piece.group)) {
             return nullptr;
         }
-        for (uint32_t i = 0; i < def->m_defGroups.Count(); i++) {
-            CMapObjDefGroup* group = def->m_defGroups.m_data[i];
+        for (uint32_t i = 0; i < def->m_defGroups.m_count; i++) {
+            CMapObjDefGroup* group = def->m_defGroups[i];
             if (group && group->m_groupNum == static_cast<uint32_t>(piece.group)) {
                 return group;
             }
