@@ -3,6 +3,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -13801,6 +13802,8 @@ void CGUnit_C::OnAuraUpdate(CDataStore* msg, bool updateAll) {
 // VERIFY: 80b6ec9d manual
 // OFFSET: 0x00736D30
 void CGUnit_C::SetSheatheState(uint32_t showWeapons, int32_t instant, int32_t noSend) {
+    if (UnitLoose::Dropped(this)) return; // Claude LOOSE: what lies on the ground is not put on the back
+
     if (this->IsPlayingWeaponAnim()) {
         showWeapons = CGUnit_C::ResolveSheathState(showWeapons, this->GetVirtualItem(0, false), this->GetVirtualItem(1, false));
     }

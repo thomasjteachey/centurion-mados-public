@@ -15,6 +15,7 @@
 #include "WoW/Source/Object/ObjectClient/Item_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/ActionBarFrame.h"
 #include "WoW/Source/Ui/GameUI.h"
@@ -2164,6 +2165,7 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
 
     CGObject_C* castObject = ClntObjMgrObjectPtr(castItem, TYPEMASK_OBJECT, __FILE__, __LINE__);
     WOWGUID source = castObject && (castObject->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT)) ? castItem : caster;
+    UnitLoose::OnSpellGo(&spell, this->m_data, source, arrival - now); // Claude LOOSE: explosions shove the dead
 
     if (!hidden || (spell.m_attributesExG & 0x80000000)) {
         UnitCombatLogCastGo(caster, this->m_data.m_objectTarget, spellId);

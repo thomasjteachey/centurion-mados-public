@@ -29,6 +29,7 @@ constexpr float kHipFold = -0.17f;         // and between the trunk and a leg (1
 constexpr float kHoldTime = 1.0f;          // s the joints keep their full pull back to the start pose
 constexpr float kLabelPull = 8.0f;          // 1/s: how fast the name goes to its place over the body
 constexpr float kSlackTime = 1.5f;         // s over which that pull then fades to nothing
+constexpr float kShovedAge = 7.0f;         // s: a body at rest that is shoved goes on from this age
 
 float Dot(const C3Vector& a, const C3Vector& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -723,6 +724,38 @@ void CM2Ragdoll::Solve(float soft) {
         C3Vector move = delta * (error / (length * (a.invMass + b.invMass)));
         a.pos += move * a.invMass;
         b.pos -= move * b.invMass;
+    }
+}
+
+// Claude LOOSE
+void CM2Ragdoll::Shove(const C3Vector& from, float speed) {
+    if (!Finite(from) || !(speed > 0.0f)) {
+        return;
+    }
+
+    if (this->m_asleep) {
+        this->m_asleep = false;
+        s_active++;
+        this->m_age = kShovedAge;       // slack joints, and a few seconds to come to rest again
+    }
+
+    this->m_calm = 0;
+    this->m_still = 0;
+    this->m_window = 0.0f;
+    const C3Vector& hips = this->m_particles[0].pos;
+    C3Vector away(hips.x - from.x, hips.y - from.y, 0.0f);
+
+    if (!Unit(away, away)) {
+        away = C3Vector(0.0f, 0.0f, 0.0f);      // right under it: straight up
+    }
+
+    const float distance = hypotf(hips.x - from.x, hips.y - from.y);
+
+    for (Particle& particle : this->m_particles) {
+        // The side towards the explosion gets the most, so the body turns over.
+        const float share = std::clamp(1.0f + 0.35f * (distance - hypotf(particle.pos.x - from.x, particle.pos.y - from.y)) / this->m_size, 0.65f, 1.35f);
+        particle.prev -= (away * 0.6f + C3Vector(0.0f, 0.0f, 0.75f)) * (speed * share * this->m_time);
+        particle.mark = particle.pos;
     }
 }
 

@@ -42,6 +42,9 @@ class CM2Ragdoll {
 
     ~CM2Ragdoll();
     void Step(float dt, const C3Vector& anchor);
+    // Claude LOOSE: an explosion at `from`: the body is thrown up and away from it, at `speed` yd/s where it is nearest,
+    // and settles again. Its leash holds as ever, so it stays where its unit is. Wakes a body at rest.
+    void Shove(const C3Vector& from, float speed);
     bool Asleep() const;
     uint32_t BoneCount() const;
     const C44Matrix* World() const;

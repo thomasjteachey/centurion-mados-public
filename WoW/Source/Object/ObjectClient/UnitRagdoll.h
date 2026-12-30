@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+class C3Vector;
 class CGUnit_C;
 struct WOWGUID;
 
@@ -20,6 +21,8 @@ namespace UnitRagdoll {
     void OnDeath(CGUnit_C* unit);
     // Once a frame for every unit, before the scene animates.
     void PreAnimate(CGUnit_C* unit);
+    // The ground a body lies on under `pos`: see M2RagdollParams::ground.
+    bool Ground(const C3Vector& pos, float up, float down, float* height);
 }
 
 #endif
