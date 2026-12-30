@@ -103,7 +103,8 @@ CGUnit_C* Unit(const WOWGUID& guid) {
 void Hold(CGUnit_C* unit, float strength, uint32_t delay) {
     CM2Model* model = unit ? unit->m_worldModel : nullptr;
 
-    if (!model || !(model->m_fFlags & 1) || model->m_ragdoll || !model->m_scene) {
+    // m_lastAnimTime: a pose that stands still already (stunned in ice): its sequences are moved along with the clock.
+    if (!model || !(model->m_fFlags & 1) || model->m_ragdoll || !model->m_scene || model->m_lastAnimTime) {
         return;
     }
 

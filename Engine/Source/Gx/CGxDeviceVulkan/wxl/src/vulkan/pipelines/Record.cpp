@@ -144,6 +144,7 @@ namespace
         const char* failed = nullptr;
         if ((key.bones & wxlvk::vk::wear::Key) && !WearTurn(key, pass)) key.bones &= ~wxlvk::vk::wear::Key;   // Claude WEAR
         dr.entry = Pipeline(key, pass, failed);
+        if (key.bones & wxlvk::vk::wear::Key) WearBuilt();   // Claude WEAR
         if (!dr.entry && (key.bones & wxlvk::vk::wear::Key))
         {
             // Claude WEAR: whatever went wrong with the worn variant, the character is drawn as it always was.

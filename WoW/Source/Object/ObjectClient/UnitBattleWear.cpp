@@ -414,6 +414,12 @@ void UnitBattleWear::PreAnimate(CGUnit_C* unit) {
     M2BattleWear::s_any = s_someone || s_someoneBefore;
 }
 
+void UnitBattleWear::Leave() {
+    s_wear.clear();
+    s_someone = s_someoneBefore = false;
+    M2BattleWear::s_any = false;
+}
+
 void UnitBattleWear::OnBlow(const WOWGUID& victimGuid, const WOWGUID& attackerGuid, int32_t damage, bool critical, bool swing) {
     if (damage <= 0 || s_wear.empty()) {
         return;

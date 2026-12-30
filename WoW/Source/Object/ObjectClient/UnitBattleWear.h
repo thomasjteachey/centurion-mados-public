@@ -17,6 +17,8 @@ namespace UnitBattleWear {
     void RegisterScripts();
     // Once a frame for every unit, before the scene animates.
     void PreAnimate(CGUnit_C* unit);
+    // Leaving the game: the next realm's players have the same guids.
+    void Leave();
     // A blow as the server tells it. Melee swings, and physical abilities when the two stand close.
     void OnBlow(const WOWGUID& victim, const WOWGUID& attacker, int32_t damage, bool critical, bool swing);
 }
