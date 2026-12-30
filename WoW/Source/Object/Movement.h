@@ -142,6 +142,7 @@ class CMovement_C : public CMovementShared {
     void OnTurnToAngleLocal(uint32_t eventTime, float facing);
     int32_t ComputeLegalRawFacingRange(float& min, float& max) const;
     void OnRootLocal(uint32_t eventTime, uint32_t ackCounter, int32_t root);
+    bool Root();
     int32_t OnRunBackSpeedChange(float value);
     void OnRunBackSpeedChange(uint32_t eventTime, float value);
     void OnRunBackSpeedChangeLocal(uint32_t eventTime, uint32_t ackCounter, float value);
