@@ -64,6 +64,7 @@ class CM2LooseItem {
         float groundX;
         float groundY;
         float groundZ;
+        float seenFrom;             // the point's own height then
         bool known;                 // the ground above was looked up (groundZ is m_floor if there is none)
         float normal;               // impulses of this step, one unit of mass
         float slideX;
@@ -75,9 +76,10 @@ class CM2LooseItem {
     CM2LooseItem();
     bool Probe(const C3Vector& at, float from, float& height) const;
     void FindFloor();
-    void RefreshGround(uint32_t budget, float reach);
-    bool Hollow(const C3Vector& at) const;
-    bool Lost() const;
+    bool RefreshGround(uint32_t budget, float reach);
+    void ForgetGround(float height);
+    bool Hollow(const C3Vector& at, float& height) const;
+    bool Lost(float& height) const;
     void Turn(float h);
     void Place();
     void Substep(float h);
@@ -110,10 +112,10 @@ class CM2LooseItem {
     float m_age = 0.0f;
     float m_window = 0.0f;
     uint32_t m_still = 0;
-    uint32_t m_cursor = 0;
     uint32_t m_unsettled = 0;       // times it came to rest over ground that was not where it seemed
     bool m_carried = false;         // the unit moved this frame
     bool m_flying = false;          // and the item with it
+    bool m_settling = false;        // it lies still: only the ground under it is still looked up
     bool m_lost = false;            // behind a wall or past a ledge, on its way back
     bool m_asleep = false;
 
