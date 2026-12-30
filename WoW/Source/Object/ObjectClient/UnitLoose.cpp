@@ -1,5 +1,6 @@
 #include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -230,6 +231,33 @@ int32_t Script_QaLooseGround(lua_State* L) {
     return count;
 }
 
+// MadosQARayCost(): microseconds for one look at the ground, on average and at most, 256 of them around the player.
+int32_t Script_QaRayCost(lua_State* L) {
+    const CGUnit_C* player = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_UNIT, __FILE__, __LINE__));
+
+    if (!player) {
+        return 0;
+    }
+
+    double total = 0.0, most = 0.0;
+
+    for (uint32_t i = 0; i < 256; i++) {
+        C3Vector at = player->GetPosition();
+        at.x += 0.2f * static_cast<float>(i % 16) - 1.5f;
+        at.y += 0.2f * static_cast<float>(i / 16) - 1.5f;
+        float height;
+        const auto start = std::chrono::steady_clock::now();
+        UnitRagdoll::Ground(at, 1.0f, 14.0f, &height);
+        const double passed = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+        total += passed;
+        most = std::max(most, passed);
+    }
+
+    lua_pushnumber(L, total / 256.0);
+    lua_pushnumber(L, most);
+    return 2;
+}
+
 // MadosQAShove(unit or "0x..." GUID, x, y, radius): an explosion x, y yards from the unit, now.
 int32_t Script_QaShove(lua_State* L) {
     const CGUnit_C* unit = UnitFromLua(L);
@@ -260,6 +288,7 @@ void UnitLoose::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQALoose", &Script_QaLoose);
     FrameScript_RegisterFunction("MadosQALooseGround", &Script_QaLooseGround);
+    FrameScript_RegisterFunction("MadosQARayCost", &Script_QaRayCost);
     FrameScript_RegisterFunction("MadosQAShove", &Script_QaShove);
     FrameScript_RegisterFunction("MadosQALooseCounts", &Script_QaLooseCounts);
 #endif
