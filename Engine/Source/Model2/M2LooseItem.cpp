@@ -10,13 +10,13 @@
 
 uint32_t CM2LooseItem::s_active = 0;
 uint32_t CM2LooseItem::s_count = 0;
+uint32_t CM2LooseItem::s_frameRays = CM2LooseItem::kFrameRays;
 
 namespace {
 
 constexpr float kStep = 1.0f / 120.0f;
 constexpr uint32_t kIterations = 8;
-constexpr uint32_t kGroundBudget = 6;       // ground rays a frame for one item,
-constexpr uint32_t kFrameRays = 32;         // and for all that are on the move: an area spell can fell a whole crowd at once
+constexpr uint32_t kGroundBudget = 6;       // ground rays a frame for one item, where all of them together leave it so many
 constexpr float kSampleReach = 0.12f;       // yd: a point this far from where its ground was looked up looks again,
 constexpr float kSlowReach = 0.03f;         // or this far as it comes to rest
 constexpr float kStepUp = 0.3f;             // yd: higher than this above a point and the unit, it is a rail or a beam, not the ground
@@ -164,6 +164,10 @@ struct Hull {
 
 uint32_t CM2LooseItem::ActiveCount() {
     return s_active;
+}
+
+void CM2LooseItem::SetFrameRays(uint32_t rays) {
+    s_frameRays = rays;
 }
 
 uint32_t CM2LooseItem::Count() {
@@ -760,7 +764,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
     }
 
     // Every item steps once a frame, so this is what all of them look up together.
-    const uint32_t budget = std::clamp(kFrameRays / std::max(s_active, 1u), 2u, kGroundBudget);
+    const uint32_t budget = std::clamp(s_frameRays / std::max(s_active, 1u), 2u, kGroundBudget);
 
     if ((this->m_settling || this->m_age > kMaxAge) && !this->m_flying) {
         // At rest, or out of time on the edge of something: held as it is until the ground under all of it is known.

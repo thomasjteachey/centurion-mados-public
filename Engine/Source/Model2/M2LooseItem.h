@@ -38,6 +38,10 @@ class CM2LooseItem {
     // hand: the attachment the item hangs from -> world, as last drawn. nullptr: this model has no shape to fall with.
     static CM2LooseItem* Create(const CM2Model* item, const C44Matrix& hand, const C3Vector& anchor, const M2LooseItemParams& params);
     static uint32_t ActiveCount();
+    // Looks at the ground that all items on the move share in a frame (an area spell can fell a whole crowd at once);
+    // kFrameRays is what they have at first.
+    static constexpr uint32_t kFrameRays = 32;
+    static void SetFrameRays(uint32_t rays);
     static uint32_t Count();        // those asleep as well
 
     ~CM2LooseItem();
@@ -121,6 +125,7 @@ class CM2LooseItem {
 
     static uint32_t s_active;
     static uint32_t s_count;
+    static uint32_t s_frameRays;
 };
 
 #endif

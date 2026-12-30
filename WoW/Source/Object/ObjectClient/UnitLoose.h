@@ -12,7 +12,7 @@ struct WOWGUID;
 
 // Claude LOOSE: what a unit held as its body went limp (UnitRagdoll.h) leaves its hands and falls to the ground beside
 // it: weapons, shields, bows. And explosions nearby shove the bodies and the weapons that already lie there. Only what
-// this client draws, and only with a limp body: no option of its own (CVar ragdollDeaths).
+// this client draws, and only with a limp body: the same slider caps both (UnitRagdoll::Share).
 //
 // An item that lies on the ground is still the hand's (Engine/Source/Model2/M2LooseItem.h): it fades, hides and goes
 // away with its unit. What is on the back or the hip stays there.
