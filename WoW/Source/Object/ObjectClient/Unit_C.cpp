@@ -710,8 +710,8 @@ int32_t UnitHealthUpdateHandler(WOWGUID guid, uint32_t fieldOffset, uint32_t fie
                 CGInputControl::GetActive()->UpdatePlayer(OsGetAsyncTimeMs(), 1);
             }
 
+            KillCam::OnDeath(unit); // Claude KILLCAM: before PLAYER_DEAD, whose handlers may stop it
             unit->OnDeath();
-            KillCam::OnDeath(unit); // Claude KILLCAM
             UnitRagdoll::OnDeath(unit); // Claude RAGDOLL: a real death only (Feign Death comes through the dynamic flag)
         }
     } else if (oldHealth <= 0) {
