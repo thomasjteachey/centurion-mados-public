@@ -1,6 +1,7 @@
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <typeinfo>
 #include "Engine/Source/Base/CDataAllocator.h"
@@ -33,12 +34,14 @@
 #include "WoW/Source/Game/GameClient/CDrawBowString.h"
 #include "WoW/Source/Game/GameClient/NameCache.h"
 #include "WoW/Source/Object/WGUID.h"
+#include "WoW/Source/Ui/BattlefieldInfo.h"
 #include "WoW/Source/Ui/DressUpModelFrame.h"
 
 namespace VictoryPodium {
 namespace {
 
-constexpr uint32_t MAGIC = 0x4D444F50; // "PODM"
+constexpr uint32_t MAGIC = 0x4D444F50;              // "PODM"
+constexpr uint32_t HARD_CONTROL_MAGIC = 0x54434348; // "HCCT"
 constexpr uint8_t VERSION = 1;
 constexpr uint32_t MAX_PLACES = 3;
 constexpr uint32_t WORN = 11;
@@ -80,6 +83,7 @@ struct Place {
 
 Place s_places[MAX_PLACES];
 uint32_t s_numPlaces;
+uint32_t s_extraColumns;
 
 // What one place takes in the packet.
 constexpr uint32_t PLACE_BYTES = 8 + 1 + 4 + 4 + 8 + 4 + WORN * 4 + 1 + HANDS * 9;
@@ -110,6 +114,47 @@ void GetPlace(CDataStore* msg, Place& place) {
         msg->Get(weapon.inventoryType);
         msg->Get(weapon.enchantments);
     }
+}
+
+// The seconds go behind the row's own stats, where the scoreboard finds the last column.
+bool ReadHardControl(CDataStore* msg) {
+    uint32_t count;
+    msg->Get(count);
+
+    if (count != CGBattlefieldInfo::m_numScoreEntries || msg->m_size < msg->m_read + count * 4) {
+        return false;
+    }
+
+    uint32_t column = CGBattlefieldInfo::m_numWorldStateStats;
+    bool room = column < std::size(CGBattlefieldInfo::m_scores[0]->m_stats);
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t seconds;
+        msg->Get(seconds);
+
+        if (room) {
+            CGBattlefieldInfo::m_scores[i]->m_stats[column] = seconds;
+        }
+    }
+
+    s_extraColumns = room ? 1 : 0;
+    return true;
+}
+
+bool ReadPlaces(CDataStore* msg) {
+    uint8_t count;
+    msg->Get(count);
+
+    if (!count || count > MAX_PLACES || msg->m_size < msg->m_read + count * PLACE_BYTES) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        GetPlace(msg, s_places[i]);
+    }
+
+    s_numPlaces = count;
+    return true;
 }
 
 // The glow on a weapon, as VisibleItem_C::GetItemEnchantmentVisualID picks it: the item's own wins.
@@ -474,27 +519,37 @@ int32_t Script_PlayEmote(lua_State* L) {
 
 void Read(CDataStore* msg, bool matchOver) {
     s_numPlaces = 0;
+    s_extraColumns = 0;
 
-    if (!matchOver || msg->m_size < msg->m_read + 6) {
-        return;
+    while (msg->m_size >= msg->m_read + 6) {
+        uint32_t magic;
+        uint8_t version;
+        msg->Get(magic);
+        msg->Get(version);
+
+        if (version != VERSION) {
+            return;
+        }
+
+        if (magic == HARD_CONTROL_MAGIC) {
+            if (msg->m_size < msg->m_read + 4 || !ReadHardControl(msg)) {
+                return;
+            }
+        } else if (magic != MAGIC || !matchOver || !ReadPlaces(msg)) {
+            return;
+        }
     }
+}
 
-    uint32_t magic;
-    uint8_t version;
-    uint8_t count;
-    msg->Get(magic);
-    msg->Get(version);
-    msg->Get(count);
+uint32_t ExtraColumns() {
+    return CGBattlefieldInfo::m_activeIndex >= 0 ? s_extraColumns : 0;
+}
 
-    if (magic != MAGIC || version != VERSION || !count || count > MAX_PLACES || msg->m_size < msg->m_read + count * PLACE_BYTES) {
-        return;
-    }
-
-    for (uint32_t i = 0; i < count; i++) {
-        GetPlace(msg, s_places[i]);
-    }
-
-    s_numPlaces = count;
+int32_t PushColumnInfo(lua_State* L) {
+    lua_pushstring(L, "Hard CC");
+    lua_pushstring(L, "");
+    lua_pushstring(L, "Seconds you kept enemies stunned, feared, polymorphed or otherwise out of control.");
+    return 3;
 }
 
 void RegisterCVars() {

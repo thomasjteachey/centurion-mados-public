@@ -1,10 +1,9 @@
 -- CenturionVictoryPodium.lua - the victory podium beside the final scoreboard.
 --
--- When a battleground or arena ends, up to three players of the winning side stand on a podium
--- next to the scores, in their own gear: the top killer in the middle, the top healer and the top
--- objective player beside them. The server chooses them and sends their looks with the final
--- scores (BattlegroundPodium.h there, Ui/VictoryPodium.cpp here), so it does not matter how far
--- away they are. Without them the scoreboard stays exactly as it was.
+-- When a battleground or arena ends, the three best players of the winning side stand on a podium
+-- next to the scores, in their own gear. The server ranks them and sends their looks with the
+-- final scores (BattlegroundPodium.h there, Ui/VictoryPodium.cpp here), so it does not matter how
+-- far away they are. Without them the scoreboard stays exactly as it was.
 --
 -- The panel is a part of WorldStateScoreFrame: it opens and closes with it, sits to the right of
 -- it and never covers it. The two are centred together while the podium shows.
@@ -26,14 +25,14 @@ local WIDTH, HEIGHT = 372, 421;            -- the height of the scoreboard's art
 local BORDER = 3;
 
 -- build_podium_art.py draws the steps to these sizes.
-local STEPS_WIDTH, STEPS_HEIGHT, STEP = 366, 148, 122;
+local STEPS_WIDTH, STEPS_HEIGHT, STEP = 366, 162, 122;
 local LIGHT_WIDTH, LIGHT_HEIGHT = 366, 404;
 
 -- By place: its step from the middle, how high the winner's feet are, and the plate for the name.
 local LAYOUT = {
-	{ x = 0,     feet = 135, plate = 93 },
-	{ x = -STEP, feet = 103, plate = 65 },
-	{ x = STEP,  feet = 103, plate = 65 },
+	{ x = 0,     feet = 149, plate = 101, rank = "1st", colour = { 1.00, 0.82, 0.25 } },
+	{ x = -STEP, feet = 131, plate = 83,  rank = "2nd", colour = { 0.80, 0.83, 0.88 } },
+	{ x = STEP,  feet = 113, plate = 65,  rank = "3rd", colour = { 0.85, 0.55, 0.32 } },
 };
 local PIXELS_PER_YARD = (HEIGHT - 2 * BORDER) / 6.2;    -- VIEW_HEIGHT in VictoryPodium.cpp
 
@@ -49,6 +48,8 @@ local REASONS = {
 	[5] = { "Flags and Bases", HERO },
 	[6] = { "Objectives", HERO },
 	[7] = { "Objectives", HERO },
+	[8] = { "Honorable Kills", FIGHTER },
+	[9] = { "Hard CC", FIGHTER, " s" },
 };
 local FIRST_EMOTE, BETWEEN_WINNERS, REST = 0.4, 0.7, 5;
 
@@ -152,11 +153,15 @@ local function Build()
 		name:SetWidth(STEP - 18);
 		name:SetHeight(28);
 		name:SetPoint("BOTTOM", text, "BOTTOM", layout.x, layout.plate - 20);
+		local rank = text:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
+		rank:SetPoint("BOTTOM", name, "TOP", 0, 0);
+		rank:SetText(layout.rank);
+		rank:SetTextColor(unpack(layout.colour));
 		local value = text:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge");
 		value:SetPoint("TOP", name, "BOTTOM", 0, -1);
 		local label = text:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall");
 		label:SetPoint("TOP", value, "BOTTOM", 0, -1);
-		places[index] = { model = model, name = name, value = value, label = label, turn = 0, nextEmote = 0, emotes = HERO };
+		places[index] = { model = model, rank = rank, name = name, value = value, label = label, turn = 0, nextEmote = 0, emotes = HERO };
 	end
 
 	panel:SetScript("OnShow", StartEmotes);
@@ -201,14 +206,16 @@ local function Dress()
 		local name, class, reason, value = CenturionPodium_GetPlace(index);
 		place.taken = ( reason ~= nil );
 		if ( place.taken ) then
+			place.rank:Show();
 			local colour = RAID_CLASS_COLORS[class] or NORMAL_FONT_COLOR;
 			local why = REASONS[reason] or REASONS[7];
 			place.name:SetText(name);
 			place.name:SetTextColor(colour.r, colour.g, colour.b);
-			place.value:SetText(Number(value));
+			place.value:SetText(Number(value) .. (why[3] or ""));
 			place.label:SetText(why[1]);
 			place.emotes = why[2];
 		else
+			place.rank:Hide();
 			place.name:SetText("");
 			place.value:SetText("");
 			place.label:SetText("");
@@ -269,6 +276,6 @@ WorldStateScoreFrame:HookScript("OnHide", PutBack);
 if ( CenturionOptions ) then
 	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
 	section:CVarCheck("CenturionVictoryPodiumCheck", "victoryPodium", "Victory podium",
-		"When a battleground or arena ends, the winning side's top killer, healer and objective player stand on a podium beside the final scores.",
+		"When a battleground or arena ends, the three best players of the winning side stand on a podium beside the final scores.",
 		Refresh);
 end
