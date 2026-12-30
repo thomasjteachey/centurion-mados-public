@@ -950,10 +950,15 @@ void KillCam::PlaceCamera(CGCamera* camera) {
     s_aimed = true;
 
     // Over the killer's right shoulder, far enough back to have both in the picture.
-    const float back = 2.6f + s_killerHeight * 0.9f;
+    // On a slope it goes round him with the view (lower when the victim stands above him), or he would sink out of
+    // the picture's lower edge.
+    const float slope = std::clamp(atan2f(s_victimAt.z - s_killerAt.z, std::max(length, 6.0f)), -0.52f, 0.52f);
+    const float reach = 2.6f + s_killerHeight * 0.9f;
+    const float back = reach * cosf(slope);
     const float side = 0.5f + s_killerHeight * 0.35f;
     const C3Vector head(s_killerAt.x, s_killerAt.y, s_killerAt.z + s_killerHeight * 0.95f);
-    C3Vector eye(head.x - aim.x * back + aim.y * side, head.y - aim.y * back - aim.x * side, head.z + 0.35f * s_killerHeight);
+    C3Vector eye(head.x - aim.x * back + aim.y * side, head.y - aim.y * back - aim.x * side,
+        head.z + 0.35f * s_killerHeight - reach * sinf(slope));
     const C3Vector chest(s_victimAt.x, s_victimAt.y, s_victimAt.z + s_victimHeight * 0.55f);
     const C3Vector focus(head.x + (chest.x - head.x) * 0.7f, head.y + (chest.y - head.y) * 0.7f, head.z + (chest.z - head.z) * 0.7f);
 
