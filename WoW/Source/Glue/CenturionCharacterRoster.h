@@ -55,7 +55,8 @@ function CharacterSelectFrame_OnUpdate()
     if index and index ~= CharacterSelect.selectedIndex then
         name:SetText((GetCharacterInfo(index)))
         name:ClearAllPoints()
-        name:SetPoint("BOTTOM", CharacterSelect, "BOTTOMLEFT", x * CharacterSelect:GetWidth(), y * CharacterSelect:GetHeight() + 4)
+        local ui = CharacterSelectUI
+        name:SetPoint("BOTTOM", ui, "BOTTOMLEFT", x * (ui:GetRight() - ui:GetLeft()), y * (ui:GetTop() - ui:GetBottom()) + 4)
         name:Show()
     else
         name:Hide()
