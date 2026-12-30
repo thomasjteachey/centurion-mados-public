@@ -27,6 +27,8 @@ struct M2LooseItemParams {
     bool (*wall)(const C3Vector& from, const C3Vector& to) = nullptr;
     C3Vector velocity;              // yd/s, as it leaves the hand
     C3Vector spin;                  // rad/s, about the world's axes
+    C3Vector scatter;               // yd/s away from the unit, and
+    C3Vector tumble;                // rad/s, that every yd/s its unit is thrown at adds as the throw begins
     float gravity = 19.29f;
     float reach = 1.8f;             // yd: how far from the anchor its middle may lie, on the ground plane
     float friction = 0.6f;

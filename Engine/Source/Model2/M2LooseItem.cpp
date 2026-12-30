@@ -781,6 +781,14 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         // unit moves by the clock and a frame may be told a much shorter time, and by such a speed a shield once
         // went through the roof. m_velocity is from here on the speed it drifts away from the unit at.
         const C3Vector speed = Limit(move * (1.0f / passed), kMaxSpeed);
+
+        if (!this->m_flying) {
+            // Thrown no harder than its unit is: what does not move the body does not move the item either.
+            const float thrown = std::min(hypotf(speed.x, speed.y), kMaxSpeed);
+            this->m_velocity += this->m_params.scatter * thrown;
+            this->m_spin = Limit(this->m_spin + this->m_params.tumble * thrown, kMaxSpin);
+        }
+
         this->m_anchorSpeed = this->m_flying ? this->m_anchorSpeed + (speed - this->m_anchorSpeed) * (1.0f - expf(-12.0f * dt)) : speed;
         this->m_flying = true;
         this->m_settling = false;
