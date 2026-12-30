@@ -5316,10 +5316,27 @@ int32_t Packet_SMSG_UNIT_SPELLCAST_START(void* param, NETMESSAGE msgId, uint32_t
 // OFFSET: 0x00802A10
 void SpellHistory::DelayCooldown(int32_t spellId, int32_t delay) {
     for (SPELLHISTORY* history = this->m_history.Head(); history; history = this->m_history.Next(history)) {
-        if (history->m_spellId == spellId) {
-            history->m_time += delay;
-            history->m_categoryTime += delay;
+        if (history->m_spellId != spellId) {
+            continue;
         }
+
+        // Centurion: a longer cooldown keeps its start and grows. 3.3.5 moves the start, and one that lies
+        // in the future reads as a finished cooldown on the buttons (Eternity's Shadowmeld used in combat:
+        // 10 seconds become 2 minutes). One on hold takes its start from the event, as before.
+        if (delay > 0 && !history->m_onHold) {
+            if (history->m_recoveryTime) {
+                history->m_recoveryTime += delay;
+            }
+
+            if (history->m_categoryRecoveryTime) {
+                history->m_categoryRecoveryTime += delay;
+            }
+
+            continue;
+        }
+
+        history->m_time += delay;
+        history->m_categoryTime += delay;
     }
 }
 
