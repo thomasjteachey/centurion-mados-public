@@ -8,6 +8,7 @@
 // Claude LOOSE: see M2LooseItem.h.
 
 uint32_t CM2LooseItem::s_active = 0;
+uint32_t CM2LooseItem::s_count = 0;
 
 namespace {
 
@@ -104,7 +105,17 @@ uint32_t CM2LooseItem::ActiveCount() {
     return s_active;
 }
 
+uint32_t CM2LooseItem::Count() {
+    return s_count;
+}
+
+CM2LooseItem::CM2LooseItem() {
+    s_count++;
+}
+
 CM2LooseItem::~CM2LooseItem() {
+    s_count--;
+
     if (!this->m_asleep && s_active) {
         s_active--;
     }

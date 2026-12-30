@@ -38,6 +38,7 @@ class CM2LooseItem {
     // hand: the attachment the item hangs from -> world, as last drawn. nullptr: this model has no shape to fall with.
     static CM2LooseItem* Create(const CM2Model* item, const C44Matrix& hand, const C3Vector& anchor, const M2LooseItemParams& params);
     static uint32_t ActiveCount();
+    static uint32_t Count();        // those asleep as well
 
     ~CM2LooseItem();
     CM2LooseItem(const CM2LooseItem&) = delete;
@@ -68,7 +69,7 @@ class CM2LooseItem {
         bool touching;
     };
 
-    CM2LooseItem() = default;
+    CM2LooseItem();
     void RefreshGround(uint32_t budget, float reach);
     bool Hollow(const C3Vector& at) const;
     bool Lost() const;
@@ -110,6 +111,7 @@ class CM2LooseItem {
     bool m_asleep = false;
 
     static uint32_t s_active;
+    static uint32_t s_count;
 };
 
 #endif

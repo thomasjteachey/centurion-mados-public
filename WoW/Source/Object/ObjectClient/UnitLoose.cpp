@@ -185,12 +185,13 @@ int32_t Script_QaShove(lua_State* L) {
     return 0;
 }
 
-// MadosQALooseCounts(): items and bodies on the move, and explosions on their way.
+// MadosQALooseCounts(): items and bodies on the move, explosions on their way, and all loose items there are.
 int32_t Script_QaLooseCounts(lua_State* L) {
     lua_pushnumber(L, CM2LooseItem::ActiveCount());
     lua_pushnumber(L, CM2Ragdoll::ActiveCount());
     lua_pushnumber(L, static_cast<double>(s_landings.size()));
-    return 3;
+    lua_pushnumber(L, CM2LooseItem::Count());
+    return 4;
 }
 #endif
 
