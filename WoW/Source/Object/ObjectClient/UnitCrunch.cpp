@@ -50,6 +50,7 @@ constexpr uint32_t kFlinch = 45;                // the victim's reaction gets go
 // The kick. Yards at full strength for the biggest hit: about 0.6 of it is what the camera really moves.
 constexpr float kKick = 0.42f;
 constexpr float kKickFrom = 0.04f, kKickFull = 0.30f;       // the hit as a part of the victim's full health
+constexpr float kKickLeastHealth = 0.5f;                    // a victim counts as having at least this part of the player's own
 constexpr float kKickHertz = 5.0f, kKickDamping = 12.0f, kKickSeconds = 0.35f;
 constexpr uint32_t kKickApart = 500;                        // ms from one kick's start to the next: they never add up
 
@@ -141,17 +142,18 @@ void Kick(const Blow& blow, CGUnit_C* attacker, CGUnit_C* victim, float strength
         return;
     }
 
-    const float health = static_cast<float>(victim->m_unit->m_unitFieldMaxhealth);
-    const float part = health > 0.0f ? static_cast<float>(blow.damage) / health : 0.0f;
-    const uint32_t now = FrameTime::s_curTimeMs;
-
-    if (part < kKickFrom || (s_lastKick && now - s_lastKick < kKickApart)) {
-        return;
-    }
-
     CGUnit_C* player = Unit(self);
 
     if (!player) {
+        return;
+    }
+
+    // A training dummy has 1 health and a rabbit not much more: a tap on one is no big hit.
+    const float health = std::max({ static_cast<float>(victim->m_unit->m_unitFieldMaxhealth), kKickLeastHealth * player->m_unit->m_unitFieldMaxhealth, 1.0f });
+    const float part = static_cast<float>(blow.damage) / health;
+    const uint32_t now = FrameTime::s_curTimeMs;
+
+    if (part < kKickFrom || (s_lastKick && now - s_lastKick < kKickApart)) {
         return;
     }
 
