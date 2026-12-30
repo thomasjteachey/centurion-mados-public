@@ -5526,7 +5526,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                 bone->m_sequence.m_endTime += delta;
             }
 
-            uint32_t now = this->m_scene->m_time;
+            uint32_t now = this->m_poseHold.Drawn(this->m_scene->m_time, !i, bone->m_sequence.m_startTime); // Claude CRUNCH
             M2Sequence* sequence = &data->m_sequences[bone->m_sequence.m_sequenceIndex];
             uint32_t time;
 
@@ -5598,7 +5598,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             }
 
             M2Sequence* sequence = &data->m_sequences[bone->m_secondarySequence.m_sequenceIndex];
-            uint32_t now = this->m_scene->m_time;
+            uint32_t now = this->m_poseHold.Drawn(this->m_scene->m_time, !i, bone->m_secondarySequence.m_startTime); // Claude CRUNCH
             uint32_t time;
 
             if ((sequence->m_flags & 0x80) && static_cast<int32_t>(bone->m_secondarySequence.m_endTime - now) <= 0) {
@@ -5629,7 +5629,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             bone->m_secondarySequence.m_currentTime = time;
             bone->m_secondarySequence.m_animIndex = bone->m_secondarySequence.m_sequenceIndex;
 
-            if (static_cast<int32_t>(this->m_scene->m_time - bone->m_blendEndTime) >= 0) {
+            if (static_cast<int32_t>(this->m_poseHold.Drawn(this->m_scene->m_time, !i) - bone->m_blendEndTime) >= 0) { // Claude CRUNCH
                 bone->m_secondarySequence.m_sequenceIndex = 0xFFFF;
             }
         }
@@ -5645,7 +5645,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                 bone->m_blendFactor = 0.0f;
             }
         } else {
-            int32_t remaining = bone->m_blendEndTime - this->m_scene->m_time;
+            int32_t remaining = bone->m_blendEndTime - this->m_poseHold.Drawn(this->m_scene->m_time, !i); // Claude CRUNCH
 
             if (remaining <= 0 || (bone->m_sequence.m_currentTime == bone->m_secondarySequence.m_currentTime && bone->m_sequence.m_animIndex == bone->m_secondarySequence.m_animIndex)) {
                 bone->m_blendFactor = 0.0f;
@@ -8493,7 +8493,7 @@ bool CM2Model::HdGpuFixedCpuOk() const {
 
 // Claude B4: AnimateMT's time of bone 0 and of the loops, read only.
 bool CM2Model::HdGpuAnimFrame(uint32_t* words) const {
-    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->Posed() || this->m_cloth) return false;
+    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->Posed() || this->m_cloth || this->m_poseHold.Busy(this->m_scene->m_time)) return false;
     const M2Data* data = this->m_shared->m_data;
     const M2ModelBoneSeq& seq = this->m_bones[0].m_sequence;
     if (seq.m_sequenceIndex >= data->m_sequences.m_count || this->m_bones[0].m_secondarySequence.m_sequenceIndex != 0xFFFF) return false;

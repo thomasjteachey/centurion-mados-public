@@ -3,8 +3,8 @@
 -- The pages, in the order of the list (what a player reaches for first comes first):
 --
 --   Centurion          Edit Mode; WoW Forever style windows; what is drawn in the world
---     Combat           timers and meters for a fight: swing timer, Auto Shot
---                      (the Cooldown Manager and Damage Meter switches belong here too), kill cam
+--     Combat           timers and meters for a fight: swing timer, Auto Shot; how hits feel; kill cam
+--                      (the Cooldown Manager and Damage Meter switches belong here too)
 --     Unit Frames      what is drawn on unit frames: combo points, diminishing returns icons
 --     Graphics         the HD packs and the HD interface switches
 --     Gamepad          GamePadOptions.lua
@@ -436,7 +436,7 @@ end
 -- Manager, Swing Timer, Damage Meter. Auto Shot is ours.
 local combat = O.Page("CenturionCombatOptionsPanel", "Combat", 10,
     "Timers and meters for a fight. Place them in Edit Mode.")
-O.Slots(combat, { "cooldownViewer", "swingTimer", "damageMeter", "autoShot", "killCam" })
+O.Slots(combat, { "cooldownViewer", "swingTimer", "damageMeter", "autoShot", "crunch", "killCam" })
 
 do
     -- WoW Forever's swing timer (CenturionSwingTimer.lua)
@@ -455,6 +455,16 @@ do
         "Right-clicking an enemy that is out of melee range starts Auto Shot. Up close it starts Auto Attack as before.")
     section:Note("Switching to Auto Attack when the target closes in is Interface > Combat > "
         .. (AUTO_RANGED_COMBAT_TEXT or "Auto Attack/Auto Shot") .. ".", 2, 26)
+end
+
+do
+    -- UnitCrunch.cpp reads the CVar at every hit: 0 is off, 1 the most
+    local section = O.Section(combat, "crunch", "Hits")
+    local slider = section:Slider("CenturionCrunchSlider", "Crunch", 0, 100, 5,
+        function(value) return value < 1 and "Off" or format("%d%%", value) end,
+        function() return (tonumber(GetCVar("crunch")) or 0) * 100 end,
+        function(value) SetCVar("crunch", format("%.2f", value / 100)) end)
+    slider.tooltipText = "How heavy big hits feel: a critical melee hit stands still for an instant, a big hit you deal or take nudges the camera, and metal on metal sparks."
 end
 
 -- ------------------------------------------------------------------ Unit Frames
