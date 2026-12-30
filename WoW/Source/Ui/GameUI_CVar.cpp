@@ -499,6 +499,7 @@ void CGGameUI::RegisterGameCVars() {
     CVar::Register("cooldownViewerShowUnlearned", "Whether the Cooldown Manager settings list spells this character has not learned.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("damageMeterEnabled", "Show the damage meter windows.", 0x20, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("damageMeterResetOnNewInstance", "Clear the damage meter whenever you enter a new instance.", 0x20, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("matchMusic", "Whether battleground and arena music follows how the match is going", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false); // Centurion: match music
     g_rightClickAutoShotCVar = CVar::Register("rightClickAutoShot", "Whether right-clicking an enemy outside melee range starts Auto Shot", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_autoLootDefaultCVar = CVar::Register("autoLootDefault", "Automatically loot items when the loot window opens", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("alwaysCompareItems", "Always show item comparison tooltips", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);

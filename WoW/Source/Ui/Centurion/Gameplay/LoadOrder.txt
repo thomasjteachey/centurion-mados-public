@@ -96,6 +96,7 @@ Realm/Modules/CenturionCooldownViewer.lua
 Realm/Modules/CenturionCooldownViewerSettings.lua
 Realm/Modules/CenturionDamageMeterArt.lua
 Realm/Modules/CenturionDamageMeter.lua
+Realm/Modules/CenturionMatchMusic.lua
 Realm/Modules/CenturionLegacyArt.lua
 Realm/Modules/CenturionLegacyData.lua
 Realm/Modules/CenturionLegacyWindow.lua
