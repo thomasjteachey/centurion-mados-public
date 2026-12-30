@@ -406,6 +406,24 @@ void UnitLoose::Return(CM2Model* model) {
     }
 }
 
+void UnitLoose::Suspend(CM2Model* model) {
+    for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+        if (item->m_loose) {
+            item->m_loose->Suspend();
+        }
+    }
+}
+
+bool UnitLoose::Suspended(const CM2Model* model) {
+    for (const CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+        if (item->m_loose && item->m_loose->Suspended()) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool UnitLoose::Dropped(const CGUnit_C* unit) {
     if (!unit->m_worldModel || !unit->m_worldModel->m_ragdoll || !unit->m_unit || unit->m_unit->m_unitFieldHealth > 0) {
         return false;

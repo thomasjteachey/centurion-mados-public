@@ -953,6 +953,18 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
     }
 }
 
+void CM2Ragdoll::Suspend() {
+    if (!this->m_asleep) {
+        this->m_asleep = true;
+        this->m_suspended = true;
+        s_active -= s_active ? 1 : 0;
+    }
+}
+
+bool CM2Ragdoll::Suspended() const {
+    return this->m_suspended;
+}
+
 void CM2Ragdoll::WritePose() {
     for (Body& body : this->m_bodies) {
         const C3Vector& here = this->m_particles[body.particle].pos;
