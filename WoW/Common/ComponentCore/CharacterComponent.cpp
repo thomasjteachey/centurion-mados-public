@@ -1292,6 +1292,19 @@ void CCharacterComponent::CreateRequestHA() {
     }
 }
 
+// The original and the HD mesh of a race lay their textures out differently, and a realm can draw both
+// at once (CenturionGraphicsPacks::ApplyRealmPlayerModels). Pick the set that fits the mesh.
+static const char* SectionTexture(const CharSectionsRec& section, int32_t index, const CM2Model* model) {
+    const char* hd = section.m_hdTexture[index];
+    if (!hd) {
+        return section.m_textureName[index];
+    }
+
+    const auto* shared = model ? model->m_shared : nullptr;
+    const bool original = shared && !SStrStrI(shared->m_fileName, "\\hd\\") && !SStrStrI(shared->m_fileName, "/hd/");
+    return original ? section.m_textureName[index] : hd;
+}
+
 // HD Tauren faces leave a transparent strip for the coat at the horn sockets
 // and ears. Seed both head sections from the skin before layering the face.
 // Setting 0x8 on the record instead would make SetFace skip the face entirely.
@@ -1301,7 +1314,7 @@ static void* HeadBaseTexture(CCharacterComponent& component) {
         return nullptr;
     }
 
-    const char* path = skin->m_textureName[0];
+    const char* path = SectionTexture(*skin, 0, component.m_data.m_model);
     const bool hdTauren = skin->m_raceID == 6 && path && (SStrStrI(path, "\\hd\\") || SStrStrI(path, "/hd/"));
     return ((skin->m_flags & 0x8) || hdTauren) ? component.m_baseVariation[VARIATION_SKIN].m_texture[0] : nullptr;
 }
@@ -1746,7 +1759,7 @@ void CCharacterComponent::ReplaceExtraSkinTexture(const char* debug) {
         extra = (p.m_eyeColor - 1) * EyeColors::SkinCount + p.m_skinID % EyeColors::SkinCount;
         if (!ComponentValidateBase(s_chrVarArray, p.m_raceID, p.m_sexID, VARIATION_SKIN, 0, extra)) return;
     }
-    const char* textureName = s_chrVarArray[p.m_raceID * 2 + p.m_sexID].m_variation[VARIATION_SKIN].m_variation[0].m_color[extra]->m_textureName[1];
+    const char* textureName = SectionTexture(*s_chrVarArray[p.m_raceID * 2 + p.m_sexID].m_variation[VARIATION_SKIN].m_variation[0].m_color[extra], 1, m_data.m_model);
 
     if (!*textureName) {
         return;
@@ -1772,12 +1785,7 @@ void CCharacterComponent::ReplaceHairTexture(int32_t hairStyleID, const char* de
 
     const auto* hair = s_chrVarArray[prefs.m_raceID * 2 + prefs.m_sexID]
         .m_variation[VARIATION_HAIR].m_variation[hairStyleID].m_color[prefs.m_hairColorId];
-    const auto* shared = this->m_data.m_model->m_shared;
-    const char* textureName = hair->m_textureName[0];
-    if (hair->m_hdHairTexture && shared &&
-        (SStrStrI(shared->m_fileName, "\\hd\\") || SStrStrI(shared->m_fileName, "/hd/"))) {
-        textureName = hair->m_hdHairTexture;
-    }
+    const char* textureName = SectionTexture(*hair, 0, this->m_data.m_model);
 
     if (!*textureName) {
         return;
@@ -1806,7 +1814,7 @@ void CCharacterComponent::LoadBaseVariation(COMPONENT_VARIATIONS variation, int3
         return;
     }
 
-    const char* textureName = CCharacterComponent::s_chrVarArray[this->m_data.m_preferences.m_raceID * 2 + this->m_data.m_preferences.m_sexID].m_variation[variation].m_variation[variationIndex].m_color[colorIndex]->m_textureName[textureIndex];
+    const char* textureName = SectionTexture(*CCharacterComponent::s_chrVarArray[this->m_data.m_preferences.m_raceID * 2 + this->m_data.m_preferences.m_sexID].m_variation[variation].m_variation[variationIndex].m_color[colorIndex], textureIndex, this->m_data.m_model);
 
     if (*textureName) {
         strcpy(s_pathEnd, textureName);
@@ -1962,7 +1970,8 @@ void CCharacterComponent::SetSkinColor(int32_t skinID, bool loadHair, bool rende
             this->m_baseVariation[VARIATION_UNDERWEAR].m_texture[1] = nullptr;
         }
 
-        if (*underwearRec->m_textureName[0] && CopyStringToBuffer(underwearRec->m_textureName[0], s_pathEnd)) {
+        const char* underwear0 = SectionTexture(*underwearRec, 0, this->m_data.m_model);
+        if (*underwear0 && CopyStringToBuffer(underwear0, s_pathEnd)) {
             this->m_baseVariation[VARIATION_UNDERWEAR].m_texture[0] = TextureCacheCreateTexture(s_path);
 
             if (!this->m_baseVariation[VARIATION_UNDERWEAR].m_texture[0]) {
@@ -1970,7 +1979,8 @@ void CCharacterComponent::SetSkinColor(int32_t skinID, bool loadHair, bool rende
             }
         }
 
-        if (*underwearRec->m_textureName[1] && CopyStringToBuffer(underwearRec->m_textureName[1], s_pathEnd)) {
+        const char* underwear1 = SectionTexture(*underwearRec, 1, this->m_data.m_model);
+        if (*underwear1 && CopyStringToBuffer(underwear1, s_pathEnd)) {
             this->m_baseVariation[VARIATION_UNDERWEAR].m_texture[1] = TextureCacheCreateTexture(s_path);
 
             if (!this->m_baseVariation[VARIATION_UNDERWEAR].m_texture[1]) {

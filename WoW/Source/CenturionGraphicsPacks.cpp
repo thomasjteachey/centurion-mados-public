@@ -12,7 +12,6 @@
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/Os/OsFile.h"
 #include "Engine/Source/Storm/H/storm.h"
-#include "WoW/Common/ComponentCore/Types.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 
@@ -325,12 +324,8 @@ void ApplyRealmPlayerModels(uint32_t selection) {
         }
         for (int j = 0; j < 3; ++j) {
             if (SStrStrI(source->m_textureName[j], "\\hd\\")) {
-                // Baked NPCs still bind hair separately, using the original mesh's UVs.
-                if (row.m_baseSection == VARIATION_HAIR && j == 0) {
-                    row.m_hdHairTexture = source->m_textureName[j];
-                } else {
-                    row.m_textureName[j] = source->m_textureName[j];
-                }
+                // Baked NPCs keep the original mesh and its UVs, so the component picks the set for its mesh.
+                row.m_hdTexture[j] = source->m_textureName[j];
             }
         }
     }
