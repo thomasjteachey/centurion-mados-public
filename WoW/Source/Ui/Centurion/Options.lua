@@ -475,7 +475,7 @@ end
 
 local graphics = O.Page("CenturionGraphicsPacksPanel", "Graphics", 30,
     "HD art packs and a sharper interface.")
-O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "wear", 1 }, { "world", 2 }, { "cloth", 2 } })
+O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 }, { "cloth", 2 } })
 
 if activePacks ~= nil then
     local groups = {
@@ -575,7 +575,7 @@ end
 
 do
     -- UnitBattleWear.cpp reads the CVar every frame: 0 is off, 1 the most
-    local section = O.Section(graphics, "wear", "Characters")
+    local section = O.Section(graphics, "characters", "Characters & effects")
     local slider = section:Slider("CenturionBattleWearSlider", "Battle Wear", 0, 100, 5,
         function(value) return value < 1 and "Off" or format("%d%%", value) end,
         function() return (tonumber(GetCVar("battleWear")) or 0) * 100 end,

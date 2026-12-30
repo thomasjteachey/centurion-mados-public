@@ -66,6 +66,7 @@ std::unordered_map<uint64_t, Wear> s_wear;
 uint32_t s_swept = 0;
 uint32_t s_frame = 0;
 bool s_someone = false, s_someoneBefore = false;    // any worn this frame, the frame before
+bool s_everybody = false;                           // self-test: citizens too, for a crowd
 
 float Strength() {
     const float value = s_battleWear ? s_battleWear->m_floatValue : 0.0f;
@@ -86,7 +87,7 @@ bool Player(const CGUnit_C* unit) {
 
 // Players, bots among them, and what copies a player.
 bool Wears(const CGUnit_C* unit) {
-    return Player(unit) || (unit->m_unit->m_unitFieldFlags2 & kMirrorImage) != 0;
+    return Player(unit) || (unit->m_unit->m_unitFieldFlags2 & kMirrorImage) != 0 || s_everybody;
 }
 
 bool Dead(const CGUnit_C* unit) {
@@ -253,6 +254,12 @@ int32_t Script_QaWear(lua_State* L) {
     return 1;
 }
 
+// MadosQAWearEverybody(on): every unit with a character's shape takes wear, not only players.
+int32_t Script_QaWearEverybody(lua_State* L) {
+    s_everybody = lua_toboolean(L, 1) != 0;
+    return 0;
+}
+
 // MadosQAWearInfo(unit): blood, mud, snow, how much of it shows, ground type, weather type and strength, water depth in
 // body heights, whether the head was found and its radius and height, how many characters are remembered.
 int32_t Script_QaWearInfo(lua_State* L) {
@@ -295,6 +302,7 @@ void UnitBattleWear::RegisterCVars() {
 void UnitBattleWear::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQAWear", &Script_QaWear);
+    FrameScript_RegisterFunction("MadosQAWearEverybody", &Script_QaWearEverybody);
     FrameScript_RegisterFunction("MadosQAWearInfo", &Script_QaWearInfo);
 #endif
 }
