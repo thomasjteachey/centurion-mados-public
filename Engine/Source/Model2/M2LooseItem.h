@@ -53,6 +53,9 @@ class CM2LooseItem {
     // For the self-test harness and the offline test: age (s), how far its middle is from the anchor on the ground
     // plane (yd), and how high its lowest point is above the ground under it (yd, below zero: in the ground).
     void Describe(float& age, float& away, float& gap) const;
+    // For the self-test, all heights in the world: the floor under the unit, its own lowest and highest point, and the
+    // lowest and highest ground found under it.
+    void DescribeGround(float& floor, float& low, float& high, float& groundLow, float& groundHigh) const;
 
     private:
     struct Point {
@@ -61,7 +64,7 @@ class CM2LooseItem {
         float groundX;
         float groundY;
         float groundZ;
-        bool known;                 // the ground above was looked up (groundZ is the anchor's height if there is none)
+        bool known;                 // the ground above was looked up (groundZ is m_floor if there is none)
         float normal;               // impulses of this step, one unit of mass
         float slideX;
         float slideY;
@@ -70,6 +73,8 @@ class CM2LooseItem {
     };
 
     CM2LooseItem();
+    bool Probe(const C3Vector& at, float from, float& height) const;
+    void FindFloor();
     void RefreshGround(uint32_t budget, float reach);
     bool Hollow(const C3Vector& at) const;
     bool Lost() const;
@@ -92,21 +97,23 @@ class CM2LooseItem {
     float m_inverseInertia[3];
     C3Vector m_rot[3];              // where the x, y and z axes went since
     C3Vector m_pos;
-    C3Vector m_velocity;
+    C3Vector m_velocity;            // in the world; while the unit flies, away from the unit
     C3Vector m_spin;
     C3Vector m_anchor;
-    C3Vector m_anchorSpeed;
+    C3Vector m_anchorSpeed;         // the unit's in flight, evened out
     C3Vector m_drift;               // how far the anchor moved since the item fell asleep
     C3Vector m_mark;                // the rest check: where its middle and its turn were as the window began
     C3Vector m_markTurn[2];
+    C3Vector m_floorAt;             // where the unit was when m_floor was looked up
+    float m_floor = 0.0f;           // the height of the ground the unit lies on
     float m_length = 0.0f;          // half the longest side
-    float m_launchUp = 0.0f;
     float m_age = 0.0f;
     float m_window = 0.0f;
     uint32_t m_still = 0;
     uint32_t m_cursor = 0;
     uint32_t m_unsettled = 0;       // times it came to rest over ground that was not where it seemed
-    bool m_carried = false;
+    bool m_carried = false;         // the unit moved this frame
+    bool m_flying = false;          // and the item with it
     bool m_lost = false;            // behind a wall or past a ledge, on its way back
     bool m_asleep = false;
 

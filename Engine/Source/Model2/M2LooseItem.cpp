@@ -18,19 +18,26 @@ constexpr uint32_t kGroundBudget = 6;       // ground rays a frame once it is on
 constexpr float kSampleReach = 0.12f;       // yd: a point this far from where its ground was looked up looks again,
 constexpr float kSlowReach = 0.03f;         // or this far as it comes to rest
 constexpr float kStepUp = 0.3f;             // yd: higher than this above a point and the unit, it is a rail or a beam, not the ground
+constexpr float kDrop = 0.6f;               // yd: lower than this below the unit, and 45 degrees down, is past a ledge
+constexpr float kSunkUnit = 0.7f;           // yd: a unit may stand this far inside the floor it is seen on
 constexpr float kMinHalf = 0.05f;           // yd: the box is never thinner than this for its inertia (a blade would spin like a drill)
 constexpr float kMaxSize = 8.0f;            // yd: half the longest side
 constexpr float kSlop = 0.004f;             // yd it may sink in before it is lifted out
 constexpr float kLiftSpeed = 3.0f;          // yd/s: how fast it is lifted out of the ground
 constexpr float kCarrySpeed = 0.6f;         // yd/s: the anchor moving faster than this takes the item along
 constexpr float kSlideSpeed = 4.0f;         // yd/s: as its unit lands it goes on no faster than this
+constexpr float kFallSpeed = 10.0f;         // and falls no faster
+constexpr float kFlightDrag = 2.5f;         // 1/s: how fast it stops drifting off from a unit in flight
+constexpr float kTireAge = 1.5f;            // s: from here on it takes less and less to hold it
+constexpr float kTireTime = 2.5f;           // s until it is quite tired
 constexpr float kFlightSlack = 1.5f;        // yd past its reach while the unit flies
 constexpr float kPullSpeed = 3.0f;          // yd/s back towards the unit from a place it may not lie at
 constexpr float kNudgeSpeed = 1.5f;         // and from the very edge of a ledge
 constexpr float kJump = 4.0f;               // yd in one frame: the unit was put somewhere else
 constexpr float kMaxSpeed = 25.0f;
 constexpr float kMaxSpin = 14.0f;           // rad/s
-constexpr float kMaxAge = 6.0f;             // s
+constexpr float kSettleSpeed = 2.0f;        // yd/s down to the ground when its time is up
+constexpr float kMaxAge = 5.5f;             // s, not counting its unit's flight
 
 float Dot(const C3Vector& a, const C3Vector& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -137,6 +144,20 @@ void CM2LooseItem::Describe(float& age, float& away, float& gap) const {
     age = this->m_age;
     away = hypotf(this->m_pos.x - this->m_anchor.x, this->m_pos.y - this->m_anchor.y);
     gap = this->Gap();
+}
+
+void CM2LooseItem::DescribeGround(float& floor, float& low, float& high, float& groundLow, float& groundHigh) const {
+    floor = this->m_base.z + this->m_floor;
+    low = groundLow = 1.0e9f;
+    high = groundHigh = -1.0e9f;
+
+    for (const Point& point : this->m_points) {
+        const float z = this->m_base.z + this->m_pos.z + point.offset.z;
+        low = std::min(low, z);
+        high = std::max(high, z);
+        groundLow = std::min(groundLow, this->m_base.z + point.groundZ);
+        groundHigh = std::max(groundHigh, this->m_base.z + point.groundZ);
+    }
 }
 
 CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, const C3Vector& anchor, const M2LooseItemParams& params) {
@@ -285,9 +306,21 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
         }
     }
 
+    // The rim of a round shield, on both its faces.
+    const uint32_t thin = half[0] <= half[1] && half[0] <= half[2] ? 0 : half[1] <= half[2] ? 1 : 2;
+
+    for (uint32_t i = 0; i < 24; i++) {
+        float sign[3];
+        sign[thin] = i & 1 ? 0.35f : -0.35f;
+        sign[(thin + 1) % 3] = cosf(0.5235988f * static_cast<float>(i / 2));
+        sign[(thin + 2) % 3] = sinf(0.5235988f * static_cast<float>(i / 2));
+        add(support(sign[0], sign[1], sign[2]));
+    }
+
     loose->m_mark = loose->m_pos;
     loose->m_markTurn[0] = loose->m_rot[0];
     loose->m_markTurn[1] = loose->m_rot[1];
+    loose->FindFloor();
     loose->RefreshGround(static_cast<uint32_t>(loose->m_points.size()), 0.0f);
     loose->m_lost = loose->Lost();
 
@@ -312,6 +345,30 @@ C3Vector CM2LooseItem::InverseInertia(const C3Vector& v) const {
     return out;
 }
 
+// The height of the first ground below `from`.
+bool CM2LooseItem::Probe(const C3Vector& at, float from, float& height) const {
+    float hit;
+
+    if (!this->m_params.ground || !this->m_params.ground(this->m_base + at, from - at.z, 14.0f, &hit) || !std::isfinite(hit)) {
+        return false;
+    }
+
+    height = hit - this->m_base.z;
+    return true;
+}
+
+// The ground the unit lies on. Many a creature's own place is up to half a yard inside a building's floor, with other
+// ground just below it: its body lies on the floor all the same, and so must what it held.
+void CM2LooseItem::FindFloor() {
+    float height;
+    this->m_floorAt = this->m_anchor;
+    this->m_floor = this->m_anchor.z;
+
+    if (this->Probe(this->m_anchor, this->m_anchor.z + 1.0f, height) && height > this->m_anchor.z && height <= this->m_anchor.z + kSunkUnit) {
+        this->m_floor = height;
+    }
+}
+
 // Looks up the ground again under the points that moved away from where it was last looked up.
 void CM2LooseItem::RefreshGround(uint32_t budget, float reach) {
     const uint32_t count = static_cast<uint32_t>(this->m_points.size());
@@ -327,22 +384,23 @@ void CM2LooseItem::RefreshGround(uint32_t budget, float reach) {
             continue;
         }
 
-        // From a little above the point, or above the unit's own level where that is higher: a point that is in the
-        // ground, or was pulled back from below a ledge, still finds the top of it.
-        const float up = std::max(kStepUp + 0.05f, this->m_anchor.z + kStepUp + 0.05f - at.z);
-        const float aside = hypotf(at.x - this->m_anchor.x, at.y - this->m_anchor.y);
-        float height = this->m_anchor.z;
-        float hit;
-        bool found = this->m_params.ground && this->m_params.ground(this->m_base + at, up, 14.0f, &hit) && std::isfinite(hit);
-
-        if (found) {
-            height = hit - this->m_base.z;
-        }
+        // From a little above the point, or above the highest ground there can be so far from the unit: a point that is
+        // in the ground, or was pulled back from below a ledge, still finds the top of it.
+        const float aside = this->m_carried ? 0.0f : hypotf(at.x - this->m_anchor.x, at.y - this->m_anchor.y);
+        const float low = std::max(at.z, this->m_floor) + kStepUp + 0.05f;
+        const float high = std::max(low, this->m_floor + aside + kStepUp + 0.05f);
+        float height = this->m_floor;
 
         // A rail or a beam above the point is not under it (M2Ragdoll.cpp: a body once climbed a wall that way), and
         // what is steeper than 45 degrees up from the unit is a wall, not a hillside.
-        if (found && !this->m_carried && (height > this->m_anchor.z + kStepUp + aside || (height > at.z + kStepUp && height > this->m_anchor.z + kStepUp))) {
-            height = point.known ? point.groundZ : this->m_anchor.z;
+        auto under = [&](float from) {
+            return this->Probe(at, from, height) && (this->m_carried || !(height > this->m_floor + kStepUp + aside
+                || (height > at.z + kStepUp && height > this->m_floor + kStepUp)));
+        };
+
+        // Then what lies below it, if that is not the inside of a hill.
+        if (!under(high) && !(high > low && under(low) && height > this->m_floor - kDrop - aside)) {
+            height = point.known ? point.groundZ : this->m_floor;
         }
 
         point.groundX = at.x;
@@ -363,15 +421,14 @@ bool CM2LooseItem::Hollow(const C3Vector& at) const {
         return false;
     }
 
-    const float up = std::max(kStepUp, this->m_anchor.z + kStepUp - at.z);
     const float aside = hypotf(at.x - this->m_anchor.x, at.y - this->m_anchor.y);
-    float hit;
-    return !this->m_params.ground(this->m_base + at, up, 14.0f, &hit) || hit - this->m_base.z < this->m_anchor.z - 0.6f - aside;
+    float height;
+    return !this->Probe(at, std::max(at.z, this->m_floor) + kStepUp, height) || height < this->m_floor - kDrop - aside;
 }
 
 // Its middle is somewhere the unit could not have dropped it: past a ledge, or behind something solid.
 bool CM2LooseItem::Lost() const {
-    const C3Vector eye = this->m_base + this->m_anchor + C3Vector(0.0f, 0.0f, 0.8f);
+    const C3Vector eye = this->m_base + C3Vector(this->m_anchor.x, this->m_anchor.y, this->m_floor + 0.8f);
     return this->Hollow(this->m_pos) || (this->m_params.wall && this->m_params.wall(eye, this->Center() + C3Vector(0.0f, 0.0f, 0.3f)));
 }
 
@@ -419,6 +476,10 @@ void CM2LooseItem::Substep(float h) {
         any |= point.touching;
     }
 
+    // Rocking on an edge, or sliding down a hillside: it catches on something in the end.
+    const float tired = std::clamp((this->m_age - kTireAge) / kTireTime, 0.0f, 1.0f);
+    const float friction = this->m_params.friction * (1.0f + 2.0f * tired);
+
     // Impulses, one point after the other, until they agree: no point goes on into the ground, and none slides
     // harder than the ground presses on it.
     for (uint32_t i = 0; any && i < kIterations; i++) {
@@ -445,7 +506,7 @@ void CM2LooseItem::Substep(float h) {
                 const float hold = slide / (1.0f + Dot(Cross(this->InverseInertia(Cross(r, along)), r), along));
                 float x = point.slideX - along.x * hold;
                 float y = point.slideY - along.y * hold;
-                const float most = this->m_params.friction * point.normal;
+                const float most = friction * point.normal;
                 const float size = hypotf(x, y);
 
                 if (size > most) {
@@ -464,9 +525,9 @@ void CM2LooseItem::Substep(float h) {
 
     if (any) {
         // It drags, and rolls no farther than a sword would.
-        this->m_spin = this->m_spin * expf(-3.0f * h);
-        this->m_velocity.x *= expf(-1.0f * h);
-        this->m_velocity.y *= expf(-1.0f * h);
+        this->m_spin = this->m_spin * expf(-(3.0f + 9.0f * tired) * h);
+        this->m_velocity.x *= expf(-(1.0f + 5.0f * tired) * h);
+        this->m_velocity.y *= expf(-(1.0f + 5.0f * tired) * h);
     }
 
     this->m_pos += this->m_velocity * h;
@@ -569,6 +630,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
             point.known = false;
         }
 
+        this->FindFloor();
         this->RefreshGround(static_cast<uint32_t>(this->m_points.size()), 0.0f);
         this->Place();
         return;
@@ -579,25 +641,19 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
     this->m_carried = distance > kCarrySpeed * passed;
 
     if (this->m_carried) {
-        // The server throws the unit: the item takes off with it, on the same gravity, and is kept beside it.
-        const C3Vector speed = move * (1.0f / passed);
-        this->m_velocity.x += (speed.x - this->m_anchorSpeed.x) * 0.95f;
-        this->m_velocity.y += (speed.y - this->m_anchorSpeed.y) * 0.95f;
-
-        if (speed.z > this->m_launchUp) {
-            this->m_velocity.z += speed.z - this->m_launchUp;
-            this->m_launchUp = speed.z;
-        }
-
-        const float even = 1.0f - expf(-2.0f * dt);
-        this->m_velocity.x += (speed.x - this->m_velocity.x) * even;
-        this->m_velocity.y += (speed.y - this->m_velocity.y) * even;
-        this->m_anchorSpeed = speed;
-
-        if (passed > dt) {
-            this->m_pos += move * (1.0f - dt / passed);
-        }
-    } else if (this->m_anchorSpeed.x != 0.0f || this->m_anchorSpeed.y != 0.0f || this->m_launchUp != 0.0f) {
+        // The server throws the unit: the item flies along with it, step by step. Not by the speed it goes at: the
+        // unit moves by the clock and a frame may be told a much shorter time, and by such a speed a shield once
+        // went through the roof. m_velocity is from here on the speed it drifts away from the unit at.
+        const C3Vector speed = Limit(move * (1.0f / passed), kMaxSpeed);
+        this->m_anchorSpeed = this->m_flying ? this->m_anchorSpeed + (speed - this->m_anchorSpeed) * (1.0f - expf(-12.0f * dt)) : speed;
+        this->m_flying = true;
+        this->m_pos += move;
+        this->m_floor = anchor.z;
+    } else if (this->m_flying) {
+        this->m_flying = false;
+        this->FindFloor();
+        this->m_velocity += this->m_anchorSpeed;
+        this->m_velocity.z = std::clamp(this->m_velocity.z, -kFallSpeed, 1.0f);
         const float slide = hypotf(this->m_velocity.x, this->m_velocity.y);
 
         if (slide > kSlideSpeed) {
@@ -605,19 +661,51 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
             this->m_velocity.y *= kSlideSpeed / slide;
         }
 
-        this->m_anchorSpeed = C3Vector(0.0f, 0.0f, 0.0f);
-        this->m_launchUp = 0.0f;
         this->m_lost = this->Lost();
+    } else if (Len(anchor - this->m_floorAt) > 0.05f) {
+        this->FindFloor();
+    }
+
+    if (this->m_age > kMaxAge && !this->m_flying) {
+        // Out of time, on the edge of something: held as it is, and down on the ground without a jump.
+        this->RefreshGround(static_cast<uint32_t>(this->m_points.size()), 0.002f);
+        this->m_velocity = C3Vector(0.0f, 0.0f, 0.0f);
+        this->m_spin = this->m_velocity;
+        this->m_age += passed;
+        const float gap = this->Gap();
+        const float most = kSettleSpeed * dt;
+
+        if (fabsf(gap) <= most) {
+            this->Sleep();
+        } else {
+            this->m_pos.z -= std::clamp(gap, -most, most);
+        }
+
+        this->Place();
+        return;
     }
 
     const uint32_t steps = std::max(static_cast<uint32_t>(ceilf(dt / kStep)), 1u);
     const C3Vector from = this->m_pos;
 
-    for (uint32_t s = 0; s < steps; s++) {
-        this->Substep(dt / steps);
-    }
+    if (this->m_flying) {
+        this->m_velocity = Limit(this->m_velocity * expf(-kFlightDrag * dt), kMaxSpeed);
+        this->m_spin = Limit(this->m_spin, kMaxSpin);
+        this->m_pos += this->m_velocity * dt;
+        this->Turn(dt);
+        const float sunk = -this->Gap();
 
-    this->m_age += passed;
+        if (sunk > 0.0f) {
+            this->m_pos.z += sunk;
+            this->m_velocity.z = std::max(this->m_velocity.z, 0.0f);
+        }
+    } else {
+        for (uint32_t s = 0; s < steps; s++) {
+            this->Substep(dt / steps);
+        }
+
+        this->m_age += passed;
+    }
 
     if (!Finite(this->m_pos) || !Finite(this->m_velocity) || !Finite(this->m_spin)) {
         // Blown up: back to where it was, and down on the ground.
@@ -689,7 +777,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
 
         this->m_mark = this->m_pos;
         this->m_window = 0.0f;
-        this->m_still = !this->m_carried && !this->m_lost && moved < 0.012f ? this->m_still + 1 : 0;
+        this->m_still = !this->m_carried && !this->m_lost && moved < 0.012f + 0.02f * std::clamp((this->m_age - kTireAge) / kTireTime, 0.0f, 1.0f) ? this->m_still + 1 : 0;
     }
 
     if (this->m_still >= 2 && this->m_unsettled < 4) {
@@ -702,7 +790,7 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         }
     }
 
-    if (this->m_still >= 2 || (this->m_age > kMaxAge && !this->m_carried)) {
+    if (this->m_still >= 2) {
         this->Sleep();
         this->Place();
     }

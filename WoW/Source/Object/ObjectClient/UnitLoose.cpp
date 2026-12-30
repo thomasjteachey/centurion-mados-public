@@ -6,9 +6,11 @@
 #include <vector>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
+#include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2LooseItem.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
+#include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Common/ComponentCore/Types.h"
@@ -178,6 +180,56 @@ int32_t Script_QaLoose(lua_State* L) {
     return count;
 }
 
+// MadosQALooseGround(unit or "0x..." GUID): the unit's height and the ground 1 yd and 0.35 yd above it down; then for each
+// dropped item its attachment, the floor it goes by, its own lowest and highest point, the lowest and highest ground found
+// under it, and its lowest and highest point as it is drawn.
+int32_t Script_QaLooseGround(lua_State* L) {
+    const CGUnit_C* unit = UnitFromLua(L);
+
+    if (!unit || !unit->m_worldModel) {
+        return 0;
+    }
+
+    const C3Vector at = unit->GetPosition();
+    lua_pushnumber(L, at.z);
+
+    for (float up : {1.0f, 0.35f}) {
+        float height = 0.0f;
+        UnitRagdoll::Ground(at, up, 14.0f, &height);
+        lua_pushnumber(L, height);
+    }
+
+    int32_t count = 3;
+
+    for (const CM2Model* item = unit->m_worldModel->m_attachList; item && count < 40; item = item->m_attachNext) {
+        if (!item->m_loose || !item->m_boneMatrices || !item->m_scene) {
+            continue;
+        }
+
+        float floor, low, high, groundLow, groundHigh;
+        item->m_loose->DescribeGround(floor, low, high, groundLow, groundHigh);
+        const C44Matrix drawn = item->m_boneMatrices[0] * item->m_scene->m_viewInv;
+        const M2Data* data = item->m_shared->m_data;
+        float drawnLow = 1.0e9f, drawnHigh = -1.0e9f;
+
+        for (uint32_t i = 0; i < data->m_vertices.m_count; i++) {
+            const float z = (data->m_vertices[i].m_position * drawn).z;
+            drawnLow = std::min(drawnLow, z);
+            drawnHigh = std::max(drawnHigh, z);
+        }
+
+        lua_pushnumber(L, item->m_attachmentId);
+
+        for (float value : {floor, low, high, groundLow, groundHigh, drawnLow, drawnHigh}) {
+            lua_pushnumber(L, value);
+        }
+
+        count += 8;
+    }
+
+    return count;
+}
+
 // MadosQAShove(unit or "0x..." GUID, x, y, radius): an explosion x, y yards from the unit, now.
 int32_t Script_QaShove(lua_State* L) {
     const CGUnit_C* unit = UnitFromLua(L);
@@ -207,6 +259,7 @@ int32_t Script_QaLooseCounts(lua_State* L) {
 void UnitLoose::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQALoose", &Script_QaLoose);
+    FrameScript_RegisterFunction("MadosQALooseGround", &Script_QaLooseGround);
     FrameScript_RegisterFunction("MadosQAShove", &Script_QaShove);
     FrameScript_RegisterFunction("MadosQALooseCounts", &Script_QaLooseCounts);
 #endif
