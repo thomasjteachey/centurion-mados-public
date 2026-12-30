@@ -4,7 +4,7 @@
 -- When a battleground or arena is decided, the client shows its best few seconds once more and says who did it. The
 -- rest of the interface is put away for that long, as with Alt-Z, and comes back as it was: the final scores open
 -- behind the picture. Nobody has to wait for them: Show Scoreboard, Escape and Leave Battleground are there from the
--- first moment on.
+-- first moment on, and when the play itself is slow to arrive the card just gives way to them.
 --
 -- Options > Interface > Centurion: "Play of the Game" (CVar playOfTheGame, on by default).
 
@@ -98,6 +98,9 @@ local function Skip()
 	frame.leave:Hide();
 	frame:SetFrameStrata("BACKGROUND");
 	UIParent:Show();
+	if ( CenturionPlayOfTheGame("state") == "playing" ) then
+		SetUIVisibility(false);     -- Escape has brought back the nameplates too: whose they are is not over yet
+	end
 	if ( GetBattlefieldWinner() ) then
 		WorldStateScoreFrame_Update();      -- opens them if they are not, and what stands beside them finds its place
 	end

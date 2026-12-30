@@ -2899,6 +2899,10 @@ void CGGameUI::Target(WOWGUID guid) {
         return;
     }
 
+    if (PlayOfTheGame::Showing()) { // Claude POTG: neither a stand-in nor somebody who is not seen
+        return;
+    }
+
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
 
     if (player && player->m_unit->m_unitFieldCharmedby) {

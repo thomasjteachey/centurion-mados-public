@@ -11,6 +11,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Services/AsyncFile.h"
+#include "Engine/Source/SoundEngine/SoundEngine.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Net/NetClient/NetClient.h"
@@ -38,7 +39,7 @@
 namespace {
 
 constexpr uint32_t kFadeMs = 300;           // to black and from it
-constexpr uint32_t kCardMs = 1500;          // the card is up at least this long
+constexpr uint32_t kCardMs = 1500;          // the card is up at least this long, and no longer without a clip
 constexpr uint32_t kSettleMs = 300;         // the first files are not asked for at once
 constexpr uint32_t kLoadMs = 3000;          // the land and the models may take this long
 constexpr uint32_t kAfterMs = 2500;         // shown after the last deed ...
@@ -56,9 +57,10 @@ enum class State {
 CVar* s_playOfTheGame;
 int32_t s_said = -1;                        // what the realm was last told, -1: nothing
 
+PlayOfTheGameClip s_clip;                   // only who and what until all of it is here
 PlayOfTheGamePieces s_pieces;
-PlayOfTheGameClip s_clip;
-bool s_waiting;                             // a whole clip, not begun
+bool s_waiting;                             // a card has come and is not up yet
+bool s_whole;                               // the clip is all here
 
 State s_state = State::Idle;
 int32_t s_map = -1;
@@ -80,7 +82,8 @@ C3Vector s_targetAt;
 float s_starHeight = 2.0f;
 
 const char* s_why = "";                     // self-test harness: why the last one ended
-uint32_t s_loadedAfter, s_missing;
+uint32_t s_arrived, s_loadedAfter, s_missing;
+bool s_deaf;                                // ... the pieces of the next clips never come
 
 bool Enabled() {
     return s_playOfTheGame && s_playOfTheGame->m_intValue != 0;
@@ -109,29 +112,18 @@ void Say(int32_t wanted) {
     ClientServices::Send2(&msg);
 }
 
-// One of the pieces of a clip.
-int32_t OnPiece(void*, NETMESSAGE, uint32_t, CDataStore* msg) {
-    std::vector<uint8_t> piece(msg->m_size > msg->m_read ? msg->m_size - msg->m_read : 0);
+// All of it is here.
+void Set(PlayOfTheGameClip&& clip) {
+    s_clip = std::move(clip);
+    s_whole = true;
+    s_arrived = s_waiting ? 0 : FrameTime::s_curTimeMs - s_since;
+    s_starAt = C3Vector(s_clip.m_place[0], s_clip.m_place[1], s_clip.m_place[2]);
+    s_targetAt = s_starAt;
 
-    if (!piece.empty()) {
-        msg->GetData(piece.data(), static_cast<uint32_t>(piece.size()));
-    }
-
-    if (!Enabled() || !s_pieces.Add(piece.data(), piece.size())) {
-        return 1;
-    }
-
-    std::vector<uint8_t> clip(s_pieces.m_size);
-    uint32_t size = s_pieces.m_size;
-    const bool whole = !zlib_uncompress(clip.data(), &size, s_pieces.m_packed.data(), static_cast<uint32_t>(s_pieces.m_packed.size())) && size == s_pieces.m_size;
-    s_pieces = PlayOfTheGamePieces();
-
-    if (whole && s_state == State::Idle) {
-        s_waiting = s_clip.Read(std::move(clip));
-        s_why = s_waiting ? "waiting" : "not a clip";
-    }
-
-    return 1;
+    // The recording of the play that ended the match stops with it: let the blow land and the body fall.
+    const uint32_t last = s_clip.m_keys.empty() ? s_clip.m_to : std::min(s_clip.m_keys.back().first, s_clip.m_to);
+    const uint32_t shown = s_clip.m_to - last;
+    s_hold = std::clamp(kAfterMs - std::min(shown, kAfterMs), kHoldLeastMs, kHoldMostMs);
 }
 
 void Handle(uint16_t opcode, const uint8_t* data, uint32_t size, uint32_t time) {
@@ -164,6 +156,8 @@ void Strike() {
         }
     }
 
+    // What loops has ended with them; the last blows would still ring out over the scoreboard.
+    SE2::StopRecentSounds("SFX", FrameTime::s_curTimeMs - s_stageSince, 0.3f);
     s_onStage = false;
 }
 
@@ -178,16 +172,17 @@ void GiveCameraBack() {
 }
 
 void End(const char* why) {
-    s_waiting = false;
-
-    if (s_state == State::Idle) {
+    if (s_state == State::Idle && !s_waiting) {
         return;
     }
 
     Strike();
     s_why = why;
     s_state = State::Idle;
+    s_waiting = false;
+    s_whole = false;
     s_clip = PlayOfTheGameClip();
+    s_pieces = PlayOfTheGamePieces();
 }
 
 // To black first; what is behind it by then is already the real world.
@@ -203,6 +198,52 @@ void Close(const char* why, bool dark) {
     s_since = FrameTime::s_curTimeMs - (dark ? kFadeMs : 0);
 }
 
+// The card, as the match ends, and after it the pieces of the clip.
+int32_t OnMessage(void*, NETMESSAGE, uint32_t, CDataStore* msg) {
+    std::vector<uint8_t> message(msg->m_size > msg->m_read ? msg->m_size - msg->m_read : 0);
+
+    if (!message.empty()) {
+        msg->GetData(message.data(), static_cast<uint32_t>(message.size()));
+    }
+
+    PlayOfTheGameClip card;
+    uint16_t serial = 0;
+
+    if (!Enabled()) {
+        return 1;
+    }
+
+    if (card.ReadCard(message, serial)) {
+        if (s_state == State::Idle && !s_waiting) {
+            s_clip = std::move(card);
+            s_pieces = PlayOfTheGamePieces(serial);
+            s_whole = false;
+            s_waiting = true;
+            s_why = "waiting";
+        }
+
+        return 1;
+    }
+
+    // Nobody waits for them any more: skipped, or the card was over first.
+    if (s_whole || s_deaf || !(s_waiting || s_state == State::Card) || !s_pieces.Add(message)) {
+        return 1;
+    }
+
+    std::vector<uint8_t> data(s_pieces.m_size);
+    uint32_t size = s_pieces.m_size;
+    PlayOfTheGameClip clip;
+
+    if (!zlib_uncompress(data.data(), &size, s_pieces.m_packed.data(), static_cast<uint32_t>(s_pieces.m_packed.size())) && size == data.size() && clip.Read(std::move(data))) {
+        Set(std::move(clip));
+        s_pieces = PlayOfTheGamePieces();
+    } else {
+        Close("not a clip", true);
+    }
+
+    return 1;
+}
+
 void Begin(uint32_t now) {
     KillCam::OnMove();                      // one picture of the past at a time
     s_waiting = false;
@@ -212,14 +253,7 @@ void Begin(uint32_t now) {
     s_running = false;
     s_next = 0;
     s_aimed = false;
-    s_starAt = C3Vector(s_clip.m_place[0], s_clip.m_place[1], s_clip.m_place[2]);
-    s_targetAt = s_starAt;
     s_starHeight = 2.0f;
-
-    // The recording of the play that ended the match stops with it: let the blow land and the body fall.
-    const uint32_t last = s_clip.m_keys.empty() ? s_clip.m_to : std::min(s_clip.m_keys.back().first, s_clip.m_to);
-    const uint32_t shown = s_clip.m_to - last;
-    s_hold = std::clamp(kAfterMs - std::min(shown, kAfterMs), kHoldLeastMs, kHoldMostMs);
 }
 
 uint32_t Clock() {
@@ -267,9 +301,7 @@ int32_t Script_PlayOfTheGame(lua_State* L) {
     const char* command = lua_tolstring(L, 1, nullptr);
 
     if (command && !strcmp(command, "stop")) {
-        s_waiting = false;
-
-        if (s_state == State::Card || s_state == State::Playing) {
+        if (s_waiting || s_state == State::Card || s_state == State::Playing) {
             Close("stopped", s_state == State::Card);
         }
     } else if (command && !strcmp(command, "play")) {
@@ -295,9 +327,14 @@ int32_t Script_PlayOfTheGame(lua_State* L) {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
 // Self-test harness. MadosQAPlayOfTheGame(): why it ended or how it goes, the clip's clock, from, to, its size, its
 // packets, how many were handled, its stand-ins, how many of them are here, how long the land took to load (ms), how
-// many were missing when the picture began, then the camera's, the star's and the target's place, and what the realm
-// was told.
+// many were missing when the picture began, then the camera's, the star's and the target's place, what the realm was
+// told, and how long after the card the clip was whole (ms). MadosQAPlayOfTheGame("late"): from now on it never is;
+// ("in time"): it is again.
 int32_t Script_QaPlayOfTheGame(lua_State* L) {
+    if (const char* command = lua_tolstring(L, 1, nullptr)) {
+        s_deaf = !strcmp(command, "late");
+    }
+
     int32_t here = 0;
 
     for (const uint64_t guid : s_clip.m_actors) {
@@ -319,7 +356,8 @@ int32_t Script_QaPlayOfTheGame(lua_State* L) {
     }
 
     lua_pushnumber(L, s_said);
-    return 21;
+    lua_pushnumber(L, s_arrived);
+    return 22;
 }
 #endif
 
@@ -336,13 +374,12 @@ void PlayOfTheGame::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQAPlayOfTheGame", &Script_QaPlayOfTheGame);
 #endif
-    ClientServices::SetMessageHandler(SMSG_PROFILE_DATA_RESPONSE, OnPiece, nullptr);
+    ClientServices::SetMessageHandler(SMSG_PROFILE_DATA_RESPONSE, OnMessage, nullptr);
 }
 
 void PlayOfTheGame::Leave() {
     GiveCameraBack();
     End("left the world");
-    s_pieces = PlayOfTheGamePieces();
     s_map = -1;
     s_said = -1;
 }
@@ -384,11 +421,13 @@ void PlayOfTheGame::Frame() {
             const uint32_t up = now - s_since;
 
             if (!s_onStage) {
-                if (up >= kFadeMs) {
+                if (up >= kFadeMs && s_whole) {
                     // Black: whoever is there from the start comes on, and the land there is loaded from this frame on.
                     s_onStage = true;
                     s_stageSince = now;
                     Run(0);
+                } else if (up >= kCardMs) {
+                    Close("came too late", true);       // a slow connection: on to the scores and the podium
                 }
 
                 break;
