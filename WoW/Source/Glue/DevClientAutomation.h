@@ -137,7 +137,25 @@ namespace DevClientAutomation {
         return 0;
     }
 
+    // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out.
+    inline bool s_backRequested = false;
+    inline bool GlueScriptWaits() {
+        return std::getenv("MADOS_DEV_GLUE_SCRIPT") && std::getenv("MADOS_DEV_GLUE_AFTER_WORLD") && !s_backRequested;
+    }
+
+    inline void StartGlueScript() {
+        FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
+        FrameScript_RegisterFunction("DevGlueList", &Script_DevGlueList);
+        if (!RunGlueScript()) Report("The glue script could not be read.");
+    }
+
     inline void OnCharacterList() {
+        if (s_loginStarted && s_worldRequested && GlueScriptWaits()) {
+            s_backRequested = true;
+            StartGlueScript();
+            return;
+        }
+
         if (!s_loginStarted || s_worldRequested) return;
         const REALM_INFO* realm = ClientServices::GetSelectedRealm();
         if (!realm || std::strcmp(realm->m_realmName, Realm())) {
@@ -146,11 +164,9 @@ namespace DevClientAutomation {
             return;
         }
 
-        if (std::getenv("MADOS_DEV_GLUE_SCRIPT")) {
+        if (std::getenv("MADOS_DEV_GLUE_SCRIPT") && !GlueScriptWaits()) {
             s_worldRequested = true;
-            FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
-            FrameScript_RegisterFunction("DevGlueList", &Script_DevGlueList);
-            if (!RunGlueScript()) Report("The glue script could not be read.");
+            StartGlueScript();
             return;
         }
 
