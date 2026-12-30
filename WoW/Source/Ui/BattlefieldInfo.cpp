@@ -30,6 +30,7 @@
 #include "WoW/Source/Ui/BarberShop.h"
 #include "WoW/Source/Ui/Tutorial.h"
 #include "WoW/Source/Ui/UILCD/LCD.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 
 // STATIC: 0x00BEA4A8
 WorldPvPQueueStatus CGBattlefieldInfo::m_worldPvPQueues[1];
@@ -1685,6 +1686,8 @@ int32_t Packet_MSG_PVP_LOG_DATA(void* param, NETMESSAGE msgId, uint32_t time, CD
             CGBattlefieldInfo::m_nameCachePending++;
         }
     }
+
+    VictoryPodium::Read(msg, done != 0); // Centurion: victory podium
 
     if (!CGBattlefieldInfo::m_nameCachePending) {
         BattlefieldNameCacheCallback();

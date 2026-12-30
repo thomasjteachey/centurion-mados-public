@@ -153,6 +153,7 @@
 #include "WoW/Source/Ui/LossOfControl.h"
 #include "WoW/Source/Ui/CooldownViewer.h"
 #include "WoW/Source/Ui/DamageMeter.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/WorldFrame.h"
@@ -6573,6 +6574,7 @@ void LoadScriptFunctions() {
     LossOfControl::RegisterScriptFunctions();
     CooldownViewer::RegisterScriptFunctions();
     DamageMeter::RegisterScriptFunctions();
+    VictoryPodium::RegisterScriptFunctions(); // Centurion: victory podium
     CenturionGraphicsProfile::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
@@ -6663,6 +6665,7 @@ void UnloadScriptFunctions() {
     LossOfControl::UnregisterScriptFunctions();
     CooldownViewer::UnregisterScriptFunctions();
     DamageMeter::UnregisterScriptFunctions();
+    VictoryPodium::UnregisterScriptFunctions(); // Centurion: victory podium
     CenturionGraphicsProfile::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
