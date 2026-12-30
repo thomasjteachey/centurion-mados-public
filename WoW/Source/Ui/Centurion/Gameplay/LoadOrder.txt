@@ -102,6 +102,7 @@ Realm/Modules/CenturionLegacyWindow.lua
 Realm/Modules/CenturionLegacyChallenges.lua
 Realm/Modules/CenturionLegacyTrees.lua
 Realm/Modules/CenturionLegacyHooks.lua
+Realm/Modules/CenturionSprays.lua
 Realm/Modules/CenturionHardcoreDeath.lua
 Realm/Modules/CenturionBarberEyes.lua
 Realm/Modules/CenturionOutfitter.lua

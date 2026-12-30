@@ -93,6 +93,7 @@
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapEntity.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
+#include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/World.h"
 #include <algorithm>
 #include <cfloat>
@@ -1886,6 +1887,7 @@ void CGWorldFrame::OnWorldRender() {
     CShaderEffect::UpdateProjMatrix();
     CWorld::Render(this->m_camera->m_position, this->m_elapsedSec);
     CMap::RenderFootprints();
+    Sprays::Render(); // Sprays: the emblems players stamp on walls and ground
     ClntObjMgrEnumVisibleObjects(UnitPostAnimateProc, this);
     CGUnit_C::NamePlateSetResortAll(false);
     CGUnit_C::NamePlateUpdateLevels(false);

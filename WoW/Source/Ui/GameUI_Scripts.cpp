@@ -162,6 +162,7 @@
 #include "WoW/Source/UIUtil/InputControl.h"
 #include "WoW/Source/UIUtil/PortraitButton.h"
 #include "WoW/Source/UIUtil/Tooltip.h"
+#include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/WowServices/RealmConnection.h"
 #include "WoW/Source/WowServices/WDataStore.h"
@@ -6573,6 +6574,7 @@ void LoadScriptFunctions() {
     LossOfControl::RegisterScriptFunctions();
     CooldownViewer::RegisterScriptFunctions();
     DamageMeter::RegisterScriptFunctions();
+    Sprays::RegisterScriptFunctions(); // Sprays
     CenturionGraphicsProfile::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     SpellRegisterScriptFunctions();
@@ -6663,6 +6665,7 @@ void UnloadScriptFunctions() {
     LossOfControl::UnregisterScriptFunctions();
     CooldownViewer::UnregisterScriptFunctions();
     DamageMeter::UnregisterScriptFunctions();
+    Sprays::UnregisterScriptFunctions(); // Sprays
     CenturionGraphicsProfile::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     SpellUnregisterScriptFunctions();
