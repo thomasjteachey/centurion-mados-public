@@ -185,6 +185,16 @@ void Free() {
     s_blows.clear();
 }
 
+void GiveCameraBack() {
+    CGCamera* camera = s_camTaken ? CGWorldFrame::GetActiveCamera() : nullptr;
+    s_camTaken = false;
+
+    if (camera) {
+        camera->m_position = s_camPosition;
+        camera->m_facing = s_camFacing;
+    }
+}
+
 // ------------------------------------------------------------------ taking the poses
 
 struct Near {
@@ -822,18 +832,16 @@ void KillCam::OnDeath(CGUnit_C* unit) {
     Why("waiting");
 }
 
+void KillCam::Leave() {
+    GiveCameraBack();
+    End("left the world");
+    s_state = State::Idle;
+    s_map = -1;
+    Free();
+}
+
 void KillCam::Frame() {
-    CGCamera* camera = CGWorldFrame::GetActiveCamera();
-
-    if (s_camTaken) {
-        s_camTaken = false;
-
-        if (camera) {
-            camera->m_position = s_camPosition;
-            camera->m_facing = s_camFacing;
-        }
-    }
-
+    GiveCameraBack();
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     const int32_t map = World::QueryMapId();
 
@@ -1051,13 +1059,19 @@ int32_t KillCam::Pose(CGObject_C* object, int32_t visible) {
 
     root->m_fadeAlpha = posed->alpha;
 
-    // Another shape or mount since then: that model has no such bones, and moves by itself at the old place.
-    if (body && body->m_shared == posed->bodyShared && !posed->body.empty()) {
-        body->SetPose(posed->body.data(), static_cast<uint32_t>(posed->body.size()));
+    // Another shape or mount since then: that model has no such bones, and moves by itself at the old place. It must
+    // not keep the pose of an earlier frame either: those matrices may have moved in memory.
+    const auto pose = [](CM2Model* model, const CM2Shared* shared, const std::vector<C44Matrix>& matrices) {
+        const bool fits = model->m_shared == shared && !matrices.empty();
+        model->SetPose(fits ? matrices.data() : nullptr, fits ? static_cast<uint32_t>(matrices.size()) : 0);
+    };
+
+    if (body) {
+        pose(body, posed->bodyShared, posed->body);
     }
 
-    if (root != body && root->m_shared == posed->mountShared && !posed->mount.empty()) {
-        root->SetPose(posed->mount.data(), static_cast<uint32_t>(posed->mount.size()));
+    if (root != body) {
+        pose(root, posed->mountShared, posed->mount);
     }
 
     return visible;

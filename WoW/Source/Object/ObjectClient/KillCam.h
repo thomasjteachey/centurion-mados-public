@@ -33,6 +33,9 @@ namespace KillCam {
     void PlaceCamera(CGCamera* camera);
     void PlaceWorld();
 
+    // Before the map and its units go: another map, back to the character list, or graphics packs switched in the world.
+    void Leave();
+
     // A unit is about to be drawn, its model already at its real place. Returns whether it is drawn at all.
     int32_t Pose(CGObject_C* object, int32_t visible);
     // True while the unit stands in the picture where it once was: its real place must not reach the map.
