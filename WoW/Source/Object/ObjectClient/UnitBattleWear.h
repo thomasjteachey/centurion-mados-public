@@ -5,6 +5,7 @@
 #include "WoW/Source/Object/Types.h"
 
 class CGUnit_C;
+struct WOWGUID;
 
 // Claude WEAR: battle wear. Players (and copies of players) get bloody in close fights, muddy from the feet up on bare
 // and wet ground, and snowed on; deep water and coming back to life clean them, and it all fades by itself. Only what
