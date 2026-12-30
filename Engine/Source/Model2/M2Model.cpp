@@ -8446,7 +8446,7 @@ bool CM2Model::HdGpuFixedCpuOk() const {
 
 // Claude B4: AnimateMT's time of bone 0 and of the loops, read only.
 bool CM2Model::HdGpuAnimFrame(uint32_t* words) const {
-    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->m_cloth || this->m_poseHold.m_hold) return false;
+    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->m_cloth || this->m_poseHold.Busy(this->m_scene->m_time)) return false;
     const M2Data* data = this->m_shared->m_data;
     const M2ModelBoneSeq& seq = this->m_bones[0].m_sequence;
     if (seq.m_sequenceIndex >= data->m_sequences.m_count || this->m_bones[0].m_secondarySequence.m_sequenceIndex != 0xFFFF) return false;
