@@ -604,6 +604,17 @@ do
     video:SetText("Lighting, shadows and view distance are under Video > Mados HD.")
 end
 
+do
+    -- UnitRagdoll.cpp reads the CVar at every death: 0 is off, 1 all of it. Down here because it shares a row with
+    -- what else is under Hits.
+    local section = O.Section(combat, "crunch", "Hits")
+    local slider = section:Slider("CenturionDeathPhysicsSlider", "Death Physics", 0, 100, 5,
+        function(value) return value < 1 and "Off" or format("%d%%", value) end,
+        function() return (tonumber(GetCVar("ragdollDeaths")) or 0) * 100 end,
+        function(value) SetCVar("ragdollDeaths", format("%.2f", value / 100)) end, 1)
+    slider.tooltipText = "How many bodies may go limp and drop their weapons at the same time. Lower is lighter on your computer; deaths beyond that play the usual animation. A body always ends up in the same place."
+end
+
 -- ------------------------------------------------------------------ into the list
 -- A page goes straight under its parent, so the last one added ends up first: add them
 -- from the bottom of the order up. Every module has loaded by PLAYER_LOGIN. A page that a

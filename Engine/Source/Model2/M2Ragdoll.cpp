@@ -9,6 +9,7 @@
 // Claude RAGDOLL: see M2Ragdoll.h.
 
 uint32_t CM2Ragdoll::s_active = 0;
+uint32_t CM2Ragdoll::s_frameRays = CM2Ragdoll::kFrameRays;
 
 namespace {
 
@@ -18,7 +19,9 @@ constexpr float kMinShare = 0.004f;        // a bone carrying less of the mesh t
 constexpr float kRootShare = 0.02f;
 constexpr float kCarrySpeed = 0.6f;        // yd/s: the anchor moving faster than this carries the body with it
 constexpr float kCalmSpeedSq = 0.02f;      // (yd/s)^2
-constexpr uint32_t kGroundBudget = 12;     // ground rays a frame once the body is made
+constexpr uint32_t kGroundBudget = 12;     // ground rays a frame for one body, where all of them together leave it so many
+constexpr uint32_t kLeastRays = 6;         // and at least this many: fewer, and limbs stretch on a hillside
+constexpr float kUnseen = 1.0e4f;          // yd off: "the ground was looked up over there" has it looked up again
 constexpr float kMaxSize = 12.0f;          // yd: anything bigger falls by its own animation
 constexpr float kLaunchShare = 0.8f;       // a blow sends the whole body off, not only the hips: this much of the unit's speed
 constexpr float kSlideSpeed = 6.0f;         // yd/s: a body lands no faster than this, or its limbs outrun the hips
@@ -71,6 +74,10 @@ bool MakeFrame(const C3Vector& a, const C3Vector& b, C3Vector* frame) {
 
 C3Vector CM2Ragdoll::Rot::Apply(const C3Vector& v) const {
     return this->r[0] * v.x + this->r[1] * v.y + this->r[2] * v.z;
+}
+
+void CM2Ragdoll::SetFrameRays(uint32_t rays) {
+    s_frameRays = rays;
 }
 
 uint32_t CM2Ragdoll::ActiveCount() {
@@ -590,10 +597,17 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
 
     rag->m_time = step;
     rag->m_groundCursor = 0;
-    rag->RefreshGround(rag->m_anchor);
 
-    for (uint32_t i = 0; i < rag->m_particles.size() / kGroundBudget; i++) {
-        rag->RefreshGround(rag->m_anchor);
+    // It still stands, on the ground its unit is on: what lies under the rest of it is looked up as it falls, and not
+    // for a whole crowd at once.
+    for (Particle& particle : rag->m_particles) {
+        particle.groundX = particle.pos.x + kUnseen;
+        particle.groundY = particle.pos.y;
+        particle.groundZ = rag->m_anchor.z;
+        particle.groundSlopeX = 0.0f;
+        particle.groundSlopeY = 0.0f;
+        particle.groundFound = false;
+        particle.groundValid = true;
     }
 
     s_active++;
@@ -606,7 +620,7 @@ void CM2Ragdoll::RefreshGround(const C3Vector& anchor) {
     const float up = std::clamp(0.75f * this->m_size, 0.45f, 1.5f);
     const float stepUp = std::clamp(0.12f * this->m_size, 0.15f, 0.4f);
     const uint32_t count = static_cast<uint32_t>(this->m_particles.size());
-    uint32_t budget = kGroundBudget;
+    uint32_t budget = std::clamp(s_frameRays / std::max(s_active, 1u), kLeastRays, kGroundBudget);
 
     for (uint32_t i = 0; i < count && budget; i++) {
         Particle& particle = this->m_particles[(this->m_groundCursor + i) % count];

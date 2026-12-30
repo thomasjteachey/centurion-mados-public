@@ -39,6 +39,9 @@ class CM2Ragdoll {
     // The model must be loaded; its bones are read as its last Animate left them.
     static CM2Ragdoll* Create(CM2Model* model, const M2RagdollParams& params);
     static uint32_t ActiveCount();
+    // Looks at the ground that all bodies on the move share in a frame; kFrameRays is what they have at first.
+    static constexpr uint32_t kFrameRays = 60;
+    static void SetFrameRays(uint32_t rays);
 
     ~CM2Ragdoll();
     void Step(float dt, const C3Vector& anchor);
@@ -132,6 +135,7 @@ class CM2Ragdoll {
     bool m_asleep = false;
 
     static uint32_t s_active;
+    static uint32_t s_frameRays;
 };
 
 #endif

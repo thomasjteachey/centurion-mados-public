@@ -34,8 +34,9 @@
 
 namespace {
 
-constexpr uint32_t kMaxActive = 16;         // items on the move at once; what would be more stays in the hand, or where it lies
-constexpr uint32_t kMaxBodies = 10;         // bodies on the move at once (UnitRagdoll's own limit)
+// On the move at once at full physics (UnitRagdoll::Share). What would be more stays in the hand, or where it lies.
+constexpr uint32_t kMaxActive = 16;         // items
+constexpr uint32_t kMaxBodies = 10;         // bodies: UnitRagdoll's own limit
 constexpr float kShoveSpeed = 6.5f;         // yd/s at the middle of an explosion, half of it at its edge
 constexpr float kMinRadius = 2.0f;          // yd
 constexpr float kMaxRadius = 15.0f;
@@ -231,6 +232,25 @@ int32_t Script_QaLooseGround(lua_State* L) {
     return count;
 }
 
+// MadosQABodyPlace(unit or "0x..." GUID): the unit's x, y, z, its model's x, y, z, and whether it has a limp body.
+int32_t Script_QaBodyPlace(lua_State* L) {
+    const CGUnit_C* unit = UnitFromLua(L);
+
+    if (!unit || !unit->m_worldModel) {
+        return 0;
+    }
+
+    const C3Vector at = unit->GetPosition();
+    const C44Matrix& model = unit->m_worldModel->m_worldTransform;
+
+    for (float value : {at.x, at.y, at.z, model.d0, model.d1, model.d2}) {
+        lua_pushnumber(L, value);
+    }
+
+    lua_pushboolean(L, unit->m_worldModel->m_ragdoll != nullptr);
+    return 7;
+}
+
 // MadosQARayCost(): microseconds for one look at the ground, on average and at most, 256 of them around the player.
 int32_t Script_QaRayCost(lua_State* L) {
     const CGUnit_C* player = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_UNIT, __FILE__, __LINE__));
@@ -288,6 +308,7 @@ void UnitLoose::RegisterScripts() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQALoose", &Script_QaLoose);
     FrameScript_RegisterFunction("MadosQALooseGround", &Script_QaLooseGround);
+    FrameScript_RegisterFunction("MadosQABodyPlace", &Script_QaBodyPlace);
     FrameScript_RegisterFunction("MadosQARayCost", &Script_QaRayCost);
     FrameScript_RegisterFunction("MadosQAShove", &Script_QaShove);
     FrameScript_RegisterFunction("MadosQALooseCounts", &Script_QaLooseCounts);
@@ -310,7 +331,7 @@ void UnitLoose::Drop(CGUnit_C* unit, CM2Model* model, const C3Vector& push) {
     const C3Vector anchor(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
 
     for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
-        if (item->m_loose || !Held(item) || !item->IsLoaded(0, 0) || CM2LooseItem::ActiveCount() >= kMaxActive) {
+        if (item->m_loose || !Held(item) || !item->IsLoaded(0, 0) || CM2LooseItem::ActiveCount() >= UnitRagdoll::Share(kMaxActive)) {
             continue;
         }
 
@@ -349,12 +370,12 @@ void UnitLoose::Shove(CM2Model* model) {
         const C3Vector at(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
         const float body = Strength(landing, at);
 
-        if (body > 0.0f && (!model->m_ragdoll->Asleep() || CM2Ragdoll::ActiveCount() < kMaxBodies)) {
+        if (body > 0.0f && (!model->m_ragdoll->Asleep() || CM2Ragdoll::ActiveCount() < UnitRagdoll::Share(kMaxBodies))) {
             model->m_ragdoll->Shove(landing.center, body);
         }
 
         for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
-            if (!item->m_loose || (item->m_loose->Asleep() && CM2LooseItem::ActiveCount() >= kMaxActive)) {
+            if (!item->m_loose || (item->m_loose->Asleep() && CM2LooseItem::ActiveCount() >= UnitRagdoll::Share(kMaxActive))) {
                 continue;
             }
 
