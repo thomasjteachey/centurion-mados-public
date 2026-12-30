@@ -1,4 +1,5 @@
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -104,7 +105,9 @@ bool Enabled() {
     return s_ragdollDeaths && s_ragdollDeaths->m_intValue != 0;
 }
 
-bool Ground(const C3Vector& pos, float up, float down, float* height) {
+}
+
+bool UnitRagdoll::Ground(const C3Vector& pos, float up, float down, float* height) {
     const C3Vector top(pos.x, pos.y, pos.z + up);
     const C3Vector bottom(pos.x, pos.y, pos.z - down);
     C3Vector hit;
@@ -117,6 +120,8 @@ bool Ground(const C3Vector& pos, float up, float down, float* height) {
     *height = hit.z;
     return true;
 }
+
+namespace {
 
 float FullDistance() {
     const int32_t value = GetWorldState(kDistanceWorldState);
@@ -325,6 +330,7 @@ void UnitRagdoll::RegisterScripts() {
     FrameScript_RegisterFunction("MadosQARagdoll", &Script_QaRagdoll);
     FrameScript_RegisterFunction("MadosQARagdollInfo", &Script_QaRagdollInfo);
     FrameScript_RegisterFunction("MadosQARagdollThrow", &Script_QaRagdollThrow);
+    UnitLoose::RegisterScripts();
 #endif
 }
 
@@ -384,6 +390,7 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
     if (!Enabled() || !unit->m_unit || (unit->m_unit->m_unitFieldHealth > 0 && !(s_forced.size() && Forced(unit->m_obj->m_guid)))) {
         // Alive again (or switched off): the animation takes the bones back.
         model->SetRagdoll(nullptr);
+        UnitLoose::Return(model);
         return;
     }
 
@@ -397,7 +404,7 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         // movement carries the body along; the push on top of that turns it over. It goes by the throw's speed
         // along the ground, as the server has it: 18.7 yd/s for 20 yards.
         M2RagdollParams params;
-        params.ground = &Ground;
+        params.ground = &UnitRagdoll::Ground;
         const float distance = ThrowDistance(unit, death.overkill);
         const float speed = sqrtf(distance * 19.29f / 1.1f);
         float x, y;
@@ -427,6 +434,7 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         }
 
         model->SetRagdoll(ragdoll);
+        UnitLoose::Drop(unit, model, params.push);
         return;
     }
 
@@ -439,6 +447,8 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         anchor = unit->GetPosition();
     }
 
+    UnitLoose::Shove(model);
     model->m_ragdoll->Step(elapsed, anchor);
     model->m_ragdoll->MoveLabel(elapsed);
+    UnitLoose::Step(model, elapsed, anchor);
 }

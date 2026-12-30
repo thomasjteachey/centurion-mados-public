@@ -1,0 +1,365 @@
+#include "WoW/Source/Object/ObjectClient/UnitLoose.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+#include "Engine/Source/FrameScript/FrameScript.h"
+#include "Engine/Source/lua-5.1/src/lua.h"
+#include "Engine/Source/Model2/M2LooseItem.h"
+#include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Ragdoll.h"
+#include "Engine/Source/Model2/M2Shared.h"
+#include "Engine/Source/Storm/H/storm.h"
+#include "WoW/Common/ComponentCore/Types.h"
+#include "WoW/Source/DB/DBClient/DBClient.h"
+#include "WoW/Source/DB/Rec/SpellRadiusRec.h"
+#include "WoW/Source/DB/Rec/SpellRec.h"
+#include "WoW/Source/Magic/MagicClient/PendingSpellCastData.h"
+#include "WoW/Source/Object/Movement.h"
+#include "WoW/Source/Object/ObjectClient/Object_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/Unit_C.h"
+#include "WoW/Source/Object/Types.h"
+#include "WoW/Source/Object/Unit.h"
+#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/Ui/ScriptEvents.h"
+#include "WoW/Source/WorldClient/FrameTime.h"
+#include "WoW/Source/WorldClient/World.h"
+
+// Claude LOOSE: see UnitLoose.h.
+
+namespace {
+
+constexpr uint32_t kMaxActive = 16;         // items on the move at once; what would be more stays in the hand, or where it lies
+constexpr uint32_t kMaxBodies = 10;         // bodies on the move at once (UnitRagdoll's own limit)
+constexpr float kShoveSpeed = 6.5f;         // yd/s at the middle of an explosion, half of it at its edge
+constexpr float kMinRadius = 2.0f;          // yd
+constexpr float kMaxRadius = 15.0f;
+constexpr uint32_t kTickMs = 1600;          // the same triggered spell from the same source again so soon is a rain's next drop
+constexpr size_t kMaxLandings = 32;
+
+struct Landing {
+    C3Vector center;
+    float radius;
+    uint32_t time;
+};
+
+struct Cast {
+    WOWGUID source;
+    int32_t spell;
+    uint32_t time;
+};
+
+std::vector<Landing> s_landings;            // explosions on their way
+std::vector<Landing> s_now;                 // those of this frame
+std::vector<Cast> s_casts;                  // the triggered ones of the last moment
+uint32_t s_frame = 0;
+
+float Random(float low, float high) {
+    static uint32_t s_seed = 2654435761u;
+    s_seed = s_seed * 1664525u + 1013904223u;
+    return low + (high - low) * static_cast<float>(s_seed >> 8) / 16777216.0f;
+}
+
+C3Vector RandomSpin(float speed) {
+    // More about level axes than about the upright one: it turns over.
+    return C3Vector(Random(-1.0f, 1.0f), Random(-1.0f, 1.0f), Random(-0.6f, 0.6f)) * speed;
+}
+
+// In a hand or on the shield arm, and an item: spell effects hang there too, and arrows on the string.
+bool Held(const CM2Model* item) {
+    if (item->m_attachmentId != ATTACH_SHIELD && item->m_attachmentId != ATTACH_HANDRIGHT && item->m_attachmentId != ATTACH_HANDLEFT) {
+        return false;
+    }
+
+    const char* name = item->m_shared ? item->m_shared->m_fileName : nullptr;
+    return name && (SStrStrI(name, "ObjectComponents\\Weapon\\") || SStrStrI(name, "ObjectComponents\\Shield\\"));
+}
+
+bool Wall(const C3Vector& from, const C3Vector& to) {
+    C3Vector hit;
+    float fraction = 1.0f;
+    return World::Intersect(from, to, &hit, &fraction, 0x100111, nullptr) != 0;
+}
+
+// Moves the explosions whose time has come over to s_now, once a frame.
+void Land() {
+    const uint32_t now = FrameTime::s_curTimeMs;
+
+    if (now == s_frame) {
+        return;
+    }
+
+    s_frame = now;
+    s_now.clear();
+
+    for (size_t i = s_landings.size(); i-- > 0;) {
+        if (static_cast<int32_t>(now - s_landings[i].time) >= 0) {
+            s_now.push_back(s_landings[i]);
+            s_landings[i] = s_landings.back();
+            s_landings.pop_back();
+        }
+    }
+}
+
+// How hard this explosion is at `at`: yd/s, 0 out of its reach.
+float Strength(const Landing& landing, const C3Vector& at) {
+    const C3Vector off = at - landing.center;
+    const float distance = sqrtf(off.x * off.x + off.y * off.y + off.z * off.z);
+    return distance < landing.radius ? kShoveSpeed * (1.0f - 0.5f * distance / landing.radius) : 0.0f;
+}
+
+bool IsArea(int32_t target) {
+    // Everybody, or every enemy, around the source (7, 15) or around the spot it was cast at (8, 16).
+    return target == 7 || target == 8 || target == 15 || target == 16;
+}
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+CGUnit_C* UnitFromLua(lua_State* L) {
+    const char* token = lua_tolstring(L, 1, nullptr);
+    WOWGUID guid;
+
+    if (token && token[0] == '0' && token[1] == 'x') {
+        guid.m_guid = strtoull(token, nullptr, 16);
+    } else if (!token || !Script_GetGUIDFromToken(token, guid, false)) {
+        return nullptr;
+    }
+
+    return static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPEMASK_UNIT, __FILE__, __LINE__));
+}
+
+// MadosQALoose(unit or "0x..." GUID): for each item in a hand or dropped from it: its attachment, model file, whether
+// it lies loose, asleep, its age, how far it is from the unit, how high its lowest point is over the ground, and its x, y, z.
+int32_t Script_QaLoose(lua_State* L) {
+    const CGUnit_C* unit = UnitFromLua(L);
+    int32_t count = 0;
+
+    if (!unit || !unit->m_worldModel) {
+        return 0;
+    }
+
+    for (const CM2Model* item = unit->m_worldModel->m_attachList; item && count < 40; item = item->m_attachNext) {
+        const char* name = item->m_shared ? item->m_shared->m_fileName : "";
+
+        if (!SStrStrI(name, "ObjectComponents\\")) {
+            continue;
+        }
+
+        const char* file = strrchr(name, '\\');
+        float age = 0.0f, away = 0.0f, gap = 0.0f;
+        C3Vector at(0.0f, 0.0f, 0.0f);
+
+        if (item->m_loose) {
+            item->m_loose->Describe(age, away, gap);
+            at = item->m_loose->Center();
+        }
+
+        lua_pushnumber(L, item->m_attachmentId);
+        lua_pushstring(L, file ? file + 1 : name);
+        lua_pushboolean(L, item->m_loose != nullptr);
+        lua_pushboolean(L, item->m_loose && item->m_loose->Asleep());
+        lua_pushnumber(L, age);
+        lua_pushnumber(L, away);
+        lua_pushnumber(L, gap);
+        lua_pushnumber(L, at.x);
+        lua_pushnumber(L, at.y);
+        lua_pushnumber(L, at.z);
+        count += 10;
+    }
+
+    return count;
+}
+
+// MadosQAShove(unit or "0x..." GUID, x, y, radius): an explosion x, y yards from the unit, now.
+int32_t Script_QaShove(lua_State* L) {
+    const CGUnit_C* unit = UnitFromLua(L);
+
+    if (unit) {
+        C3Vector center = unit->GetPosition();
+        center.x += static_cast<float>(lua_tonumber(L, 2));
+        center.y += static_cast<float>(lua_tonumber(L, 3));
+        s_landings.push_back(Landing{center, static_cast<float>(lua_tonumber(L, 4)), FrameTime::s_curTimeMs});
+    }
+
+    return 0;
+}
+
+// MadosQALooseCounts(): items and bodies on the move, and explosions on their way.
+int32_t Script_QaLooseCounts(lua_State* L) {
+    lua_pushnumber(L, CM2LooseItem::ActiveCount());
+    lua_pushnumber(L, CM2Ragdoll::ActiveCount());
+    lua_pushnumber(L, static_cast<double>(s_landings.size()));
+    return 3;
+}
+#endif
+
+}
+
+void UnitLoose::RegisterScripts() {
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_RegisterFunction("MadosQALoose", &Script_QaLoose);
+    FrameScript_RegisterFunction("MadosQAShove", &Script_QaShove);
+    FrameScript_RegisterFunction("MadosQALooseCounts", &Script_QaLooseCounts);
+#endif
+}
+
+void UnitLoose::Drop(CGUnit_C* unit, CM2Model* model, const C3Vector& push) {
+    if (!model->m_ragdoll || !model->m_scene) {
+        return;
+    }
+
+    // On a ship or in a vehicle the ground moves away from under it.
+    if (unit->m_vehiclePassenger || (unit->m_movement && unit->m_movement->m_transportGuid)) {
+        return;
+    }
+
+    uint32_t bodies, particles;
+    float size, age, away;
+    model->m_ragdoll->Describe(bodies, particles, size, age, away);
+    const C3Vector anchor(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
+
+    for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+        if (item->m_loose || !Held(item) || !item->IsLoaded(0, 0) || CM2LooseItem::ActiveCount() >= kMaxActive) {
+            continue;
+        }
+
+        const C44Matrix hand = model->GetAttachmentWorldTransform(item->m_attachmentId);
+        C3Vector out(hand.d0 - anchor.x, hand.d1 - anchor.y, 0.0f);
+        const float length = sqrtf(out.x * out.x + out.y * out.y);
+        out = length > 0.05f ? out * (1.0f / length) : C3Vector(0.0f, 0.0f, 0.0f);
+
+        // It leaves the hand outwards and a little up, with the blow that felled its owner, and turning.
+        M2LooseItemParams params;
+        params.ground = &UnitRagdoll::Ground;
+        params.wall = &Wall;
+        params.reach = std::clamp(1.0f + 0.9f * size, 1.2f, 6.0f);
+        params.velocity = push * Random(0.7f, 1.0f) + out * Random(0.8f, 1.5f) + C3Vector(0.0f, 0.0f, Random(0.8f, 1.8f));
+        params.spin = RandomSpin(5.0f + 1.2f * sqrtf(push.x * push.x + push.y * push.y));
+        item->SetLoose(CM2LooseItem::Create(item, hand, anchor, params));
+    }
+}
+
+void UnitLoose::Shove(CM2Model* model) {
+    Land();
+
+    for (const Landing& landing : s_now) {
+        const C3Vector at(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
+        const float body = Strength(landing, at);
+
+        if (body > 0.0f && (!model->m_ragdoll->Asleep() || CM2Ragdoll::ActiveCount() < kMaxBodies)) {
+            model->m_ragdoll->Shove(landing.center, body);
+        }
+
+        for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+            if (!item->m_loose || (item->m_loose->Asleep() && CM2LooseItem::ActiveCount() >= kMaxActive)) {
+                continue;
+            }
+
+            const C3Vector center = item->m_loose->Center();
+            const float speed = Strength(landing, center);
+
+            if (speed > 0.0f) {
+                C3Vector out(center.x - landing.center.x, center.y - landing.center.y, 0.0f);
+                const float length = sqrtf(out.x * out.x + out.y * out.y);
+                out = length > 0.05f ? out * (1.0f / length) : C3Vector(0.0f, 0.0f, 0.0f);
+                item->m_loose->Shove(out * (speed * 0.5f) + C3Vector(0.0f, 0.0f, speed * 0.8f), RandomSpin(speed * 1.3f));
+            }
+        }
+    }
+}
+
+void UnitLoose::Step(CM2Model* model, float elapsed, const C3Vector& anchor) {
+    for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+        if (item->m_loose) {
+            item->m_loose->Step(elapsed, anchor);
+        }
+    }
+}
+
+void UnitLoose::Return(CM2Model* model) {
+    for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+        item->SetLoose(nullptr);
+    }
+}
+
+bool UnitLoose::Dropped(const CGUnit_C* unit) {
+    if (!unit->m_worldModel || !unit->m_worldModel->m_ragdoll || !unit->m_unit || unit->m_unit->m_unitFieldHealth > 0) {
+        return false;
+    }
+
+    for (const CM2Model* item = unit->m_worldModel->m_attachList; item; item = item->m_attachNext) {
+        if (item->m_loose) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void UnitLoose::OnSpellGo(const SpellRec* spell, const PendingSpellCastData& data, const WOWGUID& source, uint32_t delay) {
+    // An explosion: damage (2) or a knock-back (98, 144) to everybody within some yards.
+    float radius = 0.0f;
+    bool atSource = false;
+
+    for (uint32_t i = 0; i < 3; i++) {
+        const int32_t effect = spell->m_effect[i];
+        const int32_t a = spell->m_implicitTargetA[i];
+        const int32_t b = spell->m_implicitTargetB[i];
+
+        if ((effect != 2 && effect != 98 && effect != 144) || (!IsArea(a) && !IsArea(b))) {
+            continue;
+        }
+
+        const SpellRadiusRec* rec = g_spellRadiusDB.GetRecord(spell->m_effectRadiusIndex[i]);
+
+        if (rec && rec->m_radius > radius) {
+            radius = rec->m_radius;
+            atSource = a == 7 || a == 15 || b == 7 || b == 15;
+        }
+    }
+
+    if (radius < kMinRadius || delay > 10000 || s_landings.size() >= kMaxLandings) {
+        return;
+    }
+
+    const uint32_t now = FrameTime::s_curTimeMs;
+
+    if (data.m_castFlags & 0x1) {
+        // Blizzard, Rain of Fire: a spell cast by another one, every second. The first one shoves, or the dead would
+        // hop for as long as it rains.
+        bool tick = false;
+
+        for (size_t i = s_casts.size(); i-- > 0;) {
+            if (now - s_casts[i].time > kTickMs) {
+                s_casts[i] = s_casts.back();
+                s_casts.pop_back();
+            } else if (s_casts[i].source == source && s_casts[i].spell == spell->m_id) {
+                s_casts[i].time = now;
+                tick = true;
+            }
+        }
+
+        if (tick) {
+            return;
+        }
+
+        s_casts.push_back(Cast{source, spell->m_id, now});
+    }
+
+    Landing landing{C3Vector(0.0f, 0.0f, 0.0f), std::min(radius, kMaxRadius), now + delay};
+
+    if (!atSource && (data.m_targetFlags & 0x40)) {
+        landing.center = data.GetDestLocation();
+    } else {
+        const CGObject_C* object = ClntObjMgrObjectPtr(atSource || !data.m_objectTarget.m_guid ? source : data.m_objectTarget, TYPEMASK_OBJECT, __FILE__, __LINE__);
+
+        if (!object) {
+            return;
+        }
+
+        landing.center = object->GetPosition();
+    }
+
+    s_landings.push_back(landing);
+}

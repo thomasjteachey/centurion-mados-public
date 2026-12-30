@@ -40,6 +40,7 @@
 #include "Engine/Source/Model2/M2FacePose.h"
 #include "Engine/Source/Model2/M2ModelLight.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
+#include "Engine/Source/Model2/M2LooseItem.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Camera.h"
@@ -1968,6 +1969,26 @@ void CM2Model::SetRagdoll(CM2Ragdoll* ragdoll) {
     this->m_ragdoll = ragdoll;
 }
 
+// Claude LOOSE: see M2LooseItem.h.
+void CM2Model::SetLoose(CM2LooseItem* loose) {
+    if (this->m_loose == loose) {
+        return;
+    }
+
+    delete this->m_loose;
+    this->m_loose = loose;
+}
+
+// Only with a limp body: whatever else draws the unit's own bones has the item in its hand.
+const C44Matrix* CM2Model::LooseView(const C44Matrix* view, C44Matrix& store) const {
+    if (!this->m_loose || !this->m_attachParent || !this->m_attachParent->m_ragdoll) {
+        return view;
+    }
+
+    store = this->m_loose->Hand() * this->m_scene->m_view;
+    return &store;
+}
+
 // Claude CLOTH: see M2Cloth.h.
 void CM2Model::SetCloth(CM2Cloth* cloth) {
     if (this->m_cloth == cloth) {
@@ -2014,6 +2035,8 @@ C3Vector CM2Model::GetAttachmentPivot(uint32_t id) {
 // VERIFY: dca38176 manual
 // OFFSET: 0x008274F0
 void CM2Model::DetachFromParent() {
+    this->SetLoose(nullptr); // Claude LOOSE
+
     if (this->m_attachPrev) {
         *this->m_attachPrev = this->m_attachNext;
     }
@@ -2045,6 +2068,8 @@ void CM2Model::DetachAllChildrenById(uint32_t id) {
         CM2Model* next = model->m_attachNext;
 
         if (model->m_attachmentId == id) {
+            model->SetLoose(nullptr); // Claude LOOSE
+
             if (model->m_attachPrev) {
                 *model->m_attachPrev = model->m_attachNext;
             }
@@ -5036,6 +5061,8 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
         this->m_loops[i] = time;
     }
 
+    C44Matrix looseView; // Claude LOOSE
+    view = this->LooseView(view, looseView);
     this->m_matrixF4 = this->m_worldTransform * *view;
 
     CM2Model* attachParent = this->m_attachParent;
@@ -5457,6 +5484,8 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         this->m_loops[i] = time;
     }
 
+    C44Matrix looseView; // Claude LOOSE
+    view = this->LooseView(view, looseView);
     this->m_matrixF4 = this->m_worldTransform * *view;
 
     CM2Model* attachParent = this->m_attachParent;
@@ -7047,6 +7076,7 @@ CM2Model::~CM2Model() {
             child->m_attachNext->m_attachPrev = child->m_attachPrev;
         }
 
+        child->SetLoose(nullptr); // Claude LOOSE
         child->m_fFlags &= ~0x40000u;
         bool release = child->m_refCount-- == 1;
         child->m_attachPrev = nullptr;
@@ -7081,6 +7111,7 @@ CM2Model::~CM2Model() {
 
     this->UnoptimizeVisibleGeometry();
     this->SetRagdoll(nullptr);
+    this->SetLoose(nullptr); // Claude LOOSE
     delete this->m_cloth;
     this->m_cloth = nullptr;
     delete this->m_soft;

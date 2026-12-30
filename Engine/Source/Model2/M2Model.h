@@ -39,6 +39,7 @@ class CM2ModelCall;
 class CM2Cloth;
 class CM2Soft;
 class CM2Ragdoll;
+class CM2LooseItem;
 class CM2Scene;
 class CM2Shared;
 class CTexture;
@@ -257,6 +258,8 @@ class CM2Model {
     std::atomic<const M2FacePose*> m_facePose{nullptr};
     // Claude RAGDOLL: a limp body that replaces the animated bones (M2Ragdoll.h). Owned by the model.
     CM2Ragdoll* m_ragdoll = nullptr;
+    // Claude LOOSE: this held item left the hand of the limp body it hangs from (M2LooseItem.h). Owned by the model.
+    CM2LooseItem* m_loose = nullptr;
     // Claude CLOTH: swinging cape, robe, tabard and hair (M2Cloth.h). Owned by the model.
     CM2Cloth* m_cloth = nullptr;
     // Claude SOFT: the body shape this character was made with, 0 to 1, and its parts in motion (M2Soft.h). The parts are
@@ -299,6 +302,10 @@ class CM2Model {
     void SetFaceAppearance(uint32_t skin, uint32_t face);
     // Claude RAGDOLL: main thread only, never while the scene animates.
     void SetRagdoll(CM2Ragdoll* ragdoll);
+    // Claude LOOSE: main thread only, never while the scene animates. nullptr: back in the hand.
+    void SetLoose(CM2LooseItem* loose);
+    // The hand to draw this item in: `view`, or the place it lies at (put together in `store`).
+    const C44Matrix* LooseView(const C44Matrix* view, C44Matrix& store) const;
     // Claude CLOTH: main thread only, never while the scene animates. nullptr: the animated cloth again.
     void SetCloth(CM2Cloth* cloth);
     void SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matrix);
