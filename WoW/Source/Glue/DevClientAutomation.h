@@ -10,6 +10,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/WowServices/Types.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
@@ -108,6 +109,34 @@ namespace DevClientAutomation {
         return 0;
     }
 
+    // DevGlueList("race sex class name", ...): that list on the screen in place of the server's, everybody in the first
+    // character's gear. It is this client's own picture of the list; nothing is made, and nobody of it can log in.
+    inline int32_t Script_DevGlueList(lua_State* L) {
+        auto& list = CCharacterSelection::s_characterList;
+        if (!list.Count()) return 0;
+        const CHARACTER_INFO first = list[0].m_characterInfo;
+        CharacterRoster::Reset();
+        list.SetCount(0);
+        for (int32_t i = 1; i <= lua_gettop(L); ++i) {
+            unsigned race = 0, sex = 0, unitClass = 0;
+            char name[48] = {};
+            const char* text = lua_tolstring(L, i, nullptr);
+            if (!text || std::sscanf(text, "%u %u %u %47s", &race, &sex, &unitClass, name) != 4) continue;
+            CHARACTER_INFO& info = list.New()->m_characterInfo;
+            info = first;
+            info.m_guid.m_guid += 0x10000000u + static_cast<uint32_t>(i);
+            std::memcpy(info.m_name, name, sizeof(name));
+            info.m_raceID = static_cast<uint8_t>(race);
+            info.m_sexID = static_cast<uint8_t>(sex);
+            info.m_classID = static_cast<uint8_t>(unitClass);
+            info.m_skinColorID = info.m_faceID = info.m_hairStyleID = info.m_hairColorID = info.m_facialHairStyleID = 0;
+        }
+        CCharacterSelection::s_selectionIndex = 0;
+        CCharacterSelection::ShowCharacter();
+        FrameScript_Execute("CharacterSelect_OnEvent(CharacterSelect, 'CHARACTER_LIST_UPDATE')", "DevGlueList", nullptr);
+        return 0;
+    }
+
     inline void OnCharacterList() {
         if (!s_loginStarted || s_worldRequested) return;
         const REALM_INFO* realm = ClientServices::GetSelectedRealm();
@@ -120,6 +149,7 @@ namespace DevClientAutomation {
         if (std::getenv("MADOS_DEV_GLUE_SCRIPT")) {
             s_worldRequested = true;
             FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
+            FrameScript_RegisterFunction("DevGlueList", &Script_DevGlueList);
             if (!RunGlueScript()) Report("The glue script could not be read.");
             return;
         }
