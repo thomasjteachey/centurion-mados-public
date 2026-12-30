@@ -11,6 +11,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/Camera.h"
@@ -108,6 +109,7 @@ struct Actor {
     float shownFacing;
     float alpha;
     float baseAlpha;                        // a ghost is see-through to begin with
+    CM2Model* shadow;                       // on the floor under it; these screens draw no shadows
 };
 
 std::vector<Actor> s_actors;
@@ -155,6 +157,8 @@ constexpr RoomFile ROOMS[2] = {
     {"FlagRoomAlliance", "Interface\\Glues\\Models\\UI_FlagRoomAlliance\\UI_FlagRoomAlliance.m2"},
     {"FlagRoomHorde", "Interface\\Glues\\Models\\UI_FlagRoomHorde\\UI_FlagRoomHorde.m2"},
 };
+
+constexpr char SHADOW_PATH[] = "Interface\\Glues\\Models\\UI_FlagRoomShadow\\UI_FlagRoomShadow.m2";
 
 // The side most of the characters are on, the first one's if it is a draw, so the room stays while they change places.
 const RoomFile* FindRoom() {
@@ -323,6 +327,11 @@ void PutThere(int32_t index) {
     model->m_emissiveTintR = glow;
     model->m_emissiveTintG = glow;
     model->m_emissiveTintB = glow;
+
+    if (actor.shadow) {
+        actor.shadow->SetWorldTransform(C3Vector(actor.spot.x, actor.spot.y, 0.02f), 0.0f, actor.radius * 1.7f);
+        actor.shadow->m_fadeAlpha = actor.alpha;
+    }
 }
 
 void Measure(int32_t index, Actor& actor) {
@@ -358,6 +367,24 @@ void Attach(int32_t index) {
 
     if (model && RoomModel() && model->m_attachParent != RoomModel()) {
         model->AttachToParent(RoomModel(), 0, nullptr, 0);
+    }
+
+    CM2Model*& shadow = s_actors[index].shadow;
+
+    if (!shadow && RoomModel() && SFile::FileExistsEx(SHADOW_PATH, 0)) {
+        shadow = CCharacterSelection::m_modelFrame->GetScene()->CreateModel(SHADOW_PATH, 0);
+    }
+
+    if (shadow && RoomModel() && shadow->m_attachParent != RoomModel()) {
+        shadow->AttachToParent(RoomModel(), 0, nullptr, 0);
+    }
+}
+
+void Detach(int32_t index) {
+    for (CM2Model* model : {ModelOf(index), s_actors[index].shadow}) {
+        if (model && model->m_attachParent) {
+            model->DetachFromParent();
+        }
     }
 }
 
@@ -771,6 +798,16 @@ void CharacterRoster::Reset() {
         }
     }
 
+    for (Actor& actor : s_actors) {
+        if (actor.shadow) {
+            if (actor.shadow->m_attachParent) {
+                actor.shadow->DetachFromParent();
+            }
+
+            actor.shadow->Release();
+        }
+    }
+
     s_actors.clear();
     s_front = -1;
     s_hover = -1;
@@ -804,8 +841,7 @@ void CharacterRoster::OnShowCharacter(int index) {
     }
 
     if (static_cast<int32_t>(s_actors.size()) != Count()) {
-        s_actors.clear();
-        s_front = -1;
+        Reset();
     }
 
     // Its model is on the screen already, as without the group.
@@ -862,10 +898,7 @@ void CharacterRoster::Idle() {
             actor.alpha = Towards(actor.alpha, 0.0f, elapsed / FADE_OUT);
 
             if (actor.alpha <= 0.0f) {
-                if (CM2Model* model = ModelOf(i); model && model->m_attachParent) {
-                    model->DetachFromParent();
-                }
-
+                Detach(i);
                 continue;
             }
         } else {
