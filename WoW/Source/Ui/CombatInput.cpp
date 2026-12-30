@@ -482,12 +482,26 @@ int32_t Script_QaSecure(lua_State* L) {
 }
 
 // MadosQAMovement() -> x, y, z, movement flags, fall time (ms), fall start speed, ground speed of the player.
+// MadosQAMovement("throw" | "throwstun" | "release"): first queues what the server's packets would, a knock-back
+// straight ahead, one with a stun in the same hit, or the end of a stun.
 int32_t Script_QaMovement(lua_State* L) {
-    const CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     if (!player) {
         return 0;
     }
-    const CMovement_C& movement = player->m_movementData;
+    CMovement_C& movement = player->m_movementData;
+    if (const char* event = lua_tolstring(L, 1, nullptr)) {
+        const uint32_t now = OsGetAsyncTimeMs();
+        if (!std::strncmp(event, "throw", 5)) {
+            const float facing = player->GetFacing();
+            movement.OnLaunchLocal(now, 0, C2Vector(std::cos(facing), std::sin(facing)), 10.0f, -8.0f);
+        }
+        if (!std::strcmp(event, "throwstun")) {
+            movement.OnRootLocal(now, 0, 1);
+        } else if (!std::strcmp(event, "release")) {
+            movement.OnRootLocal(now, 0, 0);
+        }
+    }
     lua_pushnumber(L, movement.m_position.x);
     lua_pushnumber(L, movement.m_position.y);
     lua_pushnumber(L, movement.m_position.z);
