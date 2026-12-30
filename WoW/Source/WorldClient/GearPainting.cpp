@@ -34,6 +34,7 @@
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/CharacterModelBase.h"
 #include "WoW/Source/Ui/ChatFrame.h"
+#include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 
