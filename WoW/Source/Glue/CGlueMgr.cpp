@@ -50,6 +50,7 @@
 #include "WoW/Source/Game/ValidateName.h"
 #include "WoW/Source/Glue/CenturionCharacterBody.h"
 #include "WoW/Source/Glue/CenturionCharacterRoster.h"
+#include "WoW/Source/Glue/CharacterFight.h"
 #include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CenturionCharacterModes.h"
 #include "WoW/Source/Glue/CenturionCharacterNames.h"
@@ -1699,6 +1700,7 @@ void CGlueMgr::ChangeRealm(REALM_INFO* realm) {
 // OFFSET: 0x004D8930
 void CGlueMgr::Suspend() {
     CGlueMgr::m_suspended = 1;
+    CharacterFight::Stop();             // Claude FIGHT: its map goes before the next world comes
 
     if (CGlueMgr::m_ffxActive) {
         CGlueMgr::m_ffxActive = 0;

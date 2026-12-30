@@ -1,0 +1,50 @@
+#ifndef WOW_SOURCE_GLUE_CHARACTERFIGHTSCENE_H
+#define WOW_SOURCE_GLUE_CHARACTERFIGHTSCENE_H
+
+#include <cstdint>
+#include "Engine/Source/Tempest/C3Vector.h"
+
+class C44Matrix;
+class CM2Model;
+class CMapEntity;
+
+// Claude FIGHT: what CharacterFight puts into its map besides the fighters: missiles, the flag, and the lights a spell
+// puts on hands and chests. Models in the scene and nothing else; nobody else knows of them.
+namespace CharacterFightScene {
+    // A model with its place in the map. It is drawn from its first Move on.
+    struct Thing {
+        CM2Model* model;
+        CMapEntity* entity;
+    };
+
+    enum Kind { KIND_FIGHTER, KIND_MISSILE, KIND_FLAG };
+
+    // Owns the model it is given; both are gone after Remove.
+    Thing Add(CM2Model* model);
+    Thing Add(const char* file);
+    void Move(Thing& thing, const C44Matrix& to, Kind kind);
+    void Remove(Thing& thing);
+
+    // How one of the game's own spells looks. Nothing in it is needed: a spell this client does not have shows nothing.
+    struct Spell {
+        int32_t precastKit;
+        int32_t castKit;
+        int32_t impactKit;
+        const char* missile;
+        float missileScale;
+    };
+
+    Spell Find(int32_t spellID);
+
+    // The animation of a kit, or the other one.
+    uint32_t AnimationOf(int32_t kit, uint32_t otherwise);
+
+    // Puts a kit's lights on a character for some seconds.
+    void Show(CM2Model* on, int32_t kit, float seconds);
+
+    // Takes everything off it that is on it now.
+    void Hide(CM2Model* on);
+    void Idle(float elapsed);
+}
+
+#endif

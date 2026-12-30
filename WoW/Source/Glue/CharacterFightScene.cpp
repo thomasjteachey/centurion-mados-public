@@ -1,0 +1,187 @@
+#include "WoW/Source/Glue/CharacterFightScene.h"
+#include <vector>
+#include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Tempest/C44Matrix.h"
+#include "Engine/Source/Tempest/CAaBox.h"
+#include "Engine/Source/Tempest/CAaSphere.h"
+#include "WoW/Source/DB/DBClient/DBClient.h"
+#include "WoW/Source/DB/Rec/SpellRec.h"
+#include "WoW/Source/DB/Rec/SpellVisualEffectNameRec.h"
+#include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
+#include "WoW/Source/DB/Rec/SpellVisualRec.h"
+#include "WoW/Source/WorldClient/Map.h"
+#include "WoW/Source/WorldClient/World.h"
+
+namespace {
+
+// Of CMap::ObjectCreate: what moves by itself in view or not, and is lit like a character or like the ground it is on.
+constexpr uint32_t ENTITY_FLAGS[] = {0x14, 0x6, 0x6};
+
+struct Light {
+    CM2Model* model;
+    CM2Model* on;
+    float left;             // seconds
+};
+
+std::vector<Light> s_lights;
+
+void Drop(Light& light) {
+    if (light.model->m_attachParent) {
+        light.model->DetachFromParent();
+    }
+
+    light.model->Release();
+}
+
+void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds) {
+    const SpellVisualEffectNameRec* effect = effectID > 0 ? g_spellVisualEffectNameDB.GetRecord(effectID) : nullptr;
+
+    if (!effect || !effect->m_fileName || !*effect->m_fileName || !on->HasAttachment(attachment)) {
+        return;
+    }
+
+    CM2Model* model = World::s_m2Scene->CreateModel(effect->m_fileName, 0);
+
+    if (!model) {
+        return;
+    }
+
+    C44Matrix matrix;
+    matrix.Scale(effect->m_scale > 0.0f ? effect->m_scale : 1.0f);
+    model->m_worldTransform = matrix;
+    model->m_fFlags |= 0x8000;
+    model->AttachToParent(on, attachment, nullptr, 0);
+
+    if (!model->m_attachParent) {
+        model->Release();
+        return;
+    }
+
+    model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 0, 1);
+    s_lights.push_back({model, on, seconds});
+}
+
+}
+
+CharacterFightScene::Thing CharacterFightScene::Add(CM2Model* model) {
+    return {model, nullptr};
+}
+
+CharacterFightScene::Thing CharacterFightScene::Add(const char* file) {
+    return {file && *file ? World::s_m2Scene->CreateModel(file, 0) : nullptr, nullptr};
+}
+
+void CharacterFightScene::Move(Thing& thing, const C44Matrix& to, Kind kind) {
+    if (!thing.model) {
+        return;
+    }
+
+    thing.model->m_worldTransform = to;
+    thing.model->m_fFlags |= 0x8000;
+
+    if (!thing.entity) {
+        thing.entity = CMap::ObjectCreate(thing.model, nullptr, nullptr, 0, 0, ENTITY_FLAGS[kind]);
+    }
+
+    CAaBox box(C3Vector(-0.5f, -0.5f, 0.0f), C3Vector(0.5f, 0.5f, 2.0f));
+    CAaSphere sphere;
+    sphere.c = C3Vector(0.0f, 0.0f, 1.0f);
+    sphere.r = 1.5f;
+
+    if (thing.model->IsLoaded(0, 0)) {
+        box = thing.model->GetBoundingBox();
+        sphere = thing.model->GetBoundingSphere();
+    }
+
+    C44Matrix transform = to;
+    CMap::ObjectUpdate(thing.entity, transform, box, sphere, sphere.c, false, 0xFFFFFFFF);
+    thing.model->SetAnimating(1);
+}
+
+void CharacterFightScene::Remove(Thing& thing) {
+    if (thing.model) {
+        Hide(thing.model);
+    }
+
+    if (thing.entity) {
+        World::ObjectDestroy(thing.entity);
+    }
+
+    if (thing.model) {
+        thing.model->Release();
+    }
+
+    thing = {nullptr, nullptr};
+}
+
+CharacterFightScene::Spell CharacterFightScene::Find(int32_t spellID) {
+    Spell found = {0, 0, 0, nullptr, 1.0f};
+    SpellRec spell;
+
+    if (!spellID || !g_spellDB.GetRecord(spellID, &spell)) {
+        return found;
+    }
+
+    const SpellVisualRec* visual = g_spellVisualDB.GetRecord(spell.m_spellVisualID[0]);
+
+    if (!visual) {
+        return found;
+    }
+
+    found.precastKit = visual->m_precastKit;
+    found.castKit = visual->m_castKit;
+    found.impactKit = visual->m_impactKit ? visual->m_impactKit : visual->m_targetImpactKit;
+    const SpellVisualEffectNameRec* missile = visual->m_missileModel > 0 ? g_spellVisualEffectNameDB.GetRecord(visual->m_missileModel) : nullptr;
+
+    if (missile && missile->m_fileName && *missile->m_fileName) {
+        found.missile = missile->m_fileName;
+        found.missileScale = missile->m_scale > 0.0f ? missile->m_scale : 1.0f;
+    }
+
+    return found;
+}
+
+uint32_t CharacterFightScene::AnimationOf(int32_t kit, uint32_t otherwise) {
+    const SpellVisualKitRec* rec = kit > 0 ? g_spellVisualKitDB.GetRecord(kit) : nullptr;
+    return rec && rec->m_animID > 0 ? static_cast<uint32_t>(rec->m_animID) : otherwise;
+}
+
+void CharacterFightScene::Show(CM2Model* on, int32_t kit, float seconds) {
+    const SpellVisualKitRec* rec = on && kit > 0 ? g_spellVisualKitDB.GetRecord(kit) : nullptr;
+
+    if (!rec) {
+        return;
+    }
+
+    // The places on a body, as in CGlueMgr::AttachCharacterSelectVisuals.
+    Attach(on, rec->m_headEffect, 20, seconds);
+    Attach(on, rec->m_chestEffect, 34, seconds);
+    Attach(on, rec->m_baseEffect, 19, seconds);
+    Attach(on, rec->m_leftHandEffect, 21, seconds);
+    Attach(on, rec->m_rightHandEffect, 22, seconds);
+    Attach(on, rec->m_breathEffect, 17, seconds);
+    Attach(on, rec->m_specialEffect[0], 23, seconds);
+    Attach(on, rec->m_specialEffect[1], 24, seconds);
+    Attach(on, rec->m_specialEffect[2], 25, seconds);
+}
+
+void CharacterFightScene::Hide(CM2Model* on) {
+    for (size_t i = s_lights.size(); i-- > 0;) {
+        if (s_lights[i].on == on) {
+            Drop(s_lights[i]);
+            s_lights.erase(s_lights.begin() + i);
+        }
+    }
+}
+
+void CharacterFightScene::Idle(float elapsed) {
+    for (size_t i = s_lights.size(); i-- > 0;) {
+        s_lights[i].left -= elapsed;
+
+        if (s_lights[i].left <= 0.0f) {
+            Drop(s_lights[i]);
+            s_lights.erase(s_lights.begin() + i);
+        }
+    }
+}
