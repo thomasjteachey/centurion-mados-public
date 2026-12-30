@@ -49,7 +49,7 @@ CGWorldFrame* s_frame;
 bool s_streams;
 bool s_looking;
 bool s_ready;
-uint32_t s_started;
+uint32_t s_waited;           // milliseconds spent reading, without the time nothing was drawn (a minimized window)
 uint32_t s_busy;            // when something was last being read
 uint32_t s_drawn;           // when the last frame was drawn
 C44Matrix s_viewProjection;
@@ -121,9 +121,9 @@ bool CharacterFightMap::Start(int32_t mapID, const C3Vector& at) {
     farClip->m_floatValue = wanted;
     FarClip();
 
-    s_started = OsGetAsyncTimeMs();
-    s_busy = s_started;
-    s_drawn = s_started;
+    s_waited = 0;
+    s_busy = OsGetAsyncTimeMs();
+    s_drawn = s_busy;
     s_ready = false;
     s_looking = false;
     return true;
@@ -162,6 +162,10 @@ bool CharacterFightMap::Streams() {
 
 bool CharacterFightMap::Ready() {
     return s_ready;
+}
+
+bool CharacterFightMap::TooLong() {
+    return !s_ready && s_waited > PATIENCE;
 }
 
 void CharacterFightMap::Look(const C3Vector& from, const C3Vector& at, float fov) {
@@ -242,6 +246,7 @@ bool CharacterFightMap::Render(CSimpleModelFFX* frame) {
 
     const uint32_t now = OsGetAsyncTimeMs();
     const float elapsed = std::min(0.25f, (now - s_drawn) * 0.001f);
+    s_waited += std::min(now - s_drawn, 1000u);
     s_drawn = now;
 
     // Other screens (a new character's) put their own effect back when they open.
@@ -280,7 +285,7 @@ bool CharacterFightMap::Render(CSimpleModelFFX* frame) {
 
     if (!s_ready) {
         s_busy = AsyncFileReadIsReading() ? now : s_busy;
-        s_ready = now - s_busy > QUIET || now - s_started > PATIENCE;
+        s_ready = now - s_busy > QUIET;
     }
 
     return true;

@@ -947,7 +947,13 @@ void CharacterRoster::OnShowCharacter(int index) {
 
 void CharacterRoster::Idle() {
     if (s_screen == SCREEN_FIGHT) {
-        s_screen = CharacterFight::Idle() ? SCREEN_FIGHT : SCREEN_CLASSIC;
+        // A fight that cannot be shown, or takes too long to read: they stand together instead.
+        if (!CharacterFight::Idle()) {
+            Reset();
+            Choose();
+            FrameScript_Execute("local chosen = CharacterSelect.selectedIndex or 0 if chosen > 0 and chosen <= GetNumCharacters() then CharacterSelect_SelectCharacter(chosen, 1) end", "CharacterRoster", nullptr);
+        }
+
         return;
     }
 

@@ -13,7 +13,7 @@ namespace CharacterFight {
     // What the player has chosen for the character screen; false if this client cannot show the fight.
     bool Choose(bool wanted);
 
-    // Every frame of the character screen that shows it; false if it cannot go on.
+    // Every frame of the character screen that shows it; false if it cannot go on, and Choose says no from then on.
     bool Idle();
 
     // The list of characters is another one now, or about to be.

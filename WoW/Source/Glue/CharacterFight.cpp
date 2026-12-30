@@ -1353,6 +1353,14 @@ void Start() {
     EventRegisterEx(EVENT_ID_IDLE, &Watch, nullptr, 0.0f);
 }
 
+// It is not tried again before the next time the character screen is made.
+bool GiveUp() {
+    CharacterFight::Stop();
+    s_broken = true;
+    s_chosen = false;
+    return false;
+}
+
 // CharacterFight(): how black the picture is, 0 to 1, and then for every character of the account in the picture its
 // number in the list, its class, and where its head is, 0 to 1 from the bottom left corner. Nothing if there is no fight.
 int32_t Script_CharacterFight(lua_State* L) {
@@ -1461,8 +1469,7 @@ bool CharacterFight::Idle() {
         Start();
 
         if (!s_running) {
-            s_chosen = false;
-            return false;
+            return GiveUp();
         }
     }
 
@@ -1483,6 +1490,10 @@ bool CharacterFight::Idle() {
         const float angle = s_waited / LOOK_ROUND * 6.2831853f;
         CharacterFightMap::Look(C3Vector(FLAG.x + std::cos(angle) * 10.0f, FLAG.y + std::sin(angle) * 10.0f, FLAG.z + 5.0f), C3Vector(FLAG.x, FLAG.y, FLAG.z + 2.0f), FOV);
 
+        if (CharacterFightMap::TooLong()) {
+            return GiveUp();
+        }
+
         if (!CharacterFightMap::Ready() || s_waited < LOOK_ROUND) {
             return true;
         }
@@ -1500,10 +1511,7 @@ bool CharacterFight::Idle() {
         s_waited = 0.0f;
 
         if (!CharacterFightGround::Enough()) {
-            Stop();
-            s_broken = true;
-            s_chosen = false;
-            return false;
+            return GiveUp();
         }
 
         ShowBanner();
@@ -1514,12 +1522,9 @@ bool CharacterFight::Idle() {
         const int32_t selected = FindSlot(CCharacterSelection::s_selectionIndex);
         const bool ready = selected >= 0 && s_fighters[selected].body.complete && (NextToBuild() < 0 || s_waited > START_SOON) && Dressed() >= START_FIGHTERS;
 
-        // Nobody at all to be seen, for whatever reason: rather the old screen than an empty field.
+        // Nobody at all to be seen, for whatever reason: rather another screen than an empty field.
         if (!Dressed() && s_waited > 3.0f * START_PATIENCE) {
-            Stop();
-            s_broken = true;
-            s_chosen = false;
-            return false;
+            return GiveUp();
         }
 
         if (!ready && (s_waited < START_PATIENCE || !Dressed())) {

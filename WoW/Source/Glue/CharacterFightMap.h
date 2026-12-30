@@ -27,6 +27,9 @@ namespace CharacterFightMap {
     // The map round the point has been read.
     bool Ready();
 
+    // It is still being read after longer than anybody should look at a black picture.
+    bool TooLong();
+
     void Look(const C3Vector& from, const C3Vector& at, float fov);
 
     // Where a point of the map is in the frame, 0 to 1 from its bottom left corner; false behind the camera.
