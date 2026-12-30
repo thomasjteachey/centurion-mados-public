@@ -1,7 +1,7 @@
 -- CenturionKillCam.lua - the words and the button over the kill cam (Object/ObjectClient/KillCam.cpp).
 --
--- The client shows the last seconds from the killer's side a second after a death, if the player switched it on
--- (CVar killCam, off by default: Interface > Game > Centurion > Combat). Nothing here may cost the dead player a
+-- The client shows the last seconds from the killer's side a second after a death, unless the player switched it off
+-- (CVar killCam, on by default: Interface > Game > Centurion > Combat). Nothing here may cost the dead player a
 -- choice: Release Spirit is on screen the whole time, moving or Escape ends it, and so does anybody's offer to
 -- resurrect, so the player sees what is going on before answering.
 
