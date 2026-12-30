@@ -381,7 +381,7 @@ bool Effect::Record(const WXL_VkStageContext& ctx,const Settings& settings,const
    for(uint32_t i=0;i<5;++i){tileInfo[i]=(tileMask>>i&1u)?VkDescriptorImageInfo{s->sampler,slot.tiles[i].images[0].view,VK_IMAGE_LAYOUT_GENERAL}:VkDescriptorImageInfo{s->sampler,s->dummy.view,VK_IMAGE_LAYOUT_GENERAL};
     auto&w=writes[15+i];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;w.dstSet=slot.sets[pass];w.dstBinding=15+i;w.descriptorCount=1;w.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;w.pImageInfo=&tileInfo[i];}
    s->UpdateDescriptorSets(s->device.device,5,&writes[15],0,nullptr);}
-  uint32_t flags[4]={settings.debug,pass==2?1u:0u,std::min(settings.quality,1u),settings.contact?(settings.unitContact?3u:1u):0u}; // Centurion: bit 1 = hdSunUnitContact
+  uint32_t flags[4]={settings.debug,pass==2?1u:0u,std::min(settings.quality,1u),settings.contact?(1u|(settings.unitContact?2u:0u)|(settings.unitBands?4u:0u)):0u}; // Centurion: bit 1 = hdSunUnitContact, bit 2 = the bands hold the units
   if(pass==0&&tileMask)flags[1]=(tileMask<<8)|tileShifts|(settings.tiles==3?65536u:0u); // Claude SOLMM1: the bands with tiles; 3 = the control
   uint32_t pipeline=pass==0?(optimized&&settings.contactOpt!=3?3:0):(pass==3?2:1);
   if(pass==0&&settings.contactOpt==4&&s->pipeline[5])pipeline=5; // Claude LAT1: GPU1 without LAT1 (A/B bench)
@@ -505,7 +505,7 @@ void Resize(){
  config.enabled=HD::Effects::current >= HD::Effects::Good && enabled&&enabled->m_intValue!=0&&receiverReady;config.contact=contact&&contact->m_intValue!=0;config.quality=quality?quality->m_intValue:1;config.debug=debug?std::clamp(debug->m_intValue,0,25):0; // HD (Claude) RM7 diag: 8..25
  config.strength=strength?strength->m_floatValue:1;config.sunAngle=angle?angle->m_floatValue:.04f;config.maxPenumbra=penumbra?penumbra->m_floatValue:3.0f;config.normalBias=bias?bias->m_floatValue:.015f;
  config.contactLength=length?length->m_floatValue:1.5f;config.contactThickness=thickness?thickness->m_floatValue:.08f;config.contactStrength=contactStrength?contactStrength->m_floatValue:1.0f;config.tagTolerance=tagTolerance?tagTolerance->m_floatValue:.03f;config.grassShade=grassShade?grassShade->m_floatValue:1.0f;
- config.unitContact=!unitContact||unitContact->m_intValue!=0;config.farFix=!farFix||farFix->m_intValue!=0;config.farBias=farBias?farBias->m_floatValue:.25f;config.penumbraMin=penumbraMin?penumbraMin->m_floatValue:.3f; // HD (Claude) SH3
+ config.unitContact=!unitContact||unitContact->m_intValue!=0;config.unitBands=CShadowCache::GetShadowMode()>=SHADOW_VERY_HIGH;config.farFix=!farFix||farFix->m_intValue!=0;config.farBias=farBias?farBias->m_floatValue:.25f;config.penumbraMin=penumbraMin?penumbraMin->m_floatValue:.3f; // HD (Claude) SH3
  if (HD::Effects::current == HD::Effects::Good) {
      config.contact=false;
      config.quality=0;
