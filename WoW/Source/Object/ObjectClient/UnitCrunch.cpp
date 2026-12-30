@@ -12,6 +12,7 @@
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Services/ParticleSystem2.h"
+#include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/CreatureDisplayInfoExtraRec.h"
@@ -259,10 +260,26 @@ bool WearsMetal(const CGUnit_C* unit) {
         return item && item->m_classID == 4 && (item->m_material == 5 || item->m_material == 6);
     }
 
-    // An NPC that is dressed like a player: what its chest piece sounds like is 10 for mail and 11 for plate.
-    const int32_t display = unit->m_displayInfoExtra ? unit->m_displayInfoExtra->m_npcitemDisplay[3] : 0;
-    ItemDisplayInfoRec chest;
-    return display && g_itemDisplayInfoDB.GetRecord(display, &chest) && (chest.m_groupSoundIndex == 10 || chest.m_groupSoundIndex == 11);
+    // An NPC that is dressed like a player. Most breastplates are in the shirt's place and make no sound of their own, so
+    // what tells is the picture on the chest: "Plate_B_01Stormwind_Chest_TU".
+    for (const int32_t slot : { 3, 2 }) {
+        const int32_t display = unit->m_displayInfoExtra ? unit->m_displayInfoExtra->m_npcitemDisplay[slot] : 0;
+        ItemDisplayInfoRec worn;
+
+        if (!display || !g_itemDisplayInfoDB.GetRecord(display, &worn)) {
+            continue;
+        }
+
+        for (const int32_t part : { 3, 4, 0 }) {        // the upper and lower chest, the upper arm
+            const char* picture = worn.m_texture[part];
+
+            if (picture && *picture) {
+                return !SStrCmpI(picture, "plate_", 6) || !SStrCmpI(picture, "mail_", 5);
+            }
+        }
+    }
+
+    return false;
 }
 
 bool TakeCrowdPlace() {
