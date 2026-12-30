@@ -1814,6 +1814,47 @@ void CMovement_C::GetMoveStatus(NETMESSAGE msgId, uint32_t gameTime, CMovementSt
     CMovementShared::GetMoveStatus(msgId, gameTime, status);
 }
 
+// A stun or a root on this unit. On Eternity, as in WoW: Forever, one that lands in mid-air takes the momentum out of
+// the jump: the unit drops straight down from where it is. The stock client, and Centurion with it, finishes the arc
+// and is held once it lands. Returns whether the unit now drops.
+bool CMovement_C::Root() {
+    this->TryRoot();
+
+    constexpr uint32_t airborne = MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT;
+    if (CenturionClient::Build() != CenturionClient::EternityBuild || (this->m_flags & airborne) != airborne) {
+        return false;
+    }
+
+    // Death roots the body too. It keeps the jump it died in, or the throw of the killing blow.
+    if (this->m_unit->IsDeadOrGhost()) {
+        return false;
+    }
+
+    // A blow that throws its victim and stuns it in the same hit (Hand of Ragnaros) still throws it.
+    constexpr uint32_t sameHitMs = 150;
+    if (this->m_airJumpPhase == AirJumpPhase::Forced && this->m_fallTimeMs < sameHitMs) {
+        return false;
+    }
+
+    // On the way up the fall starts here. On the way down it goes on, so a long fall keeps its speed and its damage.
+    if (this->IsJumpingUp()) {
+        this->StartFalling(0.0f);
+    }
+
+    this->m_flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD | MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT |
+        MOVEMENTFLAG_PENDING_STOP | MOVEMENTFLAG_PENDING_STRAFE_STOP | MOVEMENTFLAG_PENDING_FORWARD |
+        MOVEMENTFLAG_PENDING_BACKWARD | MOVEMENTFLAG_PENDING_STRAFE_LEFT | MOVEMENTFLAG_PENDING_STRAFE_RIGHT);
+    this->m_currentSpeed = 0.0f;
+    this->UpdateAnchors(0);
+
+    // Show the fall at once instead of the rest of the jump.
+    if (!(this->m_flags & MOVEMENTFLAG_SAFE_FALL)) {
+        this->m_flags |= MOVEMENTFLAG_FALLING_FAR;
+    }
+
+    return true;
+}
+
 // VERIFY: da8cd466 auto
 // OFFSET: 0x006EB3B0
 int32_t CMovement_C::HandlePendingActions() {
@@ -4575,6 +4616,13 @@ int32_t CMovement_C::HeartBeat(const CPlayerMoveEvent* event) {
     this->m_pitch = event->m_pitch;
 
     if (falling) {
+        if (event->IsDropHeartbeat()) {
+            this->m_fallVelocity = event->m_launchVerticalSpeed;
+            this->m_currentSpeed = event->m_launchSpeed;
+            this->m_moveDir2D = C2Vector(event->m_value, event->m_launchDirY);
+            this->m_moveDir = C3Vector(event->m_value, event->m_launchDirY, 0.0f);
+        }
+
         uint32_t fallTime = event->m_fallTime;
         this->m_fallTimeMs = fallTime;
         this->m_fallStartZ = this->CalcFallStartElevation(fallTime);
@@ -5113,8 +5161,19 @@ int32_t CMovement_C::UpdatePlayerMovement(uint32_t time) {
                     int32_t wasJumping = this->IsJumping();
                     uint32_t rootFlags = this->m_flags;
                     uint32_t rootFlags2 = this->m_flags2;
-                    this->TryRoot();
+                    const bool dropped = this->Root();
                     sent = this->m_unit->ProcessLocalMoveEvent(time, CMSG_FORCE_MOVE_ROOT_ACK, event->m_needAck, 0.0f, event->m_ackCounter, 0, 255);
+
+                    if (dropped) {
+                        // The server takes no position from that answer. Tell it, and whoever watches, where the drop starts;
+                        // it also stands for the stop message that the lost direction would send.
+                        rootFlags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD | MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT);
+
+                        if (event->m_needAck && this->m_unit->IsActiveMover()) {
+                            this->m_unit->SendMovementUpdate(time, MSG_MOVE_HEARTBEAT, 0.0f, 0, 0, 255);
+                        }
+                    }
+
                     this->CallMoveEventHandlers(time, 0, rootFlags, rootFlags2, wasJumping, 0);
                     break;
                 }
@@ -5861,7 +5920,7 @@ void CMovement_C::FlushMoveEvent(CPlayerMoveEvent* event, int32_t a3) {
                 this->FinishSpline(0);
             }
 
-            this->TryRoot();
+            this->Root();
             this->m_unit->ProcessLocalMoveEvent(time, CMSG_FORCE_MOVE_ROOT_ACK, event->m_needAck, 0.0f, event->m_ackCounter, 0, 0xFF);
             break;
         case MOVEEVENT_UNROOT:
@@ -6130,7 +6189,7 @@ int32_t CMovement_C::OnMoveRoot(uint32_t time, const CMovementStatus& status) {
         return 0;
     }
 
-    this->TryRoot();
+    this->Root();
     this->RemoveFromMoversList(1);
     return 1;
 }
@@ -6650,7 +6709,7 @@ void CMovement_C::OnSplineToggleHover(int32_t hover) {
 // VERIFY: c5691530 auto
 // OFFSET: 0x006EB9D0
 void CMovement_C::OnSplineRoot() {
-    this->TryRoot();
+    this->Root();
 
     if (this->m_spline) {
         this->SnapToSpline(this->m_spline->m_finalDestination, 0);
@@ -6819,6 +6878,14 @@ void CMovement_C::OnSplineSnap(uint32_t splineId, const C3Vector& destination, u
     this->OnSplineStop(MovementGetGlobals()->m_idleTime);
 }
 
+// Whether this is the heartbeat of a unit on Eternity that a stun or a root dropped out of the air (CMovement_C::Root).
+// The stock queue leaves the speed of a fall out, so whoever watches would let the unit fall at the speed of its jump.
+bool CPlayerMoveEvent::IsDropHeartbeat() const {
+    constexpr uint32_t airborne = MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT;
+    return this->m_eventId == MOVEEVENT_HEARTBEAT && (this->m_moveFlags & airborne) == airborne &&
+        CenturionClient::Build() == CenturionClient::EternityBuild;
+}
+
 // VERIFY: ada38338 manual
 // OFFSET: 0x006E9050
 void CPlayerMoveEvent::FromMoveStatus(const CMovementStatus& status) {
@@ -6840,7 +6907,7 @@ void CPlayerMoveEvent::FromMoveStatus(const CMovementStatus& status) {
     }
 
     this->m_fallTime = status.m_fallTime;
-    if (this->m_eventId == MOVEEVENT_JUMP && (status.m_moveFlags & MOVEMENTFLAG_FALLING)) {
+    if ((this->m_eventId == MOVEEVENT_JUMP && (status.m_moveFlags & MOVEMENTFLAG_FALLING)) || this->IsDropHeartbeat()) {
         this->m_value = status.m_sinAngle;
         this->m_launchDirY = status.m_cosAngle;
         this->m_launchSpeed = status.m_xySpeed;
