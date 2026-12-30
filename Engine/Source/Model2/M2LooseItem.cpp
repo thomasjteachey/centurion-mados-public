@@ -249,15 +249,16 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
         return nullptr;
     }
 
-    // The box along the model's own axes, in the world.
+    // The box along the model's own axes, told from the model's own place: the axes of a hand between two poses are not
+    // quite square to each other, and 13,000 yards from the middle of the map that put the box's middle yards away.
     float low[3] = {1.0e9f, 1.0e9f, 1.0e9f};
     float high[3] = {-1.0e9f, -1.0e9f, -1.0e9f};
 
     for (C3Vector& vertex : mesh) {
         const float x = vertex.x, y = vertex.y, z = vertex.z;
-        vertex.x = x * world.a0 + y * world.b0 + z * world.c0 + world.d0;
-        vertex.y = x * world.a1 + y * world.b1 + z * world.c1 + world.d1;
-        vertex.z = x * world.a2 + y * world.b2 + z * world.c2 + world.d2;
+        vertex.x = x * world.a0 + y * world.b0 + z * world.c0;
+        vertex.y = x * world.a1 + y * world.b1 + z * world.c1;
+        vertex.z = x * world.a2 + y * world.b2 + z * world.c2;
 
         for (uint32_t k = 0; k < 3; k++) {
             const float along = vertex.x * axis[k].x + vertex.y * axis[k].y + vertex.z * axis[k].z;
@@ -267,12 +268,14 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
     }
 
     float half[3];
-    C3Vector middle(0.0f, 0.0f, 0.0f);
+    C3Vector inside(0.0f, 0.0f, 0.0f);
 
     for (uint32_t k = 0; k < 3; k++) {
         half[k] = (high[k] - low[k]) * 0.5f;
-        middle += axis[k] * ((high[k] + low[k]) * 0.5f);
+        inside += axis[k] * ((high[k] + low[k]) * 0.5f);
     }
+
+    const C3Vector middle = inside + C3Vector(world.d0, world.d1, world.d2);
 
     // A bone read long ago (a unit that was not drawn lately) can be anywhere.
     const uint32_t longest = half[0] >= half[1] && half[0] >= half[2] ? 0 : half[1] >= half[2] ? 1 : 2;
@@ -324,7 +327,7 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
     };
 
     Hull hull;
-    hull.Fill(mesh, middle);
+    hull.Fill(mesh, inside);
 
     auto support = [&](float x, float y, float z, bool even = false) {
         return hull.Farthest(even ? axis[0] * x + axis[1] * y + axis[2] * z
