@@ -1825,6 +1825,11 @@ bool CMovement_C::Root() {
         return false;
     }
 
+    // Death roots the body too. It keeps the jump it died in, or the throw of the killing blow.
+    if (this->m_unit->IsDeadOrGhost()) {
+        return false;
+    }
+
     // A blow that throws its victim and stuns it in the same hit (Hand of Ragnaros) still throws it.
     constexpr uint32_t sameHitMs = 150;
     if (this->m_airJumpPhase == AirJumpPhase::Forced && this->m_fallTimeMs < sameHitMs) {
