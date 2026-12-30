@@ -262,6 +262,7 @@ class CM2Model {
     CM2Cloth* m_cloth = nullptr;
     // Claude CRUNCH: the drawn pose held for a moment (M2PoseHold.h).
     M2PoseHold m_poseHold;
+    bool m_emitAtRoot = false;      // particles start where the model stands, not at their bones (the sparks of a blow)
     // Claude SOFT: the body shape this character was made with, 0 to 1, and its parts in motion (M2Soft.h). The parts are
     // owned by the model, made by its first Animate.
     std::atomic<float> m_bodyShape{0.0f};
