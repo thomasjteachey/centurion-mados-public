@@ -22,8 +22,9 @@ namespace CharacterFight {
     // The map and everybody in it are gone afterwards.
     void Stop();
 
-    // How many stand on the field.
+    // How many stand on the field, and for the self-test what has happened there.
     int Standing();
+    const char* Report();
 }
 
 #endif

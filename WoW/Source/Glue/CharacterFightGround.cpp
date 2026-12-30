@@ -138,6 +138,10 @@ float CharacterFightGround::Height(const C2Vector& at, float before) {
 }
 
 C2Vector CharacterFightGround::Reachable(const C2Vector& at) {
+    if (Walkable(at)) {
+        return at;
+    }
+
     for (float part = 0.0f; part < 1.0f; part += 0.03f) {
         const C2Vector point(at.x + (s_middle.x - at.x) * part, at.y + (s_middle.y - at.y) * part);
         const int32_t cell = CellOf(point);

@@ -1,6 +1,7 @@
 #include "WoW/Source/Glue/CharacterFight.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 #include "Engine/Source/Event/Event.h"
@@ -58,7 +59,9 @@ constexpr float JUMP_SPEED = 7.96f;
 constexpr float GRAVITY = 19.29f;
 constexpr uint32_t WALLS = 0x100171;
 constexpr uint32_t LOOK_BUDGET = 4;         // milliseconds a frame to find the ground
-constexpr float START_PATIENCE = 6.0f;      // seconds for the first fighters to be dressed
+constexpr float LOOK_ROUND = 1.5f;          // seconds
+constexpr float START_SOON = 2.5f;          // seconds for everybody to be dressed, and at most for the first ones
+constexpr float START_PATIENCE = 6.0f;
 constexpr int32_t START_FIGHTERS = 5;
 constexpr int32_t ARROW = 2512;
 
@@ -177,6 +180,18 @@ float s_waited;
 float s_cover = 1.0f;                       // of black over the picture
 uint32_t s_last;
 uint32_t s_seed;
+
+// For the self-test: what has happened since the fight began.
+struct Tally {
+    int32_t falls;
+    int32_t captures;
+    int32_t blows;
+    int32_t spells;
+    int32_t heals;
+    float time;
+};
+
+Tally s_tally;
 
 // The camera.
 int32_t s_watched = -1;
@@ -431,8 +446,9 @@ int32_t MissingClass(int32_t team) {
 }
 
 // Brings the teams in line with the list. Whoever is still on it goes on fighting.
-void Muster(int32_t selected) {
+void Muster() {
     const int32_t count = Listed();
+    const int32_t selected = std::clamp(CCharacterSelection::s_selectionIndex, 0, count - 1);
 
     for (int32_t slot = 0; slot < FIGHTERS; slot++) {
         Fighter& fighter = s_fighters[slot];
@@ -452,29 +468,34 @@ void Muster(int32_t selected) {
         }
     }
 
-    // More characters than places: the ones round the selected one in the list.
+    // More characters than places: the selected one always has one, and who is there already keeps his.
     const int32_t size = std::min(count, FIGHTERS);
-    const int32_t first = std::clamp(selected - size / 2, 0, count - size);
     const int32_t most = (size + 1) / 2;
 
-    for (int32_t slot = 0; slot < FIGHTERS; slot++) {
-        const Fighter& fighter = s_fighters[slot];
+    if (FindSlot(selected) < 0) {
+        if (CountOf(0, true) + CountOf(1, true) >= size) {
+            int32_t farthest = -1;
 
-        if (fighter.used && fighter.own && (fighter.entry < first || fighter.entry >= first + size)) {
-            Dismiss(slot);
+            for (int32_t slot = 0; slot < FIGHTERS; slot++) {
+                const Fighter& fighter = s_fighters[slot];
+
+                if (fighter.used && fighter.own && (farthest < 0 || std::abs(fighter.entry - selected) > std::abs(s_fighters[farthest].entry - selected))) {
+                    farthest = slot;
+                }
+            }
+
+            Dismiss(farthest);
         }
+
+        Join(selected, most);
     }
 
-    // First everybody who can be with their own, then the others.
-    for (int32_t i = first; i < first + size; i++) {
-        if (FindSlot(i) < 0 && CountOf(IsHorde(Entry(i).m_raceID), true) < most) {
-            Join(i, most);
-        }
-    }
-
-    for (int32_t i = first; i < first + size; i++) {
-        if (FindSlot(i) < 0) {
-            Join(i, most);
+    // The others by how near they are to the selected one in the list.
+    for (int32_t away = 1; away < count; away++) {
+        for (int32_t entry : {selected - away, selected + away}) {
+            if (entry >= 0 && entry < count && FindSlot(entry) < 0 && CountOf(0, true) + CountOf(1, true) < size) {
+                Join(entry, most);
+            }
         }
     }
 
@@ -577,6 +598,7 @@ void Fall(int32_t slot) {
     Fighter& fighter = s_fighters[slot];
     Quit(fighter);
     CharacterFightScene::Hide(fighter.body.thing.model);
+    s_tally.falls++;
     fighter.place = PLACE_DOWN;
     fighter.clock = 0.0f;
     fighter.running = false;
@@ -715,6 +737,7 @@ void Begin(Fighter& fighter, Deed deed, const Move& move, int32_t target) {
     const CharacterFightScene::Spell spell = CharacterFightScene::Find(move.spell);
 
     if (move.cast > 0.0f) {
+        s_tally.spells++;
         fighter.deedLength = move.cast + 0.7f;
         fighter.strikes = move.cast;
         const uint32_t animation = CharacterFightScene::AnimationOf(spell.precastKit, ANIM_READY_SPELL_DIRECTED);
@@ -739,6 +762,7 @@ void Begin(Fighter& fighter, Deed deed, const Move& move, int32_t target) {
     fighter.strikes = length * (Shoots(fighter) ? 0.3f : 0.45f);
     fighter.rest = std::max(length, pause * Random(0.9f, 1.1f));
     fighter.blows++;
+    s_tally.blows++;
     Play(fighter, animation, 1.0f, true);
 }
 
@@ -747,6 +771,7 @@ void Strike(int32_t slot) {
 
     if (fighter.deed == DEED_CAPTURE) {
         s_owner = TeamOf(slot);
+        s_tally.captures++;
         ShowBanner();
         return;
     }
@@ -768,6 +793,7 @@ void Strike(int32_t slot) {
     Fighter& other = s_fighters[target];
 
     if (TeamOf(target) == TeamOf(slot)) {
+        s_tally.heals++;
         other.health = std::min(HEALTH, other.health + fighter.move.power);
         CharacterFightScene::Show(other.body.thing.model, spell.impactKit, 1.5f);
     } else if (spell.missile || Shoots(fighter)) {
@@ -1317,6 +1343,7 @@ void Start() {
     s_watched = -1;
     s_zoom = 1.0f;
     s_owner = -1;
+    s_tally = Tally{};
     EventRegisterEx(EVENT_ID_IDLE, &Watch, nullptr, 0.0f);
 }
 
@@ -1387,6 +1414,14 @@ int CharacterFight::Standing() {
     return s_begun ? standing : 0;
 }
 
+const char* CharacterFight::Report() {
+    static char text[256];
+    SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, flag %d, camera on %d (%d in the list) zoom %.2f",
+        s_tally.time, Standing(), CountOf(0, true) + CountOf(1, true), s_tally.falls, s_tally.captures, s_tally.blows, s_tally.spells, s_tally.heals,
+        s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom);
+    return text;
+}
+
 void CharacterFight::Stop() {
     if (!s_running) {
         return;
@@ -1427,23 +1462,22 @@ bool CharacterFight::Idle() {
 
     // While a new list is on its way the old teams fight on.
     if (!s_synced && Listed()) {
-        Muster(CCharacterSelection::s_selectionIndex);
+        Muster();
         s_synced = true;
     }
 
-    // An account with more characters than places: the selected one always has one.
-    if (Listed() && FindSlot(CCharacterSelection::s_selectionIndex) < 0) {
-        Muster(CCharacterSelection::s_selectionIndex);
+    // While the map is being read a few have to do, or its files would wait behind theirs.
+    if (s_grounded || Dressed() < START_FIGHTERS) {
+        BuildNext();
     }
-
-    BuildNext();
 
     if (!s_grounded) {
         // Behind the black picture the camera looks round once, so that nothing is still missing when it turns later.
-        const float angle = (now % 2000) * 0.0031416f;
+        s_waited += elapsed;
+        const float angle = s_waited / LOOK_ROUND * 6.2831853f;
         CharacterFightMap::Look(C3Vector(FLAG.x + std::cos(angle) * 10.0f, FLAG.y + std::sin(angle) * 10.0f, FLAG.z + 5.0f), C3Vector(FLAG.x, FLAG.y, FLAG.z + 2.0f), FOV);
 
-        if (!CharacterFightMap::Ready()) {
+        if (!CharacterFightMap::Ready() || s_waited < LOOK_ROUND) {
             return true;
         }
 
@@ -1457,6 +1491,7 @@ bool CharacterFight::Idle() {
         }
 
         s_grounded = true;
+        s_waited = 0.0f;
 
         if (!CharacterFightGround::Enough()) {
             Stop();
@@ -1471,7 +1506,15 @@ bool CharacterFight::Idle() {
     if (!s_begun) {
         s_waited += elapsed;
         const int32_t selected = FindSlot(CCharacterSelection::s_selectionIndex);
-        const bool ready = selected >= 0 && s_fighters[selected].body.complete && Dressed() >= START_FIGHTERS;
+        const bool ready = selected >= 0 && s_fighters[selected].body.complete && (NextToBuild() < 0 || s_waited > START_SOON) && Dressed() >= START_FIGHTERS;
+
+        // Nobody at all to be seen, for whatever reason: rather the old screen than an empty field.
+        if (!Dressed() && s_waited > 3.0f * START_PATIENCE) {
+            Stop();
+            s_broken = true;
+            s_chosen = false;
+            return false;
+        }
 
         if (!ready && (s_waited < START_PATIENCE || !Dressed())) {
             return true;
@@ -1486,6 +1529,7 @@ bool CharacterFight::Idle() {
         s_begun = true;
     }
 
+    s_tally.time += elapsed;
     Step(elapsed);
     Follow(elapsed);
     s_cover = Towards(s_cover, 0.0f, elapsed / 0.8f);

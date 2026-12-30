@@ -100,6 +100,7 @@ bool CharacterFightMap::Start(int32_t mapID, const C3Vector& at) {
     s_frame = static_cast<CGWorldFrame*>(CGWorldFrame::Create(nullptr));
 
     if (!s_frame) {
+        FFX::Init();
         FFX::SetEffect(CGlueMgr::m_glowEffect);
         return false;
     }
@@ -144,7 +145,9 @@ void CharacterFightMap::Stop() {
     s_looking = false;
     CenturionGraphicsProfile::OnLeaveWorld();
 
+    // The world frame took the screen effects with it.
     if (CGlueMgr::m_glowEffect) {
+        FFX::Init();
         FFX::SetEffect(CGlueMgr::m_glowEffect);
     }
 }

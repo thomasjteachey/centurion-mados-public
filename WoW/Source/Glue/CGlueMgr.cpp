@@ -49,6 +49,7 @@
 #include "WoW/Source/Game/GameClient/FFXEffects.h"
 #include "WoW/Source/Game/ValidateName.h"
 #include "WoW/Source/Glue/CenturionCharacterBody.h"
+#include "WoW/Source/Glue/CenturionCharacterFight.h"
 #include "WoW/Source/Glue/CenturionCharacterRoster.h"
 #include "WoW/Source/Glue/CharacterFight.h"
 #include "WoW/Source/Glue/CharacterRoster.h"
@@ -780,6 +781,7 @@ void CGlueMgr::Resume() {
             FrameScript_Execute(CenturionClient::CharacterNamesScript, "CenturionCharacterNames", nullptr);
             FrameScript_Execute(CenturionClient::CharacterBodyScript, "CenturionCharacterBody", nullptr);
             FrameScript_Execute(CenturionClient::CharacterRosterScript, "CenturionCharacterRoster", nullptr);
+            FrameScript_Execute(CenturionClient::CharacterFightScript, "CenturionCharacterFight", nullptr); // Claude FIGHT
             CenturionGraphicsProfile::EnsureCVars();
             BodyShape::RegisterCVars(); // Claude SOFT: the character screens show it too
             FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
