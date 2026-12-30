@@ -62,6 +62,7 @@ constexpr uint32_t LOOK_BUDGET = 4;         // milliseconds a frame to find the 
 constexpr float LOOK_ROUND = 1.5f;          // seconds
 constexpr float START_SOON = 2.5f;          // seconds for everybody to be dressed, and at most for the first ones
 constexpr float START_PATIENCE = 6.0f;
+constexpr float LIST_PATIENCE = 3.0f;       // for the character list, then the others begin alone
 constexpr int32_t START_FIGHTERS = 5;
 constexpr int32_t ARROW = 2512;
 
@@ -445,10 +446,10 @@ int32_t MissingClass(int32_t team) {
     return wanted[static_cast<int32_t>(Random() * TEAM_MOST) % TEAM_MOST];
 }
 
-// Brings the teams in line with the list. Whoever is still on it goes on fighting.
+// Brings the teams in line with the list. Whoever is still on it goes on fighting. An empty list leaves the others.
 void Muster() {
     const int32_t count = Listed();
-    const int32_t selected = std::clamp(CCharacterSelection::s_selectionIndex, 0, count - 1);
+    const int32_t selected = std::clamp(CCharacterSelection::s_selectionIndex, 0, std::max(0, count - 1));
 
     for (int32_t slot = 0; slot < FIGHTERS; slot++) {
         Fighter& fighter = s_fighters[slot];
@@ -472,7 +473,7 @@ void Muster() {
     const int32_t size = std::min(count, FIGHTERS);
     const int32_t most = (size + 1) / 2;
 
-    if (FindSlot(selected) < 0) {
+    if (count && FindSlot(selected) < 0) {
         if (CountOf(0, true) + CountOf(1, true) >= size) {
             int32_t farthest = -1;
 
@@ -1214,17 +1215,20 @@ float ScreenAspect() {
     return (rect.maxX - rect.minX) / (rect.maxY - rect.minY);
 }
 
+bool InPicture(int32_t slot) {
+    return slot >= 0 && s_fighters[slot].used && (s_fighters[slot].place == PLACE_FIELD || s_fighters[slot].place == PLACE_DOWN);
+}
+
 // Behind the selected character and above it, looking at what it is up to. It stays with it whatever happens, and
 // flies over to another one when that is selected.
 void Follow(float elapsed) {
     const int32_t selected = FindSlot(CCharacterSelection::s_selectionIndex);
-    const bool there = selected >= 0 && (s_fighters[selected].place == PLACE_FIELD || s_fighters[selected].place == PLACE_DOWN);
     const int32_t before = s_watched;
 
-    // Until a newly selected one is dressed, the one before it stays in the picture.
-    if (there) {
+    // Until a newly selected one is dressed, the one before it stays in the picture, or anybody if it took that place.
+    if (InPicture(selected)) {
         s_watched = selected;
-    } else if (s_watched < 0 || !s_fighters[s_watched].used) {
+    } else if (!InPicture(s_watched)) {
         s_watched = -1;
 
         for (int32_t slot = 0; slot < FIGHTERS && s_watched < 0; slot++) {
@@ -1232,7 +1236,9 @@ void Follow(float elapsed) {
         }
     }
 
+    // Nobody stands: the picture stays as it is.
     if (s_watched < 0) {
+        s_watched = before;
         return;
     }
 
@@ -1460,8 +1466,8 @@ bool CharacterFight::Idle() {
         }
     }
 
-    // While a new list is on its way the old teams fight on.
-    if (!s_synced && Listed()) {
+    // While a new list is on its way the old teams fight on. Whoever waits for the first one long gets the others to see.
+    if (!s_synced && (Listed() || (s_grounded && !s_begun && s_waited > LIST_PATIENCE))) {
         Muster();
         s_synced = true;
     }
