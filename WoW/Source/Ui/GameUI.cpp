@@ -5,6 +5,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
@@ -1718,6 +1719,7 @@ void CGGameUI::InitializeFrameXML() {
     CataFlightRegisterCVars(); // Claude 2026-11-12 lot CF1
     UnitRagdoll::RegisterCVars(); // Claude RAGDOLL
     KillCam::RegisterCVars(); // Claude KILLCAM
+    PlayOfTheGame::RegisterCVars(); // Claude POTG
     UnitCloth::RegisterCVars(); // Claude CLOTH
     UnitBattleWear::RegisterCVars(); // Claude WEAR
     UnitCrunch::RegisterCVars(); // Claude CRUNCH
@@ -1767,6 +1769,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     UnitCloth::RegisterScripts(); // Claude CLOTH
     KillCam::RegisterScripts(); // Claude KILLCAM
+    PlayOfTheGame::RegisterScripts(); // Claude POTG
     UnitBattleWear::RegisterScripts(); // Claude WEAR
     UnitCrunch::RegisterScripts(); // Claude CRUNCH
     BodyShape::RegisterScripts(); // Claude SOFT
