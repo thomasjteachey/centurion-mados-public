@@ -36,6 +36,7 @@ class CPlayerMoveEvent {
     /* 0054 */ uint32_t unused_0054;
 
     void FromMoveStatus(const CMovementStatus& status);
+    bool IsDropHeartbeat() const;
 };
 
 #endif

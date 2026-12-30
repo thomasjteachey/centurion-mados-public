@@ -480,6 +480,37 @@ int32_t Script_QaSecure(lua_State* L) {
     lua_tainted = taint;
     return 0;
 }
+
+// MadosQAMovement() -> x, y, z, movement flags, fall time (ms), fall start speed, ground speed of the player.
+// MadosQAMovement("throw" | "throwstun" | "release"): first queues what the server's packets would, a knock-back
+// straight ahead, one with a stun in the same hit, or the end of a stun.
+int32_t Script_QaMovement(lua_State* L) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    if (!player) {
+        return 0;
+    }
+    CMovement_C& movement = player->m_movementData;
+    if (const char* event = lua_tolstring(L, 1, nullptr)) {
+        const uint32_t now = OsGetAsyncTimeMs();
+        if (!std::strncmp(event, "throw", 5)) {
+            const float facing = player->GetFacing();
+            movement.OnLaunchLocal(now, 0, C2Vector(std::cos(facing), std::sin(facing)), 10.0f, -8.0f);
+        }
+        if (!std::strcmp(event, "throwstun")) {
+            movement.OnRootLocal(now, 0, 1);
+        } else if (!std::strcmp(event, "release")) {
+            movement.OnRootLocal(now, 0, 0);
+        }
+    }
+    lua_pushnumber(L, movement.m_position.x);
+    lua_pushnumber(L, movement.m_position.y);
+    lua_pushnumber(L, movement.m_position.z);
+    lua_pushnumber(L, movement.m_flags);
+    lua_pushnumber(L, movement.m_fallTimeMs);
+    lua_pushnumber(L, movement.m_fallVelocity);
+    lua_pushnumber(L, movement.m_currentSpeed);
+    return 7;
+}
 #endif
 }
 
@@ -544,6 +575,7 @@ void RegisterScriptFunctions() {
     qaHover = WOWGUID();
     FrameScript_RegisterFunction("CenturionCombatInput_Qa", &Script_Qa);
     FrameScript_RegisterFunction("MadosQASecure", &Script_QaSecure);
+    FrameScript_RegisterFunction("MadosQAMovement", &Script_QaMovement);
 #endif
 }
 
@@ -555,6 +587,7 @@ void UnregisterScriptFunctions() {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_UnregisterFunction("CenturionCombatInput_Qa");
     FrameScript_UnregisterFunction("MadosQASecure");
+    FrameScript_UnregisterFunction("MadosQAMovement");
 #endif
 }
 
