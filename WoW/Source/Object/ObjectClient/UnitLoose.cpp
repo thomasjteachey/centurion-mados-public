@@ -36,8 +36,10 @@ constexpr uint32_t kMaxBodies = 10;         // bodies on the move at once (UnitR
 constexpr float kShoveSpeed = 6.5f;         // yd/s at the middle of an explosion, half of it at its edge
 constexpr float kMinRadius = 2.0f;          // yd
 constexpr float kMaxRadius = 15.0f;
-constexpr uint32_t kTickMs = 1600;          // the same triggered spell from the same source again so soon is a rain's next drop
+constexpr uint32_t kTickMs = 2600;          // the same triggered spell from the same source again so soon: a rain, a totem
 constexpr size_t kMaxLandings = 32;
+constexpr int32_t kStaleMs = 250;           // an explosion nobody lay near in time is over
+constexpr float kFreshAge = 0.3f;           // s: what is just falling has the push of the blow that felled it
 
 struct Landing {
     C3Vector center;
@@ -95,8 +97,13 @@ void Land() {
     s_now.clear();
 
     for (size_t i = s_landings.size(); i-- > 0;) {
-        if (static_cast<int32_t>(now - s_landings[i].time) >= 0) {
-            s_now.push_back(s_landings[i]);
+        const int32_t past = static_cast<int32_t>(now - s_landings[i].time);
+
+        if (past >= 0) {
+            if (past <= kStaleMs) {
+                s_now.push_back(s_landings[i]);
+            }
+
             s_landings[i] = s_landings.back();
             s_landings.pop_back();
         }
@@ -244,6 +251,18 @@ void UnitLoose::Drop(CGUnit_C* unit, CM2Model* model, const C3Vector& push) {
 void UnitLoose::Shove(CM2Model* model) {
     Land();
 
+    if (s_now.empty()) {
+        return;
+    }
+
+    uint32_t bodies, particles;
+    float size, age, away;
+    model->m_ragdoll->Describe(bodies, particles, size, age, away);
+
+    if (age < kFreshAge) {
+        return;
+    }
+
     for (const Landing& landing : s_now) {
         const C3Vector at(model->m_worldTransform.d0, model->m_worldTransform.d1, model->m_worldTransform.d2);
         const float body = Strength(landing, at);
@@ -320,14 +339,26 @@ void UnitLoose::OnSpellGo(const SpellRec* spell, const PendingSpellCastData& dat
         }
     }
 
-    if (radius < kMinRadius || delay > 10000 || s_landings.size() >= kMaxLandings) {
+    if (radius < kMinRadius || delay > 10000) {
         return;
     }
 
     const uint32_t now = FrameTime::s_curTimeMs;
 
+    // Without a body in view nobody takes them away (Land).
+    for (size_t i = s_landings.size(); i-- > 0;) {
+        if (static_cast<int32_t>(now - s_landings[i].time) > kStaleMs) {
+            s_landings[i] = s_landings.back();
+            s_landings.pop_back();
+        }
+    }
+
+    if (s_landings.size() >= kMaxLandings) {
+        return;
+    }
+
     if (data.m_castFlags & 0x1) {
-        // Blizzard, Rain of Fire: a spell cast by another one, every second. The first one shoves, or the dead would
+        // Blizzard, Rain of Fire, Magma Totem: a spell cast by another one, every second or two. The first one shoves, or the dead would
         // hop for as long as it rains.
         bool tick = false;
 
