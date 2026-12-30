@@ -9,6 +9,7 @@
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
+#include "Engine/Source/Model2/M2LooseItem.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
 #include "WoW/Source/Object/Movement.h"
@@ -27,7 +28,7 @@
 
 namespace {
 
-constexpr uint32_t kMaxActive = 10;         // bodies still moving at once; further deaths play the animation
+constexpr uint32_t kMaxActive = 10;         // bodies still moving at once, at full physics; further deaths play the animation
 constexpr float kMaxDistance = 70.0f;       // yd from the camera
 constexpr uint32_t kPendingMs = 2000;
 constexpr uint32_t kBlowMs = 1000;
@@ -101,10 +102,20 @@ float Tune(const char* name, float value) {
     return value;
 }
 
-bool Enabled() {
-    return s_ragdollDeaths && s_ragdollDeaths->m_intValue != 0;
+// The Death Physics slider: 0 = off, 1 = all of it.
+float Level() {
+    return s_ragdollDeaths ? std::clamp(s_ragdollDeaths->m_floatValue, 0.0f, 1.0f) : 0.0f;
 }
 
+bool Enabled() {
+    return Level() > 0.0f;
+}
+
+}
+
+uint32_t UnitRagdoll::Share(uint32_t most) {
+    const float level = Level();
+    return level > 0.0f ? std::max(static_cast<uint32_t>(ceilf(static_cast<float>(most) * level - 0.001f)), 1u) : 0;
 }
 
 bool UnitRagdoll::Ground(const C3Vector& pos, float up, float down, float* height) {
@@ -193,7 +204,7 @@ bool TakePending(const WOWGUID& guid, Pending* taken) {
 }
 
 bool CanStart(CGUnit_C* unit, CM2Model* model) {
-    if (CM2Ragdoll::ActiveCount() >= kMaxActive || unit->m_mountModel || model->m_attachParent || !model->IsLoaded(0, 0)) {
+    if (CM2Ragdoll::ActiveCount() >= UnitRagdoll::Share(kMaxActive) || unit->m_mountModel || model->m_attachParent || !model->IsLoaded(0, 0)) {
         return false;
     }
 
@@ -319,7 +330,7 @@ int32_t Script_QaRagdollThrow(lua_State* L) {
 
 void UnitRagdoll::RegisterCVars() {
     if (!s_ragdollDeaths) {
-        s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: 1 = units die as limp bodies, 0 = the death animation", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+        s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: how many limp bodies and dropped weapons may move at once: 1 = 10 and 16, 0.5 = half of that, 0 = none, the death animation only", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
         s_ragdollTune = CVar::Register("ragdollTune", "Claude RAGDOLL: tuning for the next bodies, name=value pairs separated by commas (bend, fold, drag, friction, leash, radius, topple, push, lift); empty = the defaults", 0, "", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
 }
@@ -447,6 +458,8 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         anchor = unit->GetPosition();
     }
 
+    CM2Ragdoll::SetFrameRays(Share(CM2Ragdoll::kFrameRays));
+    CM2LooseItem::SetFrameRays(Share(CM2LooseItem::kFrameRays));
     UnitLoose::Shove(model);
     model->m_ragdoll->Step(elapsed, anchor);
     model->m_ragdoll->MoveLabel(elapsed);
