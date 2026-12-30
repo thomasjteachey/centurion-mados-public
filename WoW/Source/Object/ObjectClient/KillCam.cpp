@@ -301,8 +301,8 @@ void TakeSample(CGPlayer_C* player, uint32_t now) {
         looking.found.resize(kMaxUnits);
     }
 
-    for (const Near& near : looking.found) {
-        CGUnit_C* unit = Unit(near.guid);
+    for (const Near& nearby : looking.found) {
+        CGUnit_C* unit = Unit(nearby.guid);
         CM2Model* root = unit ? unit->GetObjectModel() : nullptr;
 
         if (!root || !root->IsLoaded(0, 0) || !unit->m_worldModel->IsLoaded(0, 0)) {
@@ -319,7 +319,7 @@ void TakeSample(CGPlayer_C* player, uint32_t now) {
         }
 
         UnitSample taken;
-        taken.guid = near.guid;
+        taken.guid = nearby.guid;
         taken.root = root->m_worldTransform;
         taken.alpha = unit->m_alpha * (1.0f / 255.0f);      // without m_alphaScale: that one is the camera's nearness
         taken.height = unit->m_movementData.m_collisionHeight;
