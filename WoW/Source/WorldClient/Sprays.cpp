@@ -1137,6 +1137,64 @@ int32_t Script_FindIcons(lua_State* L) {
     return 1;
 }
 
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+// Self-test harness only. MadosQASprayRay(yaw, yards) -> x, y, z, nx, ny, nz of what a level ray from the player's
+// head meets, the normal only where paint would stay.
+int32_t Script_QaRay(lua_State* L) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    const float yaw = static_cast<float>(luaL_checknumber(L, 1));
+    if (!player) {
+        return 0;
+    }
+    C3Vector head = player->GetPosition();
+    head.z += 1.9f;
+    const C3Vector dir(cosf(yaw), sinf(yaw), 0.0f);
+    C3Vector hit;
+    float t = 1.0f;
+    if (!World::Intersect(head, head + dir * static_cast<float>(luaL_checknumber(L, 2)), &hit, &t, kIntersect, nullptr)) {
+        return 0;
+    }
+    lua_pushnumber(L, hit.x);
+    lua_pushnumber(L, hit.y);
+    lua_pushnumber(L, hit.z);
+    C3Vector normal;
+    if (!SurfaceNormal(hit, dir, normal)) {
+        return 3;
+    }
+    lua_pushnumber(L, normal.x);
+    lua_pushnumber(L, normal.y);
+    lua_pushnumber(L, normal.z);
+    return 6;
+}
+
+// MadosQASprayInfo(n) -> what the nth spray here is and what it was cut from, as text; nil after the last.
+int32_t Script_QaInfo(lua_State* L) {
+    const size_t n = static_cast<size_t>(luaL_checknumber(L, 1));
+    if (n < 1 || n > s_sprays.size()) {
+        return 0;
+    }
+    const Spray& spray = *s_sprays[n - 1];
+    char text[1000];
+    int length = snprintf(text, sizeof(text), "id %u mine %d picture %u at %.2f %.2f %.2f normal %.2f %.2f %.2f turn %.2f left %.1f s cover %.2f, %zu vertices",
+        spray.id, spray.mine, spray.picture, spray.at.x, spray.at.y, spray.at.z, spray.normal.x, spray.normal.y, spray.normal.z, spray.turn,
+        static_cast<int32_t>(spray.end - FrameTime::s_curTimeMs) / 1000.0f, spray.mesh.cover, spray.mesh.vertices.size());
+    for (const Piece& piece : spray.mesh.pieces) {
+        if (length < 900) {
+            length += snprintf(text + length, sizeof(text) - length, "; %s group %d light %u%s%s%s, %u faces", piece.def ? "building" : "terrain", piece.group, piece.lighting,
+                piece.interiorShadow ? " indoor shadow" : "", piece.outsideFog ? "" : " indoor fog", piece.unified ? " unified" : "", piece.count / 3);
+        }
+    }
+    lua_pushstring(L, text);
+    return 1;
+}
+
+// MadosQASpraySend(text): what a client that does not keep to the rules could send.
+int32_t Script_QaSend(lua_State* L) {
+    Send(luaL_checkstring(L, 1));
+    return 0;
+}
+#endif
+
 const struct {
     const char* name;
     int32_t (*function)(lua_State*);
@@ -1146,6 +1204,11 @@ const struct {
     { "CenturionSprays_GetPicture", &Script_GetPicture },
     { "CenturionSprays_GetCounts", &Script_GetCounts },
     { "CenturionSprays_FindIcons", &Script_FindIcons },
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    { "MadosQASprayRay", &Script_QaRay },
+    { "MadosQASprayInfo", &Script_QaInfo },
+    { "MadosQASpraySend", &Script_QaSend },
+#endif
 };
 }
 
