@@ -69,6 +69,7 @@ constexpr int32_t NOWHERE = -2;
 constexpr float FOV = 0.95f;
 constexpr float CAMERA_NEAREST = 4.5f;
 constexpr float CAMERA_FARTHEST = 10.5f;    // the room is built to be seen from no farther
+constexpr float CAMERA_SIDE = 1.0f;
 constexpr float FEET = 0.15f;               // of the screen's height, from the bottom
 constexpr float HEAD = 0.76f;
 constexpr float LIST_WIDTH = 0.335f;        // of the character list on the right, in screen heights
@@ -119,6 +120,7 @@ float s_spacing = SPACING;
 float s_tallest = 2.0f;
 float s_petAlpha = 1.0f;
 float s_cameraDistance = 0.0f;
+float s_cameraSide = 0.0f;                  // to the right of the front place
 uint32_t s_lastTime;
 CCamera* s_camera;
 CVar* s_group;
@@ -199,7 +201,7 @@ float Towards(float value, float target, float step) {
 // Everybody in the rows looks at the camera, a little less than all the way.
 float PlaceFacing(int32_t place) {
     const Spot spot = PlaceSpot(place);
-    return std::atan2(-spot.y, s_cameraDistance - spot.x) * 0.7f;
+    return std::atan2(-s_cameraSide - spot.y, s_cameraDistance - spot.x) * 0.7f;
 }
 
 Spot OnCurve(const Spot (&p)[4], float t) {
@@ -423,22 +425,37 @@ float HalfHeight(float aspect) {
     return std::tan(0.5f * FOV / std::sqrt(1.0f + aspect * aspect));
 }
 
-// Near enough for the tallest to fill the screen, far enough for everybody to be left of the character list.
-float WantedDistance() {
+// Near enough for the tallest to fill the screen, far enough for everybody to be left of the character list. A group too
+// wide for that is seen from a step to the right, which moves it to the left of the picture.
+void WantedCamera(float& distance, float& side) {
     const float aspect = ScreenAspect();
     const float halfHeight = HalfHeight(aspect);
     const float halfWidth = halfHeight * aspect;
-    float distance = s_tallest / (2.0f * halfHeight * (HEAD - FEET));
+    const float right = halfWidth * (1.0f - 2.0f * LIST_WIDTH / aspect);
+    const float left = halfWidth * 0.95f;
+    distance = s_tallest / (2.0f * halfHeight * (HEAD - FEET));
 
     for (const Actor& actor : s_actors) {
         if (actor.place >= 0) {
             const Spot spot = PlaceSpot(actor.place);
-            const float room = spot.y < 0.0f ? 1.0f - 2.0f * LIST_WIDTH / aspect : 0.93f;
-            distance = std::max(distance, (std::fabs(spot.y) + actor.radius) / (halfWidth * room) + spot.x);
+            distance = std::max(distance, (std::fabs(spot.y) + actor.radius) / (spot.y < 0.0f ? right : left) + spot.x);
         }
     }
 
-    return std::clamp(distance, CAMERA_NEAREST, CAMERA_FARTHEST);
+    distance = std::clamp(distance, CAMERA_NEAREST, CAMERA_FARTHEST);
+    side = 0.0f;
+    float most = CAMERA_SIDE;
+
+    for (const Actor& actor : s_actors) {
+        if (actor.place >= 0) {
+            const Spot spot = PlaceSpot(actor.place);
+            const float depth = distance - spot.x;
+            side = std::max(side, actor.radius - spot.y - right * depth);
+            most = std::min(most, left * depth - spot.y - actor.radius);
+        }
+    }
+
+    side = std::clamp(side, 0.0f, std::max(0.0f, most));
 }
 
 struct View {
@@ -470,8 +487,8 @@ void AimCamera() {
     CameraSetFloat(s_camera, 4, FOV);
     CameraSetFloat(s_camera, 3, 0.25f * unit);
     CameraSetFloat(s_camera, 2, 300.0f * unit);
-    CameraSetCoord(s_camera, 7, C3Vector(view.eyeX * unit, 0.0f, view.eyeZ * unit));
-    CameraSetCoord(s_camera, 8, C3Vector((view.eyeX - 5.0f * std::cos(view.pitch)) * unit, 0.0f, (view.eyeZ + 5.0f * std::sin(view.pitch)) * unit));
+    CameraSetCoord(s_camera, 7, C3Vector(view.eyeX * unit, -s_cameraSide * unit, view.eyeZ * unit));
+    CameraSetCoord(s_camera, 8, C3Vector((view.eyeX - 5.0f * std::cos(view.pitch)) * unit, -s_cameraSide * unit, (view.eyeZ + 5.0f * std::sin(view.pitch)) * unit));
 
     if (frame->m_camera != s_camera) {
         frame->SetCamera(s_camera);
@@ -486,7 +503,7 @@ float Project(float x, float y, float z, float& screenX, float& screenY) {
     const float ahead = view.eyeX - x;
     const float up = z - view.eyeZ;
     const float depth = std::max(0.1f, ahead * std::cos(view.pitch) + up * std::sin(view.pitch));
-    screenX = 0.5f - 0.5f * y / (depth * halfHeight * aspect);
+    screenX = 0.5f - 0.5f * (y + s_cameraSide) / (depth * halfHeight * aspect);
     screenY = 0.5f + 0.5f * (up * std::cos(view.pitch) - ahead * std::sin(view.pitch)) / (depth * halfHeight);
     return depth;
 }
@@ -513,7 +530,7 @@ void FirstLayout(int32_t front) {
     }
 
     // Room for the two broadest side by side, whoever ends up where.
-    s_spacing = std::clamp(widest[0] + widest[1] + 0.2f, 1.25f, 1.85f);
+    s_spacing = std::clamp(widest[0] + widest[1] + 0.05f, 1.25f, 1.8f);
 
     std::vector<bool> group;
     ChooseGroup(front, group);
@@ -533,7 +550,7 @@ void FirstLayout(int32_t front) {
         s_actors[others[i]].place = static_cast<int32_t>(i);
     }
 
-    s_cameraDistance = WantedDistance();
+    WantedCamera(s_cameraDistance, s_cameraSide);
     s_petAlpha = 1.0f;
 
     for (Actor& actor : s_actors) {
@@ -909,7 +926,13 @@ void CharacterRoster::Idle() {
     }
 
     ShowPet(elapsed);
-    s_cameraDistance += (WantedDistance() - s_cameraDistance) * (1.0f - std::exp(-4.0f * elapsed));
+
+    float distance;
+    float side;
+    WantedCamera(distance, side);
+    const float part = 1.0f - std::exp(-4.0f * elapsed);
+    s_cameraDistance += (distance - s_cameraDistance) * part;
+    s_cameraSide += (side - s_cameraSide) * part;
     AimCamera();
 }
 
