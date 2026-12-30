@@ -2,8 +2,8 @@
 
 namespace CenturionClient {
 
-// Claude ROSTER: the scripts' part of CharacterRoster.cpp: the room's light and sound, choosing a character in the
-// scene, and the button that goes back to one.
+// Claude ROSTER: the scripts' part of CharacterRoster.cpp: the light and sound of each place, and choosing a character
+// in the scene.
 inline constexpr char CharacterRosterScript[] = R"lua(
 -- Down and away from the camera: the soft light of the room, the main light from the front, a rim from the flag.
 RaceLights.FLAGROOMHORDE = {
@@ -16,10 +16,28 @@ RaceLights.FLAGROOMALLIANCE = {
     {1, 0, -0.68, 0.42, -0.60, 1.0, 0.00, 0.00, 0.00, 1.0, 0.76, 0.74, 0.70},
     {1, 0,  0.80, 0.45, -0.40, 1.0, 0.00, 0.00, 0.00, 1.0, 0.12, 0.26, 0.48},
 }
-CharModelGlowInfo.FLAGROOMHORDE = 0.15
-CharModelGlowInfo.FLAGROOMALLIANCE = 0.15
-GlueAmbienceTracks.FLAGROOMHORDE = GlueAmbienceTracks.ORC
-GlueAmbienceTracks.FLAGROOMALLIANCE = GlueAmbienceTracks.NIGHTELF
+RaceLights.GROUPTWINPEAKSHORDE = RaceLights.FLAGROOMHORDE
+RaceLights.GROUPTWINPEAKSALLIANCE = RaceLights.FLAGROOMALLIANCE
+-- Outdoors: the sky, the sun from the left (behind clouds in Gilneas), and what the ground throws back.
+RaceLights.GROUPARATHIHORDE = {
+    {1, 0,  0.00, 0.00, -1.00, 1.0, 0.40, 0.42, 0.44, 1.0, 0.00, 0.00, 0.00},
+    {1, 0, -0.60, 0.50, -0.70, 1.0, 0.00, 0.00, 0.00, 1.0, 0.92, 0.86, 0.72},
+    {1, 0,  0.80, 0.20, -0.45, 1.0, 0.00, 0.00, 0.00, 1.0, 0.24, 0.28, 0.22},
+}
+RaceLights.GROUPARATHIALLIANCE = RaceLights.GROUPARATHIHORDE
+RaceLights.GROUPGILNEASHORDE = {
+    {1, 0,  0.00, 0.00, -1.00, 1.0, 0.40, 0.42, 0.46, 1.0, 0.00, 0.00, 0.00},
+    {1, 0, -0.60, 0.50, -0.70, 1.0, 0.00, 0.00, 0.00, 1.0, 0.62, 0.64, 0.68},
+    {1, 0,  0.80, 0.20, -0.45, 1.0, 0.00, 0.00, 0.00, 1.0, 0.20, 0.22, 0.28},
+}
+RaceLights.GROUPGILNEASALLIANCE = RaceLights.GROUPGILNEASHORDE
+
+for _, room in ipairs({"FLAGROOM", "GROUPARATHI", "GROUPGILNEAS", "GROUPTWINPEAKS"}) do
+    CharModelGlowInfo[room .. "HORDE"] = 0.15
+    CharModelGlowInfo[room .. "ALLIANCE"] = 0.15
+    GlueAmbienceTracks[room .. "HORDE"] = GlueAmbienceTracks.ORC
+    GlueAmbienceTracks[room .. "ALLIANCE"] = GlueAmbienceTracks.NIGHTELF
+end
 
 local name = CharacterSelectUI:CreateFontString("CharacterGroupName", "OVERLAY", "GlueFontNormal")
 name:Hide()
@@ -61,32 +79,6 @@ function CharacterSelectFrame_OnUpdate()
     else
         name:Hide()
     end
-end
-
-local switch = CreateFrame("Button", "CharacterGroupButton", CharacterSelectUI, "GlueButtonSmallTemplate")
-switch:SetWidth(150)
-switch:SetHeight(35)
-switch:SetPoint("BOTTOMLEFT", CharacterSelectUI, "BOTTOMLEFT", 30, 62)
-switch:Hide()
-
-local function DrawSwitch()
-    local choice, group = GetCharacterGroup()
-    switch:SetText(group and "Show One" or "Show All")
-    if choice then switch:Show() else switch:Hide() end
-end
-
-switch:SetScript("OnClick", function()
-    local _, group = GetCharacterGroup()
-    PlaySound("igMainMenuOptionCheckBoxOn")
-    SetCharacterGroup(not group)
-    CharacterSelect_SelectCharacter(CharacterSelect.selectedIndex, 1)
-    DrawSwitch()
-end)
-
-local stockUpdateCharacterList = UpdateCharacterList
-function UpdateCharacterList()
-    stockUpdateCharacterList()
-    DrawSwitch()
 end
 )lua";
 
