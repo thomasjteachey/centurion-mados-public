@@ -514,6 +514,12 @@ int32_t Script_QaMovement(lua_State* L) {
     return 7;
 }
 
+// MadosQAMountFlipOdds(n): one mounted jump in n flips, for a character with Acrobatics.
+int32_t Script_QaMountFlipOdds(lua_State* L) {
+    UnitMountFlip::SetOdds(static_cast<uint32_t>(lua_tonumber(L, 1)));
+    return 0;
+}
+
 // MadosQAAnimation([unit]) -> the animation ids of the whole body and of the upper body (-1: none of its own), the
 // shapeshift form, how far round an Acrobatics flip has the mount (0 to 1). MadosQAAnimation(unit, id) also plays that animation, as a spell or a swing would.
 int32_t Script_QaAnimation(lua_State* L) {
@@ -598,6 +604,7 @@ void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("MadosQASecure", &Script_QaSecure);
     FrameScript_RegisterFunction("MadosQAMovement", &Script_QaMovement);
     FrameScript_RegisterFunction("MadosQAAnimation", &Script_QaAnimation);
+    FrameScript_RegisterFunction("MadosQAMountFlipOdds", &Script_QaMountFlipOdds);
 #endif
 }
 
@@ -611,6 +618,7 @@ void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("MadosQASecure");
     FrameScript_UnregisterFunction("MadosQAMovement");
     FrameScript_UnregisterFunction("MadosQAAnimation");
+    FrameScript_UnregisterFunction("MadosQAMountFlipOdds");
 #endif
 }
 

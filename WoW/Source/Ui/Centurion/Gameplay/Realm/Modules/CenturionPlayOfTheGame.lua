@@ -6,6 +6,9 @@
 -- behind the picture. Nobody has to wait for them: Show Scoreboard, Escape and Leave Battleground are there from the
 -- first moment on, and when the play itself is slow to arrive the card just gives way to them.
 --
+-- While the play is seen the mouse, its wheel and a gamepad move its camera, as they do in the game; the client does that
+-- by itself once the clicks go through to the world.
+--
 -- Options > Interface > Battlegrounds: "Play of the Game" (CVar playOfTheGame, on by default).
 
 if ( not CenturionPlayOfTheGame ) then
@@ -62,7 +65,7 @@ local LINES = {
 	function(amount) return "Healed " .. Number(amount) .. " damage"; end,
 };
 
-local frame, black, card, caption;
+local frame, black, card, caption, hint;
 local phase;                -- "card", "play" or "closing"
 local skipped;              -- the player has moved on: only the black is left, behind the interface
 local leaving;              -- seconds of black left once it is over
@@ -111,6 +114,7 @@ local function Skip()
 	skipped = true;
 	card:Hide();
 	caption:Hide();
+	frame:EnableMouse(true);
 	frame.scores:Hide();
 	frame.leave:Hide();
 	frame:SetFrameStrata("BACKGROUND");
@@ -128,9 +132,12 @@ local function Build()
 	frame = CreateFrame("Frame", "CenturionPlayOfTheGameFrame");
 	frame:SetAllPoints(WorldFrame);
 	frame:SetFrameStrata("FULLSCREEN_DIALOG");
-	frame:EnableMouse(true);            -- the world behind it is not the one the player is in
 	frame:EnableMouseWheel(true);
-	frame:SetScript("OnMouseWheel", function() end);
+	frame:SetScript("OnMouseWheel", function(self, delta)
+		if ( phase == "play" and not skipped ) then
+			(delta > 0 and CameraZoomIn or CameraZoomOut)(1);      -- whatever the wheel is bound to
+		end
+	end);
 	frame:Hide();
 
 	black = frame:CreateTexture(nil, "BACKGROUND");
@@ -139,6 +146,10 @@ local function Build()
 
 	card = Words(frame, 44, "", 0, 60);
 	caption = Words(frame, 26, "LEFT", 60, 150);
+
+	hint = caption:CreateFontString(nil, "OVERLAY", "GameFontHighlight");
+	hint:SetPoint("BOTTOM", frame, "BOTTOM", 0, 24);
+	hint:SetText("Drag to look around, scroll to zoom");
 
 	frame.scores = Button("CenturionPlayOfTheGameSkip", "Show Scoreboard", -92, Skip);
 	frame.leave = Button("CenturionPlayOfTheGameLeave", LEAVE_BATTLEGROUND or "Leave Battleground", 92, function()
@@ -169,6 +180,8 @@ local function Begin()
 	frame:SetFrameStrata("FULLSCREEN_DIALOG");
 	frame:SetScale(UIParent:GetScale());
 	frame.dark = 0;
+	frame:EnableMouse(true);            -- the world behind it is not the one the player is in
+	hint:Show();
 	phase, skipped, leaving = "card", nil, nil;
 	UIParent:Hide();
 	SetUIVisibility(false);
@@ -176,9 +189,12 @@ local function Begin()
 end
 
 -- The card comes with the black and gives way to the caption with it; the black at the end has neither.
-local function Paint(dark)
+local function Paint(dark, moved)
 	if ( phase == "card" and dark < frame.dark ) then
 		phase = "play";
+		if ( not skipped ) then
+			frame:EnableMouse(false);       -- to the camera
+		end
 	elseif ( phase == "play" and dark > frame.dark ) then
 		phase = "closing";
 	end
@@ -186,6 +202,9 @@ local function Paint(dark)
 	black:SetAlpha(dark);
 	card:SetAlpha(phase == "closing" and 0 or dark);
 	caption:SetAlpha(phase == "card" and 0 or 1 - dark);
+	if ( moved ) then
+		hint:Hide();        -- they know
+	end
 end
 
 -- Whatever it was in the middle of, everything is as it was before.
@@ -213,7 +232,7 @@ watcher:SetScript("OnEvent", function(self, event)
 end);
 
 watcher:SetScript("OnUpdate", function(self, elapsed)
-	local state, dark = CenturionPlayOfTheGame("state");
+	local state, dark, moved = CenturionPlayOfTheGame("state");
 	if ( state == "playing" ) then
 		if ( not frame or not frame:IsShown() or leaving ) then
 			Begin();
@@ -221,7 +240,7 @@ watcher:SetScript("OnUpdate", function(self, elapsed)
 			Skip();         -- Escape or Alt-Z brought it back: that is what they are for
 		end
 		if ( frame and frame:IsShown() ) then
-			Paint(dark);
+			Paint(dark, moved);
 		end
 	elseif ( leaving ) then
 		leaving = leaving - elapsed;
@@ -251,5 +270,5 @@ end);
 if ( CenturionOptions ) then
 	local section = CenturionOptions.Section(CenturionMatchOptionsPanel, "match");
 	section:CVarCheck("CenturionPlayOfTheGameCheck", "playOfTheGame", "Play of the Game",
-		"When a battleground or arena ends, see its best moment once more before the final scores. You can skip it at any time.");
+		"When a battleground or arena ends, see its best moment once more before the final scores. You can look around in it with the mouse, and skip it at any time.");
 end
