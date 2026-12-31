@@ -58,6 +58,7 @@ end
 
 local function Dress()
     local model = window.model
+    model:SetPosition(0, 0, 0)      -- SetUnit places the camera by where the model stands then
     model:SetUnit("player")
     model:SetFacing(model.facing)
     model:SetPosition(model.zoom, 0, model.height)
@@ -199,6 +200,10 @@ local function MakeWindow()
     })
     ground:SetBackdropColor(0.16, 0.17, 0.2, 1)
     ground:SetBackdropBorderColor(0.5, 0.5, 0.5)
+    local wall = ground:CreateTexture(nil, "BORDER")        -- the tooltip's own background lets the world through
+    wall:SetPoint("TOPLEFT", 4, -4)
+    wall:SetPoint("BOTTOMRIGHT", -4, 4)
+    wall:SetTexture(0.12, 0.125, 0.15, 1)
 
     local model = CreateFrame("PlayerModel", "CenturionGearPaintModel", ground)
     -- Its own size, not two corners: without one a model frame answers GetWidth and GetHeight with the size of
