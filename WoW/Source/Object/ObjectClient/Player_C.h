@@ -28,8 +28,9 @@ struct InspectItem {
     /* 0000 */ WOWGUID m_creator;
     /* 0008 */ int32_t m_itemId;
     /* 000C */ int32_t m_enchants [12];
-    /* 003C */ int16_t m_randomPropertiesId;
-    /* 003E */ uint16_t m_flags;
+    // 16 bits in the 3.3.5 client; a rerolled piece of rolled gear (RolledGearTable.h) needs 32
+    int32_t m_randomPropertiesId;
+    uint16_t m_flags;
     /* 0040 */ uint32_t m_propertySeed;
     /* 0044 */ uint32_t unused_0044;
 };

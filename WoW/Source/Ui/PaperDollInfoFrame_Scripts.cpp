@@ -18,6 +18,7 @@
 #include "WoW/Source/DB/Rec/ItemSubClassRec.h"
 #include "WoW/Source/Object/Item.h"
 #include "WoW/Source/Ui/GameUI.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/Object/ObjectClient/GuildStats_C.h"
 #include <cstdlib>
@@ -852,7 +853,9 @@ static int32_t Script_GetInventoryItemLink(lua_State* L) {
             ItemStats_C* stats = g_itemDBCache.GetRecord(inspected->m_itemId, none, nullptr, nullptr, false);
 
             if (stats) {
-                lua_pushstring(L, CGTooltip::CreateItemLink(inspected->m_itemId, stats->m_quality, inspected->m_enchants[0], &inspected->m_enchants[2], static_cast<uint16_t>(inspected->m_randomPropertiesId), inspected->m_propertySeed));
+                // Centurion: rolled gear needs all 32 bits, the cut to 16 is the original's
+                int32_t randomPropertiesId = RolledGear::IsRolled(inspected->m_itemId) ? inspected->m_randomPropertiesId : static_cast<uint16_t>(inspected->m_randomPropertiesId);
+                lua_pushstring(L, CGTooltip::CreateItemLink(inspected->m_itemId, stats->m_quality, inspected->m_enchants[0], &inspected->m_enchants[2], randomPropertiesId, inspected->m_propertySeed));
                 return 1;
             }
         }

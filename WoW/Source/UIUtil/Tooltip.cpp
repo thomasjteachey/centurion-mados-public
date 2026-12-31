@@ -4192,7 +4192,7 @@ static void AddRolledGearLines(CGTooltip* tooltip, int32_t itemId, int32_t seed)
         return;
     }
 
-    if (seed > 0) {
+    if (seed) {
         RolledGear::Totals totals;
         RolledGear::AddItem(itemId, seed, totals);
 
