@@ -905,7 +905,7 @@ int32_t CMovement_C::UpdateTransportStatus(WOWGUID transport, uint8_t seat) {
 void CMovement_C::SetUpdateInfo(uint32_t time, const CClientMoveUpdate* update, int32_t activePlayer) {
     this->m_airJumpPhase = AirJumpPhase::Ready;
     this->m_wyvernFlip = false;
-    this->m_moonkinFlap = false;
+    this->m_tookOff = false;
     this->m_walkSpeed = update->m_walkSpeed;
     this->m_runSpeed = update->m_runSpeed;
     this->m_runBackSpeed = update->m_runBackSpeed;
@@ -1891,7 +1891,7 @@ void CMovement_C::Launch(const C2Vector& direction, float speed, float verticalS
     if (this->m_airJumpPhase != AirJumpPhase::Used) {
         this->m_airJumpPhase = AirJumpPhase::Forced;
     }
-    this->m_moonkinFlap = false;
+    this->m_tookOff = false;
     if (this->m_flags & MOVEMENTFLAG_SWIMMING) {
         this->StopSwim();
     } else if (this->m_flags & MOVEMENTFLAG_FLYING) {
@@ -4495,7 +4495,7 @@ void CMovement_C::CallMoveEventHandlers(uint32_t time, uint32_t remaining, uint3
 
     if (!(this->m_flags & MOVEMENTFLAG_FALLING)) {
         this->m_airJumpPhase = AirJumpPhase::Ready;
-        this->m_moonkinFlap = false;
+        this->m_tookOff = false;
     }
 
     if ((this->m_flags & MOVEMENTFLAG_FALLING) || !(oldFlags & MOVEMENTFLAG_FALLING) || !this->m_unit->OnCollideFallLandNotify(time, oldFlags, oldFlags2, jumping)) {
@@ -5681,7 +5681,7 @@ void CMovement_C::Teleport(WOWGUID transport, const C3Vector& position, float fa
 
     this->m_airJumpPhase = AirJumpPhase::Ready;
     this->m_wyvernFlip = false;
-    this->m_moonkinFlap = false;
+    this->m_tookOff = false;
     this->CMovementShared::Teleport(position, facing, removeSpline);
     this->RemoveFromMoversList(1);
 
@@ -5777,7 +5777,7 @@ int32_t CMovement_C::UpdateStatusInternal(uint32_t time, const CMovementStatus& 
         this->UpdateFallState(status);
     } else {
         this->m_airJumpPhase = AirJumpPhase::Ready;
-        this->m_moonkinFlap = false;
+        this->m_tookOff = false;
         this->CalcDirection(0);
 
         if (oldFlags & 0x1000) {
@@ -6486,7 +6486,7 @@ bool CMovement_C::JumpFromInput() {
 
     if (this->Jump(1)) {
         this->m_airJumpPhase = AirJumpPhase::Ready;
-        this->m_moonkinFlap = false;
+        this->m_tookOff = false;
         if (this->m_unit->IsActivePlayer() && this->m_unit->IsActiveMover() &&
             this->m_unit->HasAuraBySpellId(CenturionMovement::WyvernLeapAura)) {
             CenturionMovement::PrepareAirJump(ClntObjMgrGetMapID(), this->m_position);
