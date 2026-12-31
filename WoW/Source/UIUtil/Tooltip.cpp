@@ -4177,11 +4177,9 @@ static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32
     }
 }
 
-// Centurion: what a piece of rolled gear rolled, and where it does nothing
+// Centurion: what a piece of rolled gear rolled
 static void AddRolledGearLines(CGTooltip* tooltip, int32_t itemId, int32_t seed) {
     const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
-    uint32_t shade = RolledGear::Color(RolledGear::RarityOf(itemId));
-    const CImVector& rolledColor = *reinterpret_cast<const CImVector*>(&shade);
 
     if (RolledGear::RarityOf(itemId) == RolledGear::WHITE) {
         return;
@@ -4201,8 +4199,6 @@ static void AddRolledGearLines(CGTooltip* tooltip, int32_t itemId, int32_t seed)
     } else {
         tooltip->AddLine("<Random bonuses>", nullptr, greenColor, greenColor, 0);
     }
-
-    tooltip->AddLine("No bonuses in battlegrounds or arenas", nullptr, rolledColor, rolledColor, 0);
 }
 
 // INLINED
