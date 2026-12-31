@@ -99,9 +99,9 @@ uint8_t KindOf(const CParticleEmitter2* emitter, const CM2Model* model) {
         return 1;
     }
 
-    // Textures put together for the Eternity realm have numbers for a name. In a fire spell what glows is fire, the rest smoke.
-    if (blend != GxBlend_Alpha && !SStrCmpI(name, "mix_", 4)) {
-        return 2;
+    // The Eternity realm's textures seldom say what they show, some are only numbers. In a fire spell what glows is fire.
+    if (!SStrCmpI(model->m_shared->m_fileName, "eternity\\", 9)) {
+        return blend == GxBlend_Alpha || HasAny(name, { "snow", "star", "ember", "dust", "flare" }) ? 1 : 2;
     }
 
     static const char* const kHot[] = { "fire", "flame", "lava", "magma", "explo" };
