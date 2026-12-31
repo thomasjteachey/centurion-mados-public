@@ -10,6 +10,8 @@
 #include <new>
 #include <typeinfo>
 #include <cstring>
+#include <string>
+#include <unordered_set>
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
@@ -56,6 +58,7 @@
 #include "WoW/Source/Object/CMoveSpline.h"
 #include "WoW/Source/Object/CreatureStats.h"
 #include "WoW/Source/Object/Object.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/Object/ObjectClient/Corpse_C.h"
 #include "WoW/Source/Object/ObjectClient/Effect_C.h"
 #include "WoW/Source/Object/ObjectClient/GameObject_C.h"
@@ -574,6 +577,14 @@ int32_t PetNameChangeHandler(WOWGUID guid, uint32_t fieldOffset, uint32_t fieldS
 
     if (unit) {
         unit->GetUnitName(nullptr, 1);
+
+        // Centurion: a monster got its rarity, or lost it, before our eyes
+        if (RolledGear::IsMonster(unit->m_unit->m_unitFieldPetNameTimestamp) || (oldValue && RolledGear::IsMonster(*static_cast<const uint32_t*>(oldValue)))) {
+            unit->DestroyNamePlate();
+            CGGameUI::UnitNameUpdate(guid);
+            Script_SendUnitSignal(guid, SCRIPT_EVENT_UNIT_CLASSIFICATION_CHANGED);
+            return 1;
+        }
 
         const WOWGUID* owner = unit->m_unit->m_unitFieldCharmedby ? &unit->m_unit->m_unitFieldCharmedby : &unit->m_unit->m_unitFieldSummonedby;
 
@@ -6406,7 +6417,14 @@ uint32_t CGUnit_C::GetCreatureClassification() const {
         return 0;
     }
 
-    return this->m_creatureCacheEntry->m_rank;
+    uint32_t rank = this->m_creatureCacheEntry->m_rank;
+
+    // Centurion: a monster that rolled a rarity shows as a rare one (4), or a rare elite (2)
+    if (RolledGear::MonsterRarity(this->m_unit->m_unitFieldPetNameTimestamp) != RolledGear::WHITE) {
+        return rank == 1 ? 2 : rank == 0 ? 4 : rank;
+    }
+
+    return rank;
 }
 
 // VERIFY: d337d178 auto
@@ -12207,7 +12225,16 @@ const char* CGUnit_C::GetUnitName(const char** realm, int32_t followOverride) {
             g_petNameCache.GetRecord(this->m_unit->m_unitFieldPetnumber, requester, NameQueryCallback, nullptr, true);
         }
     } else if (this->m_creatureCacheEntry) {
-        return this->m_creatureCacheEntry->m_name[0];
+        const char* name = this->m_creatureCacheEntry->m_name[0];
+        uint32_t monster = this->m_unit->m_unitFieldPetNameTimestamp;
+
+        // Centurion: "Swift Vampiric Defias Thug". Callers keep the pointer, so each name is kept once and for good.
+        if (name && RolledGear::MonsterRarity(monster) != RolledGear::WHITE) {
+            static std::unordered_set<std::string> s_monsterNames;
+            return s_monsterNames.insert(RolledGear::MonsterName(monster, name)).first->c_str();
+        }
+
+        return name;
     }
 
     const char* text = FrameScript_GetText("UNKNOWNOBJECT", -1, GENDER_NOT_APPLICABLE);
