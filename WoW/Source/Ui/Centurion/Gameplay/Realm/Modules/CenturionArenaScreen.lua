@@ -1,0 +1,372 @@
+-- The screen over the Gurubashi Arena: a small bar that says what is on while you are near it, and the window where a
+-- video is queued for gold. The screen, the player and the talk with the realm are in the client
+-- (WorldClient/ArenaScreen.cpp); a realm without a screen shows none of this.
+
+local ROWS, ROW = 8, 18
+local ASK_AFTER = 0.4           -- seconds after the last letter typed
+local LOOK_EVERY = 0.2
+
+local REFUSED = {
+    far = "You are too far from the arena screen.",
+    muted = "You can't queue videos while you are muted.",
+    full = "The queue is full. Try again when a video is over.",
+    long = "That video is too long.",
+    video = "That video can't be shown here.",
+    price = "Somebody was quicker: the price has changed.",
+    gold = "You don't have enough gold.",
+}
+
+local FOUND = {
+    live = "Live streams can't be shown here.",
+    embed = "Its owner does not let it be shown outside YouTube, or it does not exist.",
+    gone = "There is no such video.",
+    slow = "YouTube does not answer. Try again.",
+    browser = "Videos need Windows 10 or 11 with Microsoft Edge WebView2.",
+}
+
+local bar, window
+local found                     -- the video in the window: code, seconds, title
+
+local function Clock(seconds)
+    seconds = math.max(math.floor(seconds), 0)
+    return format("%d:%02d", seconds / 60, seconds % 60)
+end
+
+-- The realm works it out the same way (custom_arena_screen.cpp) and has the last word.
+local function Price(seconds, inFront)
+    local _, _, base, minute, percent = CenturionArenaScreen_GetRules()
+    return math.floor((base + math.floor(minute * seconds / 60)) * (100 + percent * inFront) / 100)
+end
+
+local function Error(text)
+    UIErrorsFrame:AddMessage(text, 1.0, 0.1, 0.1, 1.0)
+end
+
+-- ------------------------------------------------------------------ the window
+
+local function UpdatePrice()
+    local _, count = CenturionArenaScreen_GetState()
+    local longest, most = CenturionArenaScreen_GetRules()
+    window.queue:Disable()
+    window.cost:Hide()
+    if not found then return end
+    local tooLong = found.seconds > longest
+    window.result:SetText(format("%s  |cffffffff(%s)|r", found.title, Clock(found.seconds)))
+    if tooLong then
+        window.note:SetText(format("Too long: videos may last up to %s.", Clock(longest)))
+        return
+    elseif count >= most then
+        window.note:SetText(REFUSED.full)
+        return
+    end
+    found.price = Price(found.seconds, count)
+    window.note:SetText(count == 0 and "Nothing in front of it. Costs:" or format("%d in front of it. Costs:", count))
+    MoneyFrame_Update(window.cost:GetName(), found.price)
+    window.cost:Show()
+    if GetMoney() >= found.price then
+        window.queue:Enable()
+    else
+        window.note:SetText("You don't have enough gold. Costs:")
+    end
+end
+
+local function UpdateList()
+    local _, count, elapsed = CenturionArenaScreen_GetState()
+    FauxScrollFrame_Update(window.scroll, count, ROWS, ROW)
+    local offset = FauxScrollFrame_GetOffset(window.scroll)
+    for i, row in ipairs(window.rows) do
+        local n = offset + i
+        local seconds, title, who, mine = CenturionArenaScreen_GetItem(n)
+        if seconds then
+            row.name:SetText(format("%d. %s", n, title))
+            row.who:SetText(who)
+            row.length:SetText(n == 1 and elapsed > 0 and Clock(seconds - elapsed) or Clock(seconds))
+            local r, g, b = 1, 1, 1
+            if n == 1 then r, g, b = 1, 0.82, 0 elseif mine then r, g, b = 0.4, 1, 0.4 end
+            row.name:SetTextColor(r, g, b)
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    if count == 0 then window.empty:Show() else window.empty:Hide() end
+end
+
+local function Look()
+    found = nil
+    window.asked = nil
+    window.result:SetText("")
+    window.note:SetText("")
+    UpdatePrice()
+    local text = window.address:GetText()
+    if text:match("^%s*$") then return end
+    window.asked = CenturionArenaScreen_Ask(text)
+    window.note:SetText(window.asked and "Looking it up..." or "That is not the address of a YouTube video.")
+end
+
+local function Queue()
+    if not found or not found.price then return end
+    window.queue:Disable()
+    CenturionArenaScreen_Add(found.code, found.seconds, found.price, found.title)
+end
+
+local function Text(parent, font, justify, width, ...)
+    local text = parent:CreateFontString(nil, "ARTWORK", font)
+    text:SetPoint(...)
+    text:SetWidth(width)
+    text:SetHeight(14)
+    text:SetJustifyH(justify)
+    return text
+end
+
+local function MakeWindow()
+    window = CreateFrame("Frame", "CenturionArenaScreenFrame", UIParent)
+    window:SetWidth(460)
+    window:SetHeight(384)
+    window:SetPoint("CENTER", 0, 20)
+    window:SetFrameStrata("DIALOG")
+    window:SetToplevel(true)
+    window:EnableMouse(true)
+    window:SetMovable(true)
+    window:SetClampedToScreen(true)
+    window:RegisterForDrag("LeftButton")
+    window:SetScript("OnDragStart", window.StartMoving)
+    window:SetScript("OnDragStop", window.StopMovingOrSizing)
+    window:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 32,
+        insets = { left = 11, right = 12, top = 12, bottom = 11 },
+    })
+    window:Hide()
+    tinsert(UISpecialFrames, "CenturionArenaScreenFrame")
+
+    local header = window:CreateTexture(nil, "ARTWORK")
+    header:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
+    header:SetWidth(300)
+    header:SetHeight(64)
+    header:SetPoint("TOP", 0, 12)
+    local title = window:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    title:SetPoint("TOP", header, "TOP", 0, -14)
+    title:SetText("Arena Screen")
+    CreateFrame("Button", nil, window, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
+
+    Text(window, "GameFontNormal", "LEFT", 400, "TOPLEFT", 24, -34):SetText("Address of a YouTube video")
+    window.address = CreateFrame("EditBox", "CenturionArenaScreenFrameAddress", window, "InputBoxTemplate")
+    window.address:SetWidth(400)
+    window.address:SetHeight(20)
+    window.address:SetPoint("TOPLEFT", 32, -50)
+    window.address:SetAutoFocus(false)
+    window.address:SetMaxLetters(400)
+    window.address:SetScript("OnTextChanged", function() window.wait = ASK_AFTER end)
+    window.address:SetScript("OnEscapePressed", window.address.ClearFocus)
+    window.address:SetScript("OnEnterPressed", window.address.ClearFocus)
+    window.result = Text(window, "GameFontNormal", "LEFT", 404, "TOPLEFT", 28, -76)
+    window.note = window:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    window.note:SetPoint("TOPLEFT", 28, -99)
+    window.cost = CreateFrame("Frame", "CenturionArenaScreenFrameCost", window, "SmallMoneyFrameTemplate")
+    window.cost:SetPoint("LEFT", window.note, "RIGHT", 6, 0)
+    MoneyFrame_SetType(window.cost, "STATIC")
+    window.queue = CreateFrame("Button", "CenturionArenaScreenFrameQueue", window, "UIPanelButtonTemplate")
+    window.queue:SetWidth(100)
+    window.queue:SetHeight(22)
+    window.queue:SetPoint("TOPRIGHT", -26, -94)
+    window.queue:SetText("Queue it")
+    window.queue:SetScript("OnClick", Queue)
+
+    Text(window, "GameFontNormal", "LEFT", 200, "TOPLEFT", 24, -130):SetText("On the screen")
+    window.scroll = CreateFrame("ScrollFrame", "CenturionArenaScreenFrameScroll", window, "FauxScrollFrameTemplate")
+    window.scroll:SetPoint("TOPLEFT", 24, -148)
+    window.scroll:SetWidth(384)
+    window.scroll:SetHeight(ROWS * ROW)
+    window.scroll:SetScript("OnVerticalScroll", function(self, offset)
+        FauxScrollFrame_OnVerticalScroll(self, offset, ROW, UpdateList)
+    end)
+    window.rows = {}
+    for i = 1, ROWS do
+        local row = CreateFrame("Frame", nil, window)
+        row:SetWidth(384)
+        row:SetHeight(ROW)
+        row:SetPoint("TOPLEFT", 26, -148 - (i - 1) * ROW)
+        row.name = Text(row, "GameFontHighlightSmall", "LEFT", 240, "LEFT", 0, 0)
+        row.who = Text(row, "GameFontNormalSmall", "LEFT", 96, "LEFT", 246, 0)
+        row.length = Text(row, "GameFontHighlightSmall", "RIGHT", 38, "RIGHT", 0, 0)
+        window.rows[i] = row
+    end
+    window.empty = window:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+    window.empty:SetPoint("CENTER", window.scroll, "CENTER")
+    window.empty:SetText("Nothing yet. The first one is the cheapest.")
+
+    window.show = CreateFrame("CheckButton", "CenturionArenaScreenFrameShow", window, "InterfaceOptionsSmallCheckButtonTemplate")
+    window.show:SetPoint("BOTTOMLEFT", 24, 40)
+    CenturionArenaScreenFrameShowText:SetText("Show the screen")
+    window.show:SetScript("OnClick", function(self)
+        PlaySound("igMainMenuOptionCheckBoxOn")
+        SetCVar("arenaScreen", self:GetChecked() and 1 or 0)
+    end)
+    window.volume = CreateFrame("Slider", "CenturionArenaScreenFrameVolume", window, "OptionsSliderTemplate")
+    window.volume:SetWidth(170)
+    window.volume:SetPoint("BOTTOMRIGHT", -40, 40)
+    window.volume:SetMinMaxValues(0, 1)
+    window.volume:SetValueStep(0.05)
+    CenturionArenaScreenFrameVolumeText:SetText("Volume of the screen")
+    CenturionArenaScreenFrameVolumeLow:SetText("0")
+    CenturionArenaScreenFrameVolumeHigh:SetText("100")
+    window.volume:SetScript("OnValueChanged", function(_, value) SetCVar("arenaScreenVolume", format("%.2f", value)) end)
+    local hint = window:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    hint:SetPoint("BOTTOMLEFT", 28, 20)
+    hint:SetText("Played by YouTube, so it may show ads. Longer videos and longer queues cost more.")
+
+    window:SetScript("OnShow", function()
+        PlaySound("igCharacterInfoOpen")
+        window.show:SetChecked(GetCVar("arenaScreen") ~= "0")
+        window.volume:SetValue(tonumber(GetCVar("arenaScreenVolume")) or 0.5)
+        window.count = nil
+        UpdatePrice()
+    end)
+    window:SetScript("OnHide", function() PlaySound("igCharacterInfoClose") end)
+    window:SetScript("OnUpdate", function(self, elapsed)
+        if self.wait then
+            self.wait = self.wait - elapsed
+            if self.wait <= 0 then
+                self.wait = nil
+                Look()
+            end
+        end
+        self.look = (self.look or 0) - elapsed
+        if self.look > 0 then return end
+        self.look = LOOK_EVERY
+        local code, what, seconds, title = CenturionArenaScreen_TakeAnswer()
+        if code and code == self.asked then
+            self.asked = nil
+            if what == "ok" then
+                found = { code = code, seconds = seconds, title = (title:gsub("|", "/")) }
+                UpdatePrice()
+            else
+                window.note:SetText(FOUND[what])
+            end
+        end
+        local _, count = CenturionArenaScreen_GetState()
+        if count ~= self.count then
+            self.count = count
+            UpdatePrice()
+        end
+        UpdateList()
+    end)
+end
+
+local function Toggle()
+    if window and window:IsShown() then
+        window:Hide()
+    elseif CenturionArenaScreen_GetState() then
+        if not window then MakeWindow() end
+        window:Show()
+    else
+        Error("The arena screen hangs over the Gurubashi Arena in Stranglethorn Vale.")
+    end
+end
+CenturionArenaScreen_Toggle = Toggle
+
+SLASH_CENTURIONARENASCREEN1 = "/screen"
+SLASH_CENTURIONARENASCREEN2 = "/video"
+SlashCmdList.CENTURIONARENASCREEN = Toggle
+
+-- ------------------------------------------------------------------ the bar
+
+local function MakeBar()
+    bar = CreateFrame("Button", "CenturionArenaScreenBar", UIParent)
+    bar:SetWidth(290)
+    bar:SetHeight(40)
+    bar:SetPoint("TOP", 0, -64)
+    bar:SetFrameStrata("LOW")
+    bar:SetMovable(true)
+    bar:SetClampedToScreen(true)
+    bar:SetUserPlaced(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", bar.StartMoving)
+    bar:SetScript("OnDragStop", bar.StopMovingOrSizing)
+    bar:SetScript("OnClick", Toggle)
+    bar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    bar:SetBackdropColor(0.05, 0.05, 0.07, 0.8)
+    bar:SetBackdropBorderColor(0.6, 0.5, 0.3)
+    bar.title = Text(bar, "GameFontNormalSmall", "LEFT", 270, "TOPLEFT", 10, -6)
+    bar.line = Text(bar, "GameFontHighlightSmall", "LEFT", 270, "BOTTOMLEFT", 10, 6)
+    bar:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText("Arena Screen", 1, 1, 1)
+        GameTooltip:AddLine("Click to queue a YouTube video for everybody here, to see what comes next, or to change the volume.", nil, nil, nil, 1)
+        GameTooltip:Show()
+    end)
+    bar:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.6, 0.5, 0.3)
+        GameTooltip:Hide()
+    end)
+end
+
+local function UpdateBar()
+    local near, count, elapsed, state = CenturionArenaScreen_GetState()
+    if not near then
+        if bar then bar:Hide() end
+        if window then window:Hide() end
+        return
+    end
+    if not bar then MakeBar() end
+    bar:Show()
+    local seconds, title, who = CenturionArenaScreen_GetItem(1)
+    if not seconds then
+        bar.title:SetText("Arena Screen")
+        bar.line:SetText("Nothing is on. Click to queue a video.")
+        return
+    end
+    bar.title:SetText(title)
+    local line = format("%s / %s   from %s", Clock(math.min(elapsed, seconds)), Clock(seconds), who)
+    if elapsed < 0 then
+        line = format("Next, from %s", who)
+    elseif GetCVar("arenaScreen") == "0" then
+        line = line .. "   (hidden)"
+    elseif state == "failed" then
+        line = "YouTube does not show it to you."
+    elseif state == "unavailable" then
+        line = line .. "   (needs Edge WebView2)"
+    elseif count > 1 then
+        line = format("%s   +%d", line, count - 1)
+    end
+    bar.line:SetText(line)
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("CHAT_MSG_ADDON")
+events:SetScript("OnEvent", function(_, _, prefix, message, channel, sender)
+    if prefix ~= "CCGAME" or channel ~= "WHISPER" or sender ~= UnitName("player") then return end
+    local why = message:match("^SCREEN:NO:(%a+)$")
+    if why then
+        Error(REFUSED[why] or REFUSED.video)
+        if window then UpdatePrice() end
+        return
+    end
+    local paid, inFront = message:match("^SCREEN:OK:(%d+):(%d+)$")
+    if paid then
+        PlaySound("LOOTWINDOWCOINSOUND")
+        DEFAULT_CHAT_FRAME:AddMessage(format("Your video is in the queue for %s, %s.", GetCoinTextureString(tonumber(paid)),
+            inFront == "0" and "and starts now" or format("behind %d", inFront)), 1, 0.82, 0)
+        found = nil
+        if window then
+            window.address:SetText("")
+            window.address:ClearFocus()
+        end
+    end
+end)
+local since = 0
+events:SetScript("OnUpdate", function(_, elapsed)
+    since = since + elapsed
+    if since >= LOOK_EVERY then
+        since = 0
+        UpdateBar()
+    end
+end)

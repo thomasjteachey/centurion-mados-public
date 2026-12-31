@@ -102,6 +102,7 @@
 #include "WoW/Source/WorldClient/MapEntity.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
 #include "WoW/Source/WorldClient/SillyGraphics.h"
+#include "WoW/Source/WorldClient/ArenaScreen.h"
 #include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/World.h"
 #include <algorithm>
@@ -1912,6 +1913,7 @@ void CGWorldFrame::OnWorldRender() {
     CWorld::Render(this->m_camera->m_position, this->m_elapsedSec);
     CMap::RenderFootprints();
     Sprays::Render(); // Sprays: the emblems players stamp on walls and ground
+    ArenaScreen::Render(); // Arena screen: the video over the Gurubashi Arena
     ClntObjMgrEnumVisibleObjects(UnitPostAnimateProc, this);
     CGUnit_C::NamePlateSetResortAll(false);
     CGUnit_C::NamePlateUpdateLevels(false);

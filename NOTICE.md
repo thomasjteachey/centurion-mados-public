@@ -52,3 +52,9 @@ Two things the client uses are not in the public copy:
 - NVIDIA's DLSS SDK (`ThirdParty/DLSS/include` and `lib`), for the reason given above. `Tools/linux/fetch-dlss.sh`
   downloads tag v310.9.16 from https://github.com/NVIDIA/DLSS.
 - `WoW/Source/Ui/Centurion/Media`, the interface art. The build does not read it.
+
+## Microsoft Edge WebView2 (December 31, 2026)
+
+`ThirdParty/WebView2/` holds the header and the static loader of Microsoft's WebView2 SDK 1.0.4443.33 (nuget.org, `microsoft.web.webview2`), unchanged, under the
+license in that folder. The arena screen (`WoW/Source/WorldClient/VideoPlayer.cpp`) shows YouTube's own embedded player with it. Whoever passes the client on in
+binary form must pass on that license text too.
