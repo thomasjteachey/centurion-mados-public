@@ -201,6 +201,25 @@ class CParticleEmitter2 {
     /* 0218 */ CAaBox m_worldBounds;
     /* 0230 */ uint32_t unused_0230;
 
+    // Claude PARTICLES: what a Forever model says about this emitter beyond the 3.3.5 format (M2Model.cpp, "MT3").
+    struct HdLayers {
+        CTexture* m_texture[3] = {nullptr, nullptr, nullptr};   // the second, the third and the first texture; all or none
+        float m_undo[4] = {1.0f, 1.0f, 1.0f, 1.0f};     // the colours are made for the old client's one picture: what to take back
+        float m_scale[2] = {1.0f, 1.0f};                // how often each repeats over a particle
+        float m_scroll[2][2] = {};                      // and how fast it runs over it, per second
+        float m_scrollVariation[2][2] = {};
+        float m_colorFactor = 1.0f;
+        float m_alphaFactor = 1.0f;
+        uint32_t m_threeColors = 0;                     // the third texture colours too; if not it is alpha only
+        uint32_t m_blendAdd = 0;                        // drawn with one, 1 - alpha
+    };
+
+    HdLayers m_hdLayers;
+    uint8_t m_hdKind = 0;                               // HdParticles.cpp: 0 not looked at yet
+
+    // Set while a batch is built with the vertices of HdParticles.h.
+    static bool s_hdBuild;
+
     virtual void Sync();
     virtual void CreateParticle(CParticle2& particle, float time, const C44Matrix& transform);
     virtual void CreateParticle(CParticle2_Model& particle, float time, const C44Matrix& transform);
@@ -233,6 +252,10 @@ class CParticleEmitter2 {
     void GetReplacementColors(CImVector& color0, CImVector& color1, CImVector& color2);
     int32_t HasLiveParticles();
     void InternalUpdate(float deltaTime, int32_t child);
+    // The frame a flipbook is in, and how far on the way to the next one, 0 to 1.
+    float HdCellPhase(const CParticle2& particle, bool tail, int32_t* cell);
+    void HdBeginQuad(const CParticle2& particle, int32_t cell, float phase, float size);
+    void HdSetLayers(const HdLayers& layers);
     void InterpolateAllTracks(const CParticle2& particle, CImVector* color, C2Vector* scale, int32_t* headCell, int32_t* tailCell);
     void InterpolateAllTracksSimple(const CParticle2& particle, CImVector* color, C2Vector* scale, int32_t* headCell, int32_t* tailCell);
     CImVector InterpolateColorTrack(float t);

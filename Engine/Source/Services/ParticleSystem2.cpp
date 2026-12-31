@@ -191,6 +191,19 @@ static uint32_t PopIndex(TSGrowableArray<uint32_t>& array) {
     return value;
 }
 
+// Claude PARTICLES: the quad being built, for the vertices of HdParticles.h.
+bool CParticleEmitter2::s_hdBuild = false;
+
+static struct {
+    float m_u;
+    float m_v;
+    float m_cols;
+    float m_rows;
+    float m_packed;
+    float m_scale[2];
+    float m_offset[2][2];
+} s_hdQuad;
+
 // INLINED
 static inline void AddVertex(CAaBox& bounds, CParticleEmitter2::ParticleVertex& vertex, const C3Vector& position, const CImVector& color, const C2Vector& texCoord) {
     *reinterpret_cast<C3Vector*>(vertex.m_position) = position;
@@ -222,6 +235,18 @@ static inline void AddVertex(CAaBox& bounds, CParticleEmitter2::ParticleVertex& 
     *reinterpret_cast<C3Vector*>(vertex.m_normal) = s_particleNormal;
     *reinterpret_cast<CImVector*>(vertex.m_color) = color;
     *reinterpret_cast<C2Vector*>(vertex.m_texCoord) = texCoord;
+
+    if (CParticleEmitter2::s_hdBuild) {
+        const float x = (texCoord.x - s_hdQuad.m_u) * s_hdQuad.m_cols;
+        const float y = (texCoord.y - s_hdQuad.m_v) * s_hdQuad.m_rows;
+        float* extra = reinterpret_cast<float*>(vertex.m_normal);
+        extra[0] = s_hdQuad.m_packed;
+        extra[1] = x * s_hdQuad.m_scale[1] + s_hdQuad.m_offset[1][0];
+        extra[2] = y * s_hdQuad.m_scale[1] + s_hdQuad.m_offset[1][1];
+        float* second = reinterpret_cast<float*>(vertex.m_texCoord) + 2;
+        second[0] = x * s_hdQuad.m_scale[0] + s_hdQuad.m_offset[0][0];
+        second[1] = y * s_hdQuad.m_scale[0] + s_hdQuad.m_offset[0][1];
+    }
 
     vertex.m_position += vertex.m_positionStride;
     vertex.m_normal += vertex.m_normalStride;
@@ -773,7 +798,7 @@ void CParticleEmitter2::FillOutParticleVertex(void* buffer, EGxVertexBufferForma
     vertex->m_position = static_cast<uint8_t*>(buffer) + GxVertexAttribOffset(format, GxVA_Position);
     vertex->m_positionStride = stride;
 
-    if (this->m_params.m_materialFlags & 0x1) {
+    if ((this->m_params.m_materialFlags & 0x1) || CParticleEmitter2::s_hdBuild) {
         vertex->m_normalStride = stride;
         vertex->m_normal = static_cast<uint8_t*>(buffer) + GxVertexAttribOffset(format, GxVA_Normal);
     } else {
@@ -1474,6 +1499,8 @@ uint32_t CParticleEmitter2::GetNumPrimitives() {
 // VERIFY: 09c24957 manual
 // OFFSET: [0x0097BCC0, 0x0097D890]
 CParticleEmitter2::~CParticleEmitter2() {
+    this->HdSetLayers(HdLayers());
+
     if (this->m_texture) {
         HandleClose(reinterpret_cast<HOBJECT>(this->m_texture));
         this->m_texture = nullptr;
@@ -1529,6 +1556,119 @@ int32_t CParticleEmitter2::MoveParticle(CParticle2_Model& particle, float deltaT
     return this->MoveParticle(static_cast<CParticle2&>(particle), deltaTime);
 }
 
+// Claude PARTICLES
+float CParticleEmitter2::HdCellPhase(const CParticle2& particle, bool tail, int32_t* cell) {
+    float exact;
+
+    if (this->m_flags & 0x1000000) {
+        const SimpleKey* key = this->m_params.m_simpleKeys;
+        const float life = this->m_params.m_life > 0.001f ? this->m_params.m_life : 0.001f;
+        float t = particle.m_age / life;
+
+        if (t >= this->m_params.m_simpleMidTime) {
+            key++;
+            t = (t - this->m_params.m_simpleMidTime) / (1.0f - this->m_params.m_simpleMidTime);
+        } else {
+            t = t / this->m_params.m_simpleMidTime;
+        }
+
+        const int32_t delta = tail ? key->m_deltaTailCell : key->m_deltaHeadCell;
+
+        if (!delta) {
+            return 0.0f;
+        }
+
+        exact = t * delta + (tail ? key->m_tailCell : key->m_headCell);
+    } else {
+        // Without keys the frame is a picture drawn from the lot, not a film.
+        const M2PartTrack<uint16_t>& track = tail ? *this->m_params.m_tailCellTrack : *this->m_params.m_headCellTrack;
+
+        if (!track.m_times.m_count || track.m_values.m_count < 2) {
+            return 0.0f;
+        }
+
+        float life = particle.m_lifeSeed.m_value * this->m_params.m_lifeVariation * 0.000030518509f + this->m_params.m_life;
+
+        if (life <= 0.001f) {
+            life = 0.001f;
+        }
+
+        uint32_t key0;
+        uint32_t key1;
+        const float blend = PartTrackKeys(track.m_times, particle.m_age / life, key0, key1);
+        exact = blend * (track.m_values[key1] - track.m_values[key0]) + track.m_values[key0];
+    }
+
+    if (!(exact >= 0.0f && exact < 65536.0f)) {
+        return 0.0f;
+    }
+
+    *cell = static_cast<int32_t>(exact + 0.0005f);
+    const float phase = exact - *cell;
+    return phase > 0.0f ? phase : 0.0f;
+}
+
+void CParticleEmitter2::HdBeginQuad(const CParticle2& particle, int32_t cell, float phase, float size) {
+    const uint32_t column = cell & (this->m_textureCols - 1);
+    s_hdQuad.m_u = column * this->m_textureCellWidth;
+    s_hdQuad.m_v = (cell >> this->m_textureCellShift) * this->m_textureCellHeight;
+    s_hdQuad.m_cols = static_cast<float>(this->m_textureCols);
+    s_hdQuad.m_rows = static_cast<float>(this->m_textureRows);
+
+    // step 2 bits (0 none, 1 the next column, 2 the start of the next row), log2 columns 3, log2 rows 3, blend 8, size 8.
+    uint32_t rowShift = 0;
+
+    while ((1u << rowShift) < this->m_textureRows && rowShift < 7) {
+        rowShift++;
+    }
+
+    const uint32_t blend = static_cast<uint32_t>(phase * 255.0f + 0.5f);
+    const uint32_t step = !blend || this->m_textureCellShift > 7 ? 0 : column + 1 < this->m_textureCols ? 1 : 2;
+    float scaled = size > 0.0f ? sqrt(size * 0.0625f) * 255.0f + 0.5f : 0.0f;
+
+    if (!(scaled < 255.0f)) {
+        scaled = 255.0f;
+    }
+
+    s_hdQuad.m_packed = static_cast<float>(step | (this->m_textureCellShift & 7) << 2 | rowShift << 5 | (blend > 255 ? 255 : blend) << 8 | static_cast<uint32_t>(scaled) << 16);
+
+    const HdLayers& layers = this->m_hdLayers;
+    uint32_t random = particle.m_randomSeed * 2654435761u + 12345u;
+
+    for (uint32_t i = 0; i < 2; i++) {
+        s_hdQuad.m_scale[i] = layers.m_scale[i];
+
+        for (uint32_t axis = 0; axis < 2; axis++) {
+            if (!layers.m_texture[0]) {
+                s_hdQuad.m_offset[i][axis] = 0.0f;
+                continue;
+            }
+
+            random = random * 1664525u + 1013904223u;
+            const float start = (random >> 16) * (1.0f / 65536.0f);
+            random = random * 1664525u + 1013904223u;
+            const float variation = (random >> 16) * (2.0f / 65536.0f) - 1.0f;
+            const float offset = start + (layers.m_scroll[i][axis] + variation * layers.m_scrollVariation[i][axis]) * particle.m_age;
+            s_hdQuad.m_offset[i][axis] = offset - floor(offset);
+        }
+    }
+}
+
+void CParticleEmitter2::HdSetLayers(const HdLayers& layers) {
+    CTexture* old[3] = {this->m_hdLayers.m_texture[0], this->m_hdLayers.m_texture[1], this->m_hdLayers.m_texture[2]};
+    this->m_hdLayers = layers;
+
+    for (uint32_t i = 0; i < 3; i++) {
+        if (layers.m_texture[i]) {
+            this->m_hdLayers.m_texture[i] = reinterpret_cast<CTexture*>(HandleDuplicate(reinterpret_cast<HOBJECT>(layers.m_texture[i])));
+        }
+
+        if (old[i]) {
+            HandleClose(reinterpret_cast<HOBJECT>(old[i]));
+        }
+    }
+}
+
 // VERIFY: 30a25656 manual
 // OFFSET: 0x0097BE80
 int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVertex& vertex) {
@@ -1551,6 +1691,26 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
         this->InterpolateAllTracksSimple(particle, &color, &scale, &headCell, &tailCell);
     } else {
         this->InterpolateAllTracks(particle, &color, &scale, &headCell, &tailCell);
+    }
+
+    float headPhase = 0.0f;
+    float tailPhase = 0.0f;
+
+    if (CParticleEmitter2::s_hdBuild) {
+        headPhase = this->HdCellPhase(particle, false, &headCell);
+        tailPhase = (this->m_flags & 0x8) ? this->HdCellPhase(particle, true, &tailCell) : 0.0f;
+
+        if (this->m_hdLayers.m_texture[0]) {
+            const float* undo = this->m_hdLayers.m_undo;
+            const float red = color.r * undo[0] + 0.5f;
+            const float green = color.g * undo[1] + 0.5f;
+            const float blue = color.b * undo[2] + 0.5f;
+            const float alpha = color.a * undo[3] + 0.5f;
+            color.r = red < 255.0f ? static_cast<uint8_t>(red) : 255;
+            color.g = green < 255.0f ? static_cast<uint8_t>(green) : 255;
+            color.b = blue < 255.0f ? static_cast<uint8_t>(blue) : 255;
+            color.a = alpha < 255.0f ? static_cast<uint8_t>(alpha) : 255;
+        }
     }
 
     float spin;
@@ -1580,6 +1740,10 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
         float u = column * this->m_textureCellWidth;
         int32_t row = headCell >> this->m_textureCellShift;
         float v = row * this->m_textureCellHeight;
+
+        if (CParticleEmitter2::s_hdBuild) {
+            this->HdBeginQuad(particle, headCell, headPhase, scale.x > scale.y ? scale.x : scale.y);
+        }
 
         if ((flags & 0x200000) && particle.m_velocity.z * particle.m_velocity.z + particle.m_velocity.y * particle.m_velocity.y + particle.m_velocity.x * particle.m_velocity.x > 0.00000023841858f) {
             C3Vector reverse(-particle.m_velocity.x, -particle.m_velocity.y, -particle.m_velocity.z);
@@ -1688,6 +1852,10 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
     float u = column * this->m_textureCellWidth;
     int32_t row = tailCell >> this->m_textureCellShift;
     float v = row * this->m_textureCellHeight;
+
+    if (CParticleEmitter2::s_hdBuild) {
+        this->HdBeginQuad(particle, tailCell, tailPhase, scale.x > scale.y ? scale.x : scale.y);
+    }
 
     float tailLength = this->m_params.m_tailLength;
 
@@ -2362,6 +2530,10 @@ void CParticleEmitter2::RenderParticles(const C44Matrix* frameOfReference, void*
 
     EGxVertexBufferFormat format = (this->m_params.m_materialFlags & 0x1) ? GxVBF_PNCT : GxVBF_PCT;
 
+    if (CParticleEmitter2::s_hdBuild) {
+        format = GxVBF_PNCT2;
+    }
+
     if (!buffer) {
         buf = g_theGxDevicePtr->BufStream(GxPoolTarget_Vertex, GxVertexSize(format), count * this->m_vertsPerParticle);
         buffer = g_theGxDevicePtr->BufLock(buf);
@@ -2618,6 +2790,8 @@ CParticleEmitter2::CParticleEmitter2(const CParticleEmitter2& source, int32_t co
     }
 
     this->m_texture = reinterpret_cast<CTexture*>(HandleDuplicate(reinterpret_cast<HOBJECT>(source.m_texture)));
+    this->HdSetLayers(source.m_hdLayers);
+    this->m_hdKind = source.m_hdKind;
     this->m_flags &= ~0x80;
 
     if (!copyParticles || (!source.m_freeList.m_count && !source.m_liveList.m_count)) {

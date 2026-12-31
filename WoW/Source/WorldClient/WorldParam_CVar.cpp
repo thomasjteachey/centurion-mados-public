@@ -4,6 +4,7 @@
 #include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
 #include "WoW/Source/WorldClient/HD/HdCataViewDistance.h" // HD: Cata view policy
 #include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
+#include "WoW/Source/WorldClient/HD/HdParticleWorld.h"
 #include "WorldParam.h"
 #include <cmath>
 #include <cstdio>
@@ -665,6 +666,7 @@ void CWorldParam::Initialize() {
     // Register before login Video Options, even when the world has never been drawn.
     s_pointLights = CVar::Register("hdPointLights", "Enable world point lights", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     s_pointLightStrength = CVar::Register("hdPointLightStrength", "World point light brightness (0-2)", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+    HD::Particles::RegisterCVar(); // Claude PARTICLES
     CWorldParam::cvar_farClipOverride = CVar::Register("farClipOverride", "Override old world graphic settings", 1, "0", CWorldParam::FarClipOverrideCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     CWorldParam::cvar_lod = CVar::Register("lod", "Video option: Toggle Lod", 1, "0", CWorldParam::LodCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     CWorldParam::cvar_mapShadows = CVar::Register("mapShadows", "Video option: Toggle map shadows", 1, "1", CWorldParam::MapShadowsCallback, CATEGORY_GRAPHICS, false, nullptr, false);

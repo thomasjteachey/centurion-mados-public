@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Claude PARTICLES: see HdVulkanShimmer.h. Three passes over the rectangles of the hot air only:
+//   0 the picture into `copy`, and the push map cleared    1 one source added to the push map (half size)
+//   2 every pushed pixel read from where the map says
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, rgba8) uniform image2D frame;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D copyOut;
+layout(set = 0, binding = 2) uniform sampler2D copyIn;
+layout(set = 0, binding = 3, rgba16f) uniform image2D push;     // xy pixels, z the view depth of its source, w its weight
+layout(set = 0, binding = 4) uniform sampler2D pushIn;
+layout(set = 0, binding = 5) uniform sampler2D depth;
+layout(push_constant) uniform Params
+{
+    ivec4 rect;     // first pixel, size (full size pixels)
+    vec4 centre;    // pixel, view depth, how far a pixel moves
+    vec4 extent;    // half sizes in pixels, seconds, pixels per yard there
+    vec4 toView;    // the viewport's nearest depth, 1 / its range, projection [10] and [14]
+    ivec4 mode;     // pass, 1 for a portal, the picture's size
+} pc;
+
+float ViewDepth(ivec2 at)
+{
+    float raw = (texelFetch(depth, clamp(at, ivec2(0), pc.mode.zw - 1), 0).r - pc.toView.x) * pc.toView.y;
+    return raw >= 0.99999 ? 1e6 : pc.toView.w / min(raw - pc.toView.z, -1e-7);
+}
+
+float Hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float Noise(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(Hash(i), Hash(i + vec2(1, 0)), f.x), mix(Hash(i + vec2(0, 1)), Hash(i + vec2(1, 1)), f.x), f.y) - 0.5;
+}
+
+void main()
+{
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (pc.mode.x == 1)
+    {
+        ivec2 at = pc.rect.xy / 2 + id;
+        ivec2 pixel = at * 2;
+        if (any(greaterThan(pixel, pc.rect.xy + pc.rect.zw)) || any(greaterThanEqual(pixel, pc.mode.zw))) return;
+        vec2 away = vec2(pixel) + 1.0 - pc.centre.xy, q = away / pc.extent.xy;
+        float r = dot(q, q);
+        if (r >= 1.0) return;
+        float seen = smoothstep(0.0, 0.6, ViewDepth(pixel) - pc.centre.z);
+        if (seen <= 0.0) return;
+        float weight = (1.0 - r) * (1.0 - r) * seen, t = pc.extent.z;
+        vec2 yards = away / pc.extent.w, move;
+        if (pc.mode.y != 0)
+        {
+            weight = (1.0 - r) * seen;
+            float len = sqrt(r);
+            move = vec2(-q.y, q.x) / max(len, 0.05) * sin(len * 9.0 - t * 2.2) + 0.6 * vec2(Noise(yards * 1.7 + t * 0.6), Noise(yards * 1.7 + vec2(19.0, 7.0) - t * 0.6));
+        }
+        else
+        {
+            // Screen y grows downwards: the pattern climbs.
+            vec2 a = yards * vec2(4.0, 2.4) + vec2(0.0, t * 3.1), b = yards * vec2(9.0, 6.0) + vec2(3.7, t * 5.3);
+            move = 2.0 * vec2(Noise(a) + 0.5 * Noise(b), 0.6 * (Noise(a + 41.0) + 0.5 * Noise(b + 17.0)));
+        }
+        vec4 old = imageLoad(push, at);
+        old.xy += move * weight * pc.centre.w;
+        if (weight > old.w) { old.z = pc.centre.z; old.w = weight; }
+        imageStore(push, at, old);
+        return;
+    }
+
+    ivec2 pixel = pc.rect.xy + id;
+    if (any(greaterThanEqual(id, pc.rect.zw)) || any(greaterThanEqual(pixel, pc.mode.zw))) return;
+    if (pc.mode.x == 0)
+    {
+        imageStore(copyOut, pixel, imageLoad(frame, pixel));
+        if ((pixel.x & 1) == 0 && (pixel.y & 1) == 0) imageStore(push, pixel / 2, vec4(0.0));
+        return;
+    }
+    vec4 moved = textureLod(pushIn, (vec2(pixel) + 0.5) * 0.5 / vec2(textureSize(pushIn, 0)), 0.0);
+    if (dot(moved.xy, moved.xy) < 0.0025) return;
+    vec2 from = clamp(vec2(pixel) + 0.5 + moved.xy, vec2(0.5), vec2(pc.mode.zw) - 0.5);
+    // What stands before the fire is not seen through its air, and must not smear into it.
+    if (ViewDepth(ivec2(from)) < moved.z || ViewDepth(pixel) < moved.z) return;
+    vec4 colour = textureLod(copyIn, from / vec2(textureSize(copyIn, 0)), 0.0);
+    imageStore(frame, pixel, vec4(colour.rgb, texelFetch(copyIn, pixel, 0).a));
+}

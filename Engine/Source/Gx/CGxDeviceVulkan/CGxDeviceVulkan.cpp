@@ -33,6 +33,7 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanFog.h" // HD: hdFog
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanBloom.h" // HD: hdBloom / hdRays
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanGrade.h" // HD: hdGrade
+#include "Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanShimmer.h" // Claude PARTICLES
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/VulkanOutline.h"
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/VulkanWarFog.h"
 #ifdef WOWDECOMP_LUMEN
@@ -139,6 +140,7 @@ CGxDeviceVulkan::~CGxDeviceVulkan() {
 #endif
     HD::VulkanFog::Shutdown(); // HD: idempotent
     HD::VulkanBloom::Shutdown(); // HD: idempotent
+    HD::VulkanShimmer::Shutdown(); // idempotent
     HD::VulkanGrade::Shutdown(); // HD: idempotent
     HD::VulkanOutline::Shutdown();
     HD::VulkanWarFog::Shutdown();
@@ -523,6 +525,9 @@ int32_t CGxDeviceVulkan::DeviceCreate(GxWindowProc windowProc, const CGxFormat& 
     if (created && !HD::VulkanBloom::Init()) { // HD: hdBloom / hdRays under Vulkan (hd/HdVulkanBloom.h)
         CGxDevice::Log("HD Vulkan bloom: initialization failed; bloom unavailable");
     }
+    if (created && !HD::VulkanShimmer::Init()) { // Claude PARTICLES: hdParticles 3 (hd/HdVulkanShimmer.h)
+        CGxDevice::Log("HD Vulkan shimmer: initialization failed; no hot air over fires");
+    }
     if (created && !HD::VulkanGrade::Init()) { // HD: hdGrade under Vulkan (hd/HdVulkanGrade.h)
         CGxDevice::Log("HD Vulkan grade: initialization failed; grade unavailable");
     }
@@ -550,6 +555,10 @@ void CGxDeviceVulkan::DeviceDestroy() {
 #endif
     if (!HD::VulkanFog::Shutdown()) { // HD
         CGxDevice::Log("HD Vulkan fog: outstanding serial; retry before device destruction");
+        return;
+    }
+    if (!HD::VulkanShimmer::Shutdown()) {
+        CGxDevice::Log("HD Vulkan shimmer: outstanding serial; retry before device destruction");
         return;
     }
     if (!HD::VulkanBloom::Shutdown()) { // HD
@@ -765,6 +774,9 @@ int32_t CGxDeviceVulkan::DeviceCreate(void* window, const CGxFormat& format) {
     }
     if (created && !HD::VulkanBloom::Init()) { // HD: hdBloom / hdRays under Vulkan (hd/HdVulkanBloom.h)
         CGxDevice::Log("HD Vulkan bloom: initialization failed; bloom unavailable");
+    }
+    if (created && !HD::VulkanShimmer::Init()) { // Claude PARTICLES: hdParticles 3 (hd/HdVulkanShimmer.h)
+        CGxDevice::Log("HD Vulkan shimmer: initialization failed; no hot air over fires");
     }
     if (created && !HD::VulkanGrade::Init()) { // HD: hdGrade under Vulkan (hd/HdVulkanGrade.h)
         CGxDevice::Log("HD Vulkan grade: initialization failed; grade unavailable");

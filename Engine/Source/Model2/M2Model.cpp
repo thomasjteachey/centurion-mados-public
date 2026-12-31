@@ -80,6 +80,81 @@ CM2ModelCall::CM2ModelCall() {
     this->m_type = 0xFFFFFFFF;
 }
 
+// Claude PARTICLES: what Forever's particles have over the 3.3.5 format. The converter (tc-lplus centurion/eternity/tools/
+// art/convert_m2.py) keeps it behind the end of the model's name, where a client that does not know it never looks:
+// "MT3" 1, the number of records, and for each one the emitter, the second and third texture, the bits below, how often
+// each of the two repeats (a sign, 2 bits, 5 bits), the first texture, how fast the two run (a sign, 6 bits, 9 bits; both
+// middles, then both spreads) and four factors. The old client may have been given one picture made of all three instead of
+// the first texture, with the rest of their brightness in the particle's colours and opacity: the factors take that back.
+static float HdSignedFixed(uint32_t value, uint32_t signBit, float unit) {
+    const float magnitude = (value & (signBit - 1)) * unit;
+    return (value & signBit) ? -magnitude : magnitude;
+}
+
+static void HdSetEmitterLayers(const M2Data& data, uint32_t index, CTexture* const* textures, CParticleEmitter2* emitter) {
+    constexpr uint32_t kRecord = 44;
+    const uint8_t* block = reinterpret_cast<const uint8_t*>(data.m_name.Data());
+    uint32_t size = data.m_name.m_count;
+    uint32_t at = 0;
+
+    while (at < size && block[at]) {
+        at++;
+    }
+
+    at++;
+
+    if (at + 6 > size || memcmp(block + at, "MT3\1", 4)) {
+        return;
+    }
+
+    uint16_t count;
+    memcpy(&count, block + at + 4, sizeof(count));
+    at += 6;
+
+    for (uint32_t i = 0; i < count && at + kRecord <= size; i++, at += kRecord) {
+        uint16_t record[kRecord / 2];
+        memcpy(record, block + at, kRecord);
+
+        if (record[0] != index) {
+            continue;
+        }
+
+        CParticleEmitter2::HdLayers layers;
+        const uint32_t bits = record[3];
+
+        const uint32_t known = data.m_textures.m_count;
+
+        if ((bits & 1) && record[1] < known && record[2] < known && record[5] < known && textures[record[1]] && textures[record[2]] && textures[record[5]]) {
+            layers.m_texture[0] = textures[record[1]];
+            layers.m_texture[1] = textures[record[2]];
+            layers.m_texture[2] = textures[record[5]];
+            memcpy(layers.m_undo, record + 14, sizeof(layers.m_undo));
+
+            for (float& factor : layers.m_undo) {
+                factor = factor > 0.0f && factor < 256.0f ? factor : 1.0f;
+            }
+
+            layers.m_threeColors = (bits & 2) ? 1 : 0;
+            // Forever multiplies colours as light, by 4 for three textures and by 2 for two: here they are on the screen's scale.
+            layers.m_colorFactor = (bits & 2) ? 1.8779f : 1.3703f;
+            layers.m_alphaFactor = (bits & 4) ? 4.0f : 2.0f;
+
+            for (uint32_t layer = 0; layer < 2; layer++) {
+                layers.m_scale[layer] = HdSignedFixed(record[4] >> (layer * 8) & 0xFF, 0x80, 1.0f / 32.0f);
+
+                for (uint32_t axis = 0; axis < 2; axis++) {
+                    layers.m_scroll[layer][axis] = HdSignedFixed(record[6 + layer * 2 + axis], 0x8000, 1.0f / 512.0f);
+                    layers.m_scrollVariation[layer][axis] = HdSignedFixed(record[10 + layer * 2 + axis], 0x8000, 1.0f / 512.0f);
+                }
+            }
+        }
+
+        layers.m_blendAdd = (bits & 8) ? 1 : 0;
+        emitter->HdSetLayers(layers);
+        return;
+    }
+}
+
 // VERIFY: 35d86a94 auto
 // OFFSET: 0x00823D50
 void CModelBatchList::Add(CM2Model* model, uint32_t batchIndex) {
@@ -8051,6 +8126,7 @@ int32_t CM2Model::InitializeLoaded() {
             }
 
             emitter->SetMaterial(material, this->m_shared->m_textures[particleData->m_textureIndex]);
+            HdSetEmitterLayers(*data, i, this->m_shared->m_textures, emitter); // Claude PARTICLES
             emitter->m_params.m_colorTrack = &particleData->m_colorTrack;
             emitter->m_params.m_scaleTrack = &particleData->m_scaleTrack;
             emitter->m_params.m_alphaTrack = &particleData->m_alphaTrack;
