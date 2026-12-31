@@ -234,6 +234,10 @@ function O.Close(apply)
         end
         HideUIPanel(InterfaceOptionsFrame)
     end
+    if VideoOptionsFrame and VideoOptionsFrame:IsShown() then
+        VideoOptionsFrame.lastFrame = nil
+        HideUIPanel(VideoOptionsFrame)
+    end
     if GameMenuFrame and GameMenuFrame:IsShown() then
         HideUIPanel(GameMenuFrame)
     end
