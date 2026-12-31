@@ -156,6 +156,7 @@
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "WoW/Source/Ui/VideoOptions.h"
+#include "WoW/Source/Ui/MatchMusic.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -6579,6 +6580,7 @@ void LoadScriptFunctions() {
     Sprays::RegisterScriptFunctions(); // Sprays
     CenturionGraphicsProfile::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
+    MatchMusic::RegisterScriptFunctions(); // Centurion: match music
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
     MinimapRegisterScriptFunctions();
@@ -6671,6 +6673,7 @@ void UnloadScriptFunctions() {
     Sprays::UnregisterScriptFunctions(); // Sprays
     CenturionGraphicsProfile::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
+    MatchMusic::UnregisterScriptFunctions(); // Centurion: match music
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();
     ScriptEventsUnregisterFunctions();

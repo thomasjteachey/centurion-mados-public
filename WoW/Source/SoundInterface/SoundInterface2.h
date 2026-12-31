@@ -198,6 +198,8 @@ class SI2 {
     static void SetZoneMusicID(int32_t type, int32_t zoneMusicId);
     static void SetZoneReverb(int32_t type, int32_t reverb);
     static void SetZoneUnderwaterReverb(int32_t reverb);
+    static void SetMatchMusic(int32_t soundKitId); // Centurion: match music, over the zone's; 0 = the zone's own
+    static int32_t GetZoneMusicPlaying(); // Centurion: match music; the sound kit now playing as zone music, or 0
     static int32_t ShutDown(int32_t restart);
     static void ShutdownZoneSoundsHandler();
     static void SoundFinished(SESound* sound, void* param);

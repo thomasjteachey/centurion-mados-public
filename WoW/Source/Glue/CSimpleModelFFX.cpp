@@ -10,6 +10,7 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/CImVector.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Glue/CharacterFightMap.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
 
 // STATIC: 0x00B6B48C
@@ -86,6 +87,11 @@ int32_t CSimpleModelFFX::GetScriptMetaTable() {
 // OFFSET: 0x004E6190
 void CSimpleModelFFX::Render(void* arg) {
     CSimpleModelFFX* model = static_cast<CSimpleModelFFX*>(arg);
+
+    // Claude FIGHT: a battleground instead of the character screen's model.
+    if (CharacterFightMap::Render(model)) {
+        return;
+    }
 
     CImVector clearColor;
     clearColor.b = 0x00;

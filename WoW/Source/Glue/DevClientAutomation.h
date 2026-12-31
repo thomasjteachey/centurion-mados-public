@@ -10,6 +10,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Glue/CharacterFight.h"
 #include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/WowServices/Types.h"
@@ -151,6 +152,12 @@ namespace DevClientAutomation {
         return 1;
     }
 
+    // DevCharacterFight(): what has happened in the fight behind the character screen (CharacterFight::Report).
+    inline int32_t Script_DevCharacterFight(lua_State* L) {
+        lua_pushstring(L, CharacterFight::Report());
+        return 1;
+    }
+
     // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out.
     inline bool s_backRequested = false;
     inline bool GlueScriptWaits() {
@@ -161,6 +168,7 @@ namespace DevClientAutomation {
         FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
         FrameScript_RegisterFunction("DevGlueList", &Script_DevGlueList);
         FrameScript_RegisterFunction("DevCharacterScreen", &Script_DevCharacterScreen);
+        FrameScript_RegisterFunction("DevCharacterFight", &Script_DevCharacterFight);
         if (!RunGlueScript()) Report("The glue script could not be read.");
     }
 
