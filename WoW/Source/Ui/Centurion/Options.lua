@@ -464,7 +464,7 @@ do
         function(value) return value < 1 and "Off" or format("%d%%", value) end,
         function() return (tonumber(GetCVar("crunch")) or 0) * 100 end,
         function(value) SetCVar("crunch", format("%.2f", value / 100)) end)
-    slider.tooltipText = "How heavy big hits feel: a critical melee hit stands still for an instant, a big hit you deal or take nudges the camera, and metal on metal sparks."
+    slider.tooltipText = "How heavy critical hits for more than 1000 feel: a melee hit stands still for an instant, one you deal or take nudges the camera, and metal on metal sparks. The more damage, the heavier."
 end
 
 -- ------------------------------------------------------------------ Unit Frames
