@@ -490,6 +490,7 @@ end
 
 -- The section in a page's slot, made on first use. A slot the page did not list goes last.
 -- panel.routes[key] is the page a slot has moved to, for modules that still name the old one.
+-- A page with panel.whenFilled is in the list only once it has a section.
 function O.Section(panel, key, heading)
     panel = panel.routes and panel.routes[key] or panel
     local section = panel.sections[key]
@@ -510,6 +511,10 @@ function O.Section(panel, key, heading)
         section[name] = method
     end
     panel.sections[key] = section
+    if listed and panel.whenFilled and panel.hidden then
+        panel.hidden = false
+        InterfaceCategoryList_Update()
+    end
     if heading then
         local text = section:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         text:SetText(heading)
@@ -720,6 +725,7 @@ end
 local match = O.Page("CenturionMatchOptionsPanel", "Battlegrounds and Arenas", 55,
     "What you see and hear during a match, and when it ends.")
 O.Slots(match, { "match" })
+match.whenFilled = true
 display.routes = { match = match }
 
 -- ------------------------------------------------------------------ Chat and Social
@@ -950,6 +956,9 @@ local function Arrange()
     end
     for _, name in ipairs(EMPTIED) do
         if _G[name] then _G[name].hidden = true end
+    end
+    for page in pairs(placed) do
+        if page.whenFilled and not next(page.sections) then page.hidden = true end
     end
     -- a page LAYOUT does not name keeps its place among its kind, after the others
     for _, page in ipairs(rest) do
