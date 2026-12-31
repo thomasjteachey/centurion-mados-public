@@ -29,10 +29,10 @@ bool Blank(const T& cells) {
     return std::all_of(cells.begin(), cells.end(), [](uint8_t cell) { return !cell; });
 }
 
-// The armor's own light and dark stay visible through the paint, weakly.
-float Shade(const C4Pixel& texel) {
+// The armor's own light and dark show in thin paint. Full paint is its color alone.
+float Shade(const C4Pixel& texel, float covers) {
     const float shine = static_cast<float>(std::max({ texel.m_r, texel.m_g, texel.m_b })) / 255.0f;
-    return std::min(0.6f + 0.8f * shine, 1.25f);
+    return covers + (1.0f - covers) * std::min(0.6f + 0.8f * shine, 1.25f);
 }
 
 uint8_t Mix(uint8_t old, float keep, float color) {
@@ -377,7 +377,7 @@ void Lay(const Canvas* canvas, MipBits* target, const MipBits* black, const MipB
                 }
 
                 C4Pixel& texel = target->m_mip[level][at];
-                const float shade = Shade(texel) * armor;
+                const float shade = Shade(texel, paint.a / 255.0f) * armor;
                 const float keep = 1.0f - paint.a / 255.0f * armor;
                 texel.m_r = Mix(texel.m_r, keep, paint.r * shade);
                 texel.m_g = Mix(texel.m_g, keep, paint.g * shade);
@@ -460,7 +460,7 @@ void PieceCanvas::Blend(MipBits* target, const MipBits* plain, int32_t width, in
                 C4Pixel texel = plain->m_mip[level][y * w + x];
                 const Picture::Texel paint = this->m_picture.Sample(x, y, w, h);
                 if (paint.a >= 1.0f) {
-                    const float shade = Shade(texel);
+                    const float shade = Shade(texel, paint.a / 255.0f);
                     const float keep = 1.0f - paint.a / 255.0f;
                     texel.m_r = Mix(texel.m_r, keep, paint.r * shade);
                     texel.m_g = Mix(texel.m_g, keep, paint.g * shade);
