@@ -12,7 +12,8 @@
 --    whoever built the string. Links the server sends, and links built before a
 --    quality's colour was known, arrive wearing the wrong one. A chat filter
 --    rewrites the colour of every item link to match the item's actual quality,
---    so a link looks the same as the item does everywhere else.
+--    so a link looks the same as the item does everywhere else. Wildforged gear
+--    keeps the shades it has everywhere else.
 --
 -- The values are read from the client with GetItemQualityColor rather than
 -- copied in as numbers, so nothing here can drift from what the rest of the UI
@@ -91,9 +92,16 @@ local function RecolorItemLinks(message)
     end
 
     return (string.gsub(message, "|c%x%x%x%x%x%x%x%x(|Hitem:(%d+):[^|]*|h)", function(link, itemId)
-        local _, _, quality = GetItemInfo(tonumber(itemId))
+        local _, itemLink, quality = GetItemInfo(tonumber(itemId))
         if not quality then
             return nil                      -- not cached: leave the link untouched
+        end
+        -- Wildforged gear has shades of its own. The client puts them into the
+        -- links it builds: where its color is not the quality's, it is the item's.
+        local own = itemLink and string.match(itemLink, "^|c%x%x%x%x%x%x%x%x")
+        local _, _, _, usual = GetItemQualityColor(quality)
+        if own and usual and string.lower(own) ~= string.lower(usual) then
+            return own .. link
         end
         local color = ITEM_QUALITY_COLORS[quality]
         if not color or not color.hex then
