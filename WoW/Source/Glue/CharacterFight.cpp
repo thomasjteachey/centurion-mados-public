@@ -2037,11 +2037,16 @@ const char* CharacterFight::Report() {
         length += std::snprintf(text + length, sizeof(text) - length, ", watched %s %.0f%%: %.80s", PlayerbotFight::TreeOf(s_watched), 100.0f * s_fighters[s_watched].state.health, PlayerbotFight::Thought(s_watched));
     }
 
-    for (int32_t slot = 0; slot < FIGHTERS && length + 40 < sizeof(text); slot++) {
+    for (int32_t slot = 0; slot < FIGHTERS && length + 100 < sizeof(text); slot++) {
         const Fighter& fighter = s_fighters[slot];
 
         if (Stands(slot)) {
             length += std::snprintf(text + length, sizeof(text) - length, " | %d %s%s%s", slot, PlayerbotFight::TreeOf(slot), fighter.turned ? " turned" : "", fighter.state.hidden ? " hidden" : "");
+            const char* trail = CharacterFightScene::Trail(Model(fighter));
+
+            if (trail && NamePlace(fighter, x, y)) {
+                length += std::snprintf(text + length, sizeof(text) - length, " trail %.40s at %.2f %.2f", trail, x, y);
+            }
         }
     }
 

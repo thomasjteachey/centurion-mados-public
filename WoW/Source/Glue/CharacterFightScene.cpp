@@ -1,8 +1,10 @@
 #include "WoW/Source/Glue/CharacterFightScene.h"
 #include <algorithm>
 #include <vector>
+#include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Tempest/CAaBox.h"
 #include "Engine/Source/Tempest/CAaSphere.h"
@@ -260,6 +262,16 @@ bool CharacterFightScene::Prolong(CM2Model* on, int32_t key, float seconds) {
 
 int32_t CharacterFightScene::Held() {
     return s_held;
+}
+
+const char* CharacterFightScene::Trail(const CM2Model* on) {
+    for (const Light& light : s_lights) {
+        if (light.on == on && light.model->IsLoaded(0, 0) && light.model->m_shared->m_data->m_ribbons.m_count) {
+            return light.model->m_shared->m_fileNameWithoutPath;
+        }
+    }
+
+    return nullptr;
 }
 
 void CharacterFightScene::Idle(float elapsed) {
