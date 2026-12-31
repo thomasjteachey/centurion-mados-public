@@ -14,7 +14,8 @@
 // Knows nothing of the game: tc-lplus clientedits/mados/test_video_player.py builds it on its own.
 namespace VideoPlayer {
     constexpr uint32_t WIDTH = 1024;
-    constexpr uint32_t HEIGHT = 576;
+    constexpr uint32_t HEIGHT = 512;             // a texture has to be a power of two: 16:9 squeezed into 2:1
+    constexpr float SHAPE = 9.0f / 16.0f;        // how high to show it, for how wide
 
     enum class State : uint8_t {
         Off,            // no browser

@@ -80,7 +80,7 @@ constexpr uint32_t ASK_TIMEOUT = 15000;
 // From the page:  READY   STATE|id|state|at|length   ERROR|id|code   ANSWER|id|code|live|length|title
 const char PAGE[] = R"page(<!doctype html><html><head><meta charset="utf-8"><title>Centurion arena screen</title>
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
-#show,#ask{position:absolute;left:0;top:0;width:100%;height:100%}#ask{z-index:0}#show{z-index:1}iframe{border:0}
+#show,#ask{position:absolute;left:0;top:0;width:100%;height:112.5%;transform-origin:0 0;transform:scaleY(calc(8/9))}#ask{z-index:0}#show{z-index:1}iframe{border:0}
 #black{position:absolute;left:0;top:0;width:100%;height:100%;z-index:2;background:#000}</style></head><body>
 <div id="ask"><div id="askPlayer"></div></div><div id="show"><div id="showPlayer"></div></div><div id="black"></div>
 <script>

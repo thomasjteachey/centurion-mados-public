@@ -1913,7 +1913,6 @@ void CGWorldFrame::OnWorldRender() {
     CWorld::Render(this->m_camera->m_position, this->m_elapsedSec);
     CMap::RenderFootprints();
     Sprays::Render(); // Sprays: the emblems players stamp on walls and ground
-    ArenaScreen::Render(); // Arena screen: the video over the Gurubashi Arena
     ClntObjMgrEnumVisibleObjects(UnitPostAnimateProc, this);
     CGUnit_C::NamePlateSetResortAll(false);
     CGUnit_C::NamePlateUpdateLevels(false);
@@ -1951,6 +1950,7 @@ void CGWorldFrame::OnWorldRender() {
         HD::ContactShadowRenderOpaque(); // HD: hdContactShadow (small sun shadows on the opaque world, before hdGI)
         HD::GIRenderOpaque(); // HD: hdGI (one colour bounce on the opaque world, before water and transparent models)
     }
+    ArenaScreen::Render(); // Arena screen: the video over the Gurubashi Arena; it shines by itself, so after the light passes
 
 #ifdef WOWDECOMP_VULKAN
     const auto* outline = CVar::Lookup("centurionOutline");

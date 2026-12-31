@@ -278,7 +278,7 @@ struct Builder {
 
 // A box with four sides that lean out at the top, around s_place.
 void Build(Builder& box, Builder& pictures) {
-    const float height = s_width * VideoPlayer::HEIGHT / VideoPlayer::WIDTH;
+    const float height = s_width * VideoPlayer::SHAPE;
     const float low = -kFrame;
     const float high = height + kFrame;
     const float out = s_width * 0.5f + kFrame;      // from the middle to a side, at the lower edge of the picture
@@ -310,7 +310,7 @@ void Build(Builder& box, Builder& pictures) {
 
 // Is it between the camera and the player? Whoever fights under it sees himself and not the box.
 bool InTheWay(const C3Vector& eye, const C3Vector& player) {
-    const float high = s_width * VideoPlayer::HEIGHT / VideoPlayer::WIDTH + kFrame + 1.0f;
+    const float high = s_width * VideoPlayer::SHAPE + kFrame + 1.0f;
     const float half = s_width * 0.5f + kFrame + high * kLean + 1.0f;
     const float c = cosf(s_facing);
     const float s = sinf(s_facing);
@@ -363,13 +363,14 @@ void Draw() {
     Build(box, pictures);
 
     g_theGxDevicePtr->RsPush();
-    GxXformPush(GxXform_World);
+    C44Matrix world;
+    world.Translate(s_place - CWorldScene::s_activeWorldView);
+    g_theGxDevicePtr->XformPushAndSet(GxXform_World, world);
     GxXformPush(GxXform_Tex0);
     CGxMatrixStack& texStack = g_theGxDevicePtr->m_xforms[GxXform_Tex0];
     texStack.m_dirty = 1;
     texStack.m_flags[texStack.m_level] &= ~CGxMatrixStack::F_Identity;
     texStack.m_mtx[texStack.m_level] = C44Matrix();
-    GxXformTranslate(GxXform_World, s_place - CWorldScene::s_activeWorldView);
     GxRsSet(GxRs_VertexShader, 0);
     GxRsSet(GxRs_PixelShader, 0);
     GxRsSet(GxRs_Culling, 0);
