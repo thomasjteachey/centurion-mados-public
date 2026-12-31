@@ -30,8 +30,15 @@ namespace CharacterFightGround {
     // Whether one can walk straight from a point to another: on ground all the way, and through nothing.
     bool Straight(const C2Vector& from, const C2Vector& to);
 
+    // Whether nothing at all stands in a step from a place at a height, looked at in the map itself. The cells are too coarse
+    // for the corner of a wall that lies between their middles.
+    bool Clear(const C2Vector& from, float height, const C2Vector& to);
+
     // The corners of the way there, the end last; empty if there is none.
     void Way(const C2Vector& from, const C2Vector& to, std::vector<C2Vector>& corners);
+
+    // The same from the middle of a cell to that of the next, where nothing can stand in it.
+    void SafeWay(const C2Vector& from, float height, const C2Vector& to, std::vector<C2Vector>& corners);
 }
 
 #endif
