@@ -1273,7 +1273,7 @@ int32_t Script_Slots(lua_State* L) {
         seen[owner] = true;
     }
     const CM2Model* model = player->m_characterComponent->m_data.m_model;
-    seen[INVSLOT_BACK] = ItemTexture(model);
+    seen[INVSLOT_BACK] = player->m_characterComponent->m_itemDisplayID[ITEMSLOT_CAPE] != 0;
     for (const CM2Model* item = model ? model->m_attachList : nullptr; item; item = item->m_attachNext) {
         seen[SlotOf(player, item)] = true;
     }
