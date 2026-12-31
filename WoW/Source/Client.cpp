@@ -61,6 +61,7 @@
 #include "WoW/Source/Game/ValidateName.h"
 #include "WoW/Source/GameClientCommands.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Glue/CharacterFight.h"
 #include "WoW/Source/Glue/GlueMgr.h"
 #include "WoW/Source/Hardware.h"
 #include "WoW/Source/LoadingScreen.h"
@@ -1587,6 +1588,7 @@ void ClientDestroyGame(int32_t charSelect, int32_t resumeGlue, int32_t worldLogi
         return;
     }
 
+    CharacterFight::Leaving(false); // Claude FIGHT
     VictoryPodium::Leave(); // Centurion: victory podium
     KillCam::Leave(); // Claude KILLCAM
     PlayOfTheGame::Leave(); // Claude POTG
@@ -1657,6 +1659,7 @@ void ClientDestroyGame(int32_t charSelect, int32_t resumeGlue, int32_t worldLogi
     BattlenetUI_LeaveRealm();
 
     if (resumeGlue) {
+        CharacterFight::Leaving(true); // Claude FIGHT
         CGlueMgr::Resume();
 
         if (worldLogin) {

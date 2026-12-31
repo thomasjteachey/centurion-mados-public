@@ -26,6 +26,9 @@ namespace CharacterFight {
     // The map and everybody in it are gone afterwards.
     void Stop();
 
+    // For the self-test's clock: a character begins to leave the world, or the world is gone.
+    void Leaving(bool gone);
+
     // How many stand on the field, and for the self-test what has happened there.
     int Standing();
     const char* Report();

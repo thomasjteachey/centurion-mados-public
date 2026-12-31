@@ -40,8 +40,9 @@ constexpr float FAR_CLIP = 450.0f;
 constexpr float NEAR_CLIP = 0.2f;
 // Late morning, whatever the hour on the realm: the character screen is never dark.
 constexpr float TIME_OF_DAY = 0.44f;
-// Files come in waves (a building names its groups, they name their pictures), so quiet has to last a little.
-constexpr uint32_t QUIET = 300;
+// Files come in waves (a building names its groups, they name their pictures), and only what is looked at is asked for: it is
+// all there when the camera has turned round once (CharacterFight's LOOK_STEP) without anything being read.
+constexpr int32_t QUIET = 7;
 constexpr uint32_t PATIENCE = 20000;
 constexpr uint32_t GROUND_FLAGS = 0x100111;
 
@@ -52,7 +53,8 @@ bool s_ready;
 bool s_behind;
 bool s_turn;
 uint32_t s_waited;           // milliseconds spent reading, without the time nothing was drawn (a minimized window)
-uint32_t s_busy;            // when something was last being read
+int32_t s_quiet;            // frames since something was being read
+int32_t s_frames;           // drawn since the map was opened
 uint32_t s_drawn;           // when the last frame was drawn
 C44Matrix s_viewProjection;
 C3Vector s_eye;
@@ -122,9 +124,11 @@ void Draw() {
     GxXformSetView(view);
     CShaderEffect::UpdateProjMatrix();
 
+    s_frames++;
+
     if (!s_ready) {
-        s_busy = AsyncFileReadIsReading() ? now : s_busy;
-        s_ready = now - s_busy > QUIET;
+        s_quiet = AsyncFileReadIsReading() ? 0 : s_quiet + 1;
+        s_ready = s_quiet > QUIET;
     }
 }
 
@@ -181,8 +185,9 @@ bool CharacterFightMap::Start(int32_t mapID, const C3Vector& at) {
     FarClip();
 
     s_waited = 0;
-    s_busy = OsGetAsyncTimeMs();
-    s_drawn = s_busy;
+    s_quiet = 0;
+    s_frames = 0;
+    s_drawn = OsGetAsyncTimeMs();
     s_ready = false;
     s_looking = false;
     return true;
@@ -222,6 +227,10 @@ bool CharacterFightMap::Streams() {
 
 bool CharacterFightMap::Ready() {
     return s_ready;
+}
+
+int32_t CharacterFightMap::Frames() {
+    return s_frames;
 }
 
 bool CharacterFightMap::TooLong() {

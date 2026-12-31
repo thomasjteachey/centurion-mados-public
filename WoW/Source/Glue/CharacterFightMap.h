@@ -27,6 +27,9 @@ namespace CharacterFightMap {
     // The map round the point has been read.
     bool Ready();
 
+    // How many frames of it have been drawn since it was opened.
+    int32_t Frames();
+
     // It is still being read after longer than anybody should look at a black picture.
     bool TooLong();
 
