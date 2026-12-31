@@ -51,6 +51,8 @@ local REASONS = {
 	[7] = { "Objectives", HERO },
 	[8] = { "Honorable Kills", FIGHTER },
 	[9] = { "seconds of Hard CC", FIGHTER },
+	[10] = { "Clutch Heals", HEALER },
+	[11] = { "Interrupts", FIGHTER },
 };
 
 local frame, black, words;
@@ -309,12 +311,12 @@ function Begin(from, unasked)
 		local name, class, reason, value = CenturionPodium_GetPlace(index);
 		place.emotes = nil;
 		if ( name ) then
-			local why = REASONS[reason] or REASONS[7];
+			local why = REASONS[reason];     -- nil from a newer server: only the name then
 			local colour = RAID_CLASS_COLORS[class] or NORMAL_FONT_COLOR;
 			place.name:SetText(place.rank .. name);
 			place.name:SetTextColor(colour.r, colour.g, colour.b);
-			place.value:SetText(Number(value) .. " " .. why[1]);
-			place.emotes = why[2];
+			place.value:SetText(why and Number(value) .. " " .. why[1] or "");
+			place.emotes = why and why[2] or HERO;
 		end
 	end
 	frame:SetScale(UIParent:GetScale());
