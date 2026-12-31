@@ -200,7 +200,7 @@ row:SetScript("OnEvent", function(self, event, unit)
 	ComboFrame_Update()
 end)
 
--- Interface > Centurion > Unit Frames (Options.lua runs before this file).
+-- Interface > Unit Frames > Combo Points and DR (Options.lua runs before this file).
 if CenturionOptions then
 	local section = CenturionOptions.Section(CenturionUnitFrameOptionsPanel, "comboPoints", "Combo points")
 	local choices = {}

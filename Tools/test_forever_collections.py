@@ -79,7 +79,7 @@ function methods:SetMinMaxValues(lo, hi) self.hi = hi end
 function methods:GetMinMaxValues() return 0, self.hi end
 function methods:SetValue(v) self.value = v; self:OnValueChanged() end
 function methods:GetValue() return self.value end
-CenturionOptionsPanel, GearManagerDialog = {}, CreateFrame("Frame")
+GearManagerDialog = CreateFrame("Frame")
 CenturionOptions = {Section=function() return {Check=noop} end}
 UIDropDownMenu_Initialize = noop
 function UnitFactionGroup() return "Horde" end

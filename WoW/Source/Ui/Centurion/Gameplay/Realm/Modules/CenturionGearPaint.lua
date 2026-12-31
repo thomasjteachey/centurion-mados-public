@@ -408,10 +408,5 @@ end)
 
 -- ------------------------------------------------------------------ the option
 
-do
-    local home = CenturionOptions.home
-    local section = home.sections.world
-    if section then
-        section:CVarCheck("CenturionGearPaintOthers", "gearPaintShowOthers", "Show other players' painted gear")
-    end
-end
+CenturionOptions.Section(CenturionOptions.home, "paint", "Painted gear")
+    :CVarCheck("CenturionGearPaintOthers", "gearPaintShowOthers", "Show other players' painted gear")

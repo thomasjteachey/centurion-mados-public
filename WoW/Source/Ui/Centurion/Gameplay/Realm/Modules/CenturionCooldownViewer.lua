@@ -11,8 +11,8 @@
 -- mana is missing, and shaded red while the target is out of range.
 --
 -- Each viewer is an Edit Mode system (CenturionEditMode.lua) with the settings the modern client
--- gives it. The switch is the CVar cooldownViewerEnabled (Interface > Centurion > Cooldown
--- Manager). Data, layouts and alerts: CenturionCooldownViewerData.lua.
+-- gives it. The switch is the CVar cooldownViewerEnabled (Interface > Combat > Timers and
+-- Meters). Data, layouts and alerts: CenturionCooldownViewerData.lua.
 --
 -- The cooldown sweep and its numbers are the Cooldown frame's. Countdown numbers, a sweep colour
 -- and switching the finish flash off are used when the Cooldown frame offers them
@@ -1187,70 +1187,22 @@ editMode:SetScript("OnEvent", function(self)
 end);
 
 -- ====================================================================
--- Interface > Centurion > Cooldown Manager
+-- Interface > Combat > Timers and Meters
 -- ====================================================================
 
-local options = CreateFrame("Frame", "CenturionCooldownViewerOptionsPanel", UIParent);
-options.name = "Cooldown Manager";
-options.parent = "Centurion";
-options:Hide();
-
-local optionsTitle = options:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
-optionsTitle:SetPoint("TOPLEFT", 16, -16);
-optionsTitle:SetText("Cooldown Manager");
-
-local enableCheck = CreateFrame("CheckButton", "CenturionCooldownViewerEnableCheck", options, "InterfaceOptionsCheckButtonTemplate");
-enableCheck:SetPoint("TOPLEFT", optionsTitle, "BOTTOMLEFT", 0, -9);
-if ( CenturionCooldownViewerEnableCheckText ) then
-	CenturionCooldownViewerEnableCheckText:SetText("Enable Cooldown Manager");
-end
-enableCheck.tooltipText = "Show your important cooldowns and buffs as separate HUD elements that you can arrange for your class. Place them in Edit Mode; choose what they show in Advanced Cooldown Settings.";
-enableCheck:SetScript("OnClick", function(self)
-	local on = self:GetChecked() and "1" or "0";
-	SetCVar("cooldownViewerEnabled", on);
-	PlaySound(on == "1" and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff");
-	CenturionCooldownViewer_Refresh();
-end);
-
-local function OptionsButton(text, anchor, onClick)
-	local button = CreateFrame("Button", nil, options, "UIPanelButtonTemplate");
-	button:SetSize(200, 22);
-	button:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", anchor == enableCheck and 4 or 0, -8);
-	button:SetText(text);
-	button:SetScript("OnClick", onClick);
-	return button;
-end
-
-local editModeButton = OptionsButton("Edit Mode", enableCheck, function()
-	CenturionOptions.Close(false);
-	if ( CenturionEditMode_Open ) then
-		CenturionEditMode_Open();
-	end
-end);
-OptionsButton("Advanced Cooldown Settings", editModeButton, function()
-	CenturionOptions.Close(false);
-	if ( CooldownViewerSettings_Show ) then
-		CooldownViewerSettings_Show();
-	end
-end);
-
-options:SetScript("OnShow", function()
-	enableCheck:SetChecked(M.IsEnabled());
-end);
-
-if ( InterfaceOptions_AddCategory ) then
-	InterfaceOptions_AddCategory(options);
+do
+	local section = CenturionOptions.Section(CenturionCombatOptionsPanel, "cooldownViewer", "Cooldown Manager");
+	section:CVarCheck("CenturionCooldownViewerEnableCheck", "cooldownViewerEnabled", "Enable Cooldown Manager",
+		"Show your important cooldowns and buffs as separate HUD elements that you can arrange for your class. Place them in Edit Mode; choose what they show in Advanced Cooldown Settings.",
+		function() CenturionCooldownViewer_Refresh(); end);
+	section:Button("CenturionCooldownViewerSettingsButton", "Advanced Cooldown Settings", 200, function()
+		CenturionOptions.Close(false);
+		if ( CooldownViewerSettings_Show ) then
+			CooldownViewerSettings_Show();
+		end
+	end);
 end
 
 function CenturionCooldownViewer_OpenOptions()
-	if ( not InterfaceOptionsFrame_OpenToCategory ) then
-		return;
-	end
-	InterfaceOptionsFrame_OpenToCategory(options);
-	-- the stock opener only looks at the rows the category list shows
-	if ( InterfaceOptionsFramePanelContainer and InterfaceOptionsFramePanelContainer.displayedPanel ~= options ) then
-		InterfaceOptionsList_DisplayPanel(options);
-		InterfaceOptionsFrameCategories.selection = options;
-		InterfaceCategoryList_Update();
-	end
+	CenturionOptions.Open(CenturionCombatOptionsPanel);
 end

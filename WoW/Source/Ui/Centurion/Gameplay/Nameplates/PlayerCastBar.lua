@@ -249,10 +249,10 @@ local function HideView()
     RenderFinishEffects()
 end
 
--- Interface > Centurion, under "WoW Forever style"
+-- Interface > Unit Frames
 local SavePreference
-local check = CenturionOptions.Section(CenturionOptionsPanel, "forever"):Check("CenturionForeverPlayerCastBarCheck",
-    "Player cast bar",
+local check = CenturionOptions.Section(InterfaceOptionsUnitFramePanel, "player", "Your frame"):Check("CenturionForeverPlayerCastBarCheck",
+    "WoW Forever Cast Bar",
     "Use the alternate cast bar for your character. Turn it off to restore Mados's default cast bar.",
     function() return enabled end,
     function(on) SavePreference(on) end)

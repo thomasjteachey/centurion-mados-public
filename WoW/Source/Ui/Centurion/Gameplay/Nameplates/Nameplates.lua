@@ -580,11 +580,11 @@ end
 
 driver:SetScript("OnUpdate", ScanNameplates)
 
--- Interface > Centurion, under "WoW Forever style": the switch, then its style and size
+-- Interface > Nameplates: the switch, then its style and size
 -- (the same two settings /foreverplates style and /foreverplates size change).
 local SetNameplatesEnabled
-local section = CenturionOptions.Section(CenturionOptionsPanel, "forever")
-local check = section:Check("CenturionForeverNameplatesCheck", "Nameplates",
+local section = CenturionOptions.Section(CenturionNameplateOptionsPanel, "look")
+local check = section:Check("CenturionForeverNameplatesCheck", "WoW Forever Style",
     "Use WoW Forever styling for nameplates and their spell casts.",
     function() return GetPreferences().enabled ~= false end,
     function(on)

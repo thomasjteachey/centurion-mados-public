@@ -1,7 +1,7 @@
 -- CENTURION: Cooldown Viewer, the "Cooldown Settings" window.
 --
--- Opened from Edit Mode ("Advanced Cooldown Settings"), from Interface > Centurion > Cooldown
--- Manager, with the key binding "Toggle Cooldown Settings" or with /cdm.
+-- Opened from Edit Mode ("Advanced Cooldown Settings"), from Interface > Combat > Timers
+-- and Meters, with the key binding "Toggle Cooldown Settings" or with /cdm.
 --
 --   tabs (right edge)   Spells, Buffs, Group Buffs
 --   top                 a search box and the Options menu (Show Unlearned, Reset to Default)

@@ -286,7 +286,7 @@ frame:RegisterEvent("PLAYER_ENTERING_WORLD");
 frame:RegisterEvent("PLAYER_LEAVING_WORLD");
 
 ------------------------------------------------------------------------------------------------
--- Interface > Centurion. The section is shared with whatever else belongs to a match.
+-- Interface > PvP. The section is shared with whatever else belongs to a match.
 ------------------------------------------------------------------------------------------------
 if ( CenturionOptions ) then
 	local section = CenturionOptions.Section(CenturionMatchOptionsPanel, "match");

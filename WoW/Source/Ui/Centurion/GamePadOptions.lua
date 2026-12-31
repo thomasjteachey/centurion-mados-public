@@ -23,7 +23,6 @@ end
 
 local panel = CreateFrame("Frame", "CenturionGamePadPanel", UIParent);
 panel.name = "Gamepad";
-panel.parent = "Centurion";
 panel:Hide();
 
 local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
@@ -501,7 +500,7 @@ bpanel:SetScript("OnUpdate", function(self, delta)
 end);
 bpanel:SetScript("OnShow", bpanel.Refresh);
 
--- Their places in the list under Centurion (Options.lua).
+-- Their places in the list, under Controls, are in Options.lua.
 CenturionOptions.Register(panel, 40);
 CenturionOptions.Register(bpanel, 50);
 

@@ -24,7 +24,7 @@ local function Read(name)
 end
 
 local pending, edits, sliders = {}, {}, {}
--- Claude RAIDGFX: the Mados HD page shows either the base settings (prefix "") or their raid and battleground
+-- Claude RAIDGFX: the Lighting and Distance page shows either the base settings (prefix "") or their raid and battleground
 -- twins (prefix "RAID", CenturionGraphicsProfile). locked greys the page while that second set is turned off.
 local prefix, locked = "", false
 local capping = false -- Claude AUTOCAP
@@ -52,7 +52,7 @@ button:SetScript("OnClick", function()
         return
     end
     PlaySound("igMainMenuOption")
-    -- Claude AUTOHD: hd carries this level's Mados HD quality sliders. The sliders it leaves out are strengths
+    -- Claude AUTOHD: hd carries this level's Lighting and Distance quality sliders. The sliders it leaves out are strengths
     -- (looks, not speed): Auto Detect puts those back to their defaults, so the result never depends on old edits.
     for _, slider in ipairs(sliders) do
         for _, name in ipairs({slider.key, slider.toggle}) do
@@ -115,7 +115,7 @@ frame:HookScript("OnHide", Discard)
 if not frame.panelContainer or not OptionsFrame_AddCategory then return end
 local panel = CreateFrame("Frame", "VideoOptionsMadosPanel", frame.panelContainer)
 panel:Hide()
-panel.name = "Mados HD"
+panel.name = "Lighting and Distance"
 local title = panel:CreateFontString(nil, "ARTWORK", login and "OptionsFontLarge" or "GameFontNormalLarge")
 title:SetPoint("TOPLEFT", 16, -16)
 title:SetText(panel.name)

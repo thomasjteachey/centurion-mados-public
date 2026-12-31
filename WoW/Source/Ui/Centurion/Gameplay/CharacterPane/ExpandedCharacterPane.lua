@@ -1,6 +1,6 @@
 -- The Forever paper doll uses the 3.3.5 equipment buttons and player model.
 -- Its layout is applied only while the Character tab is visible.
-if not CenturionOptionsPanel then return end;
+if not CenturionOptions then return end;
 
 local LEFT_WIDTH, RIGHT_WIDTH, HEIGHT = 398, 233, 488;
 local ROW_WIDTH, ROW_HEIGHT = 193, 22;
@@ -1055,9 +1055,9 @@ GearManagerDialog:HookScript("OnHide", function()
 	if active and view == "gear" then SelectView("stats"); end
 end);
 
--- Interface > Centurion, under "WoW Forever style"
-CenturionOptions.Section(CenturionOptionsPanel, "forever"):Check("CenturionExpandedCharacterPaneCheck",
-	"Character window",
+-- Interface > Display, under "Your character"
+CenturionOptions.Section(CenturionOptions.home, "character"):Check("CenturionExpandedCharacterPaneCheck",
+	"WoW Forever Window",
 	"Use the WoW Forever character window with a larger preview and scrollable stats.",
 	function() return CENTURION_FOREVER_PANE_ENABLED == true; end,
 	function(on)
