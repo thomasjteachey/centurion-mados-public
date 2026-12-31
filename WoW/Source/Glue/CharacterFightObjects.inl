@@ -71,20 +71,6 @@
 // 1134
 {1134, 11866, 1.0f, C3Vector(502.414f, 633.099f, 380.706f), {0.0f, 0.0f, 0.015414f, 0.999881f}, OPEN}, // Door
 {1134, 11866, 1.0f, C3Vector(632.891f, 633.059f, 380.705f), {0.0f, 0.0f, 0.999976f, 0.0069045f}, OPEN}, // Door
-// 1401
-{1401, 7320, 0.47f, C3Vector(-1259.190f, 926.915f, 119.627f), {0.0f, 0.0f, 0.707107f, 0.707107f}, OPEN}, // Arena Gate (Baradin Hold)
-{1401, 7320, 0.47f, C3Vector(-1258.590f, 912.534f, 119.627f), {0.0f, 0.0f, 0.707107f, 0.707107f}, OPEN}, // Arena Gate (Baradin Hold)
-{1401, 7320, 0.47f, C3Vector(-1286.900f, 951.19f, 119.627f), {0.0f, 0.0f, 0.0f, 1.0f}, OPEN}, // Arena Gate (Baradin Hold)
-{1401, 7320, 0.47f, C3Vector(-1293.560f, 950.59f, 119.627f), {0.0f, 0.0f, 0.0f, 1.0f}, OPEN}, // Arena Gate (Baradin Hold)
-{1401, 7320, 0.47f, C3Vector(-1205.400f, 1035.260f, 119.627f), {0.0f, 0.0f, 0.707107f, -0.707107f}, OPEN}, // Arena Gate (Baradin Hold)
-{1401, 7320, 0.47f, C3Vector(-1206.000f, 1050.970f, 119.627f), {0.0f, 0.0f, 0.707107f, -0.707107f}, OPEN}, // Arena Gate (Baradin Hold)
-{1401, 7320, 0.47f, C3Vector(-1182.710f, 1018.450f, 119.627f), {0.0f, 0.0f, 1.0f, 0.0f}, OPEN}, // Arena Gate (Baradin Hold)
-{1401, 7320, 0.47f, C3Vector(-1168.800f, 1019.050f, 119.627f), {0.0f, 0.0f, 1.0f, 0.0f}, OPEN}, // Arena Gate (Baradin Hold)
-// 1402
-{1402, 7320, 0.55f, C3Vector(-9271.740f, -1620.960f, 65.351f), {0.0f, 0.0f, 1.0f, 0.0f}, OPEN}, // Arena Gate (Obelisk of the Stars)
-{1402, 7320, 0.55f, C3Vector(-9253.280f, -1479.320f, 65.669f), {0.0f, 0.0f, 1.0f, 0.0f}, OPEN}, // Arena Gate (Obelisk of the Stars)
-{1402, 7320, 0.55f, C3Vector(-9271.780f, -1479.920f, 65.354f), {0.0f, 0.0f, 1.0f, 0.0f}, OPEN}, // Arena Gate (Obelisk of the Stars)
-{1402, 7320, 0.55f, C3Vector(-9254.050f, -1620.360f, 65.351f), {0.0f, 0.0f, 1.0f, 0.0f}, OPEN}, // Arena Gate (Obelisk of the Stars)
 // 1504
 {1504, 7320, 0.85f, C3Vector(1383.610f, 1258.040f, 33.2505f), {0.0f, 0.0f, -0.595572f, 0.803302f}, OPEN}, // Gate
 {1504, 7320, 0.85f, C3Vector(1464.200f, 1254.330f, 33.2384f), {0.0f, 0.0f, -0.939595f, -0.342289f}, OPEN}, // Gate
@@ -119,20 +105,3 @@
 {1616, 11970, 2.5f, C3Vector(734.495f, 1300.870f, 266.168f), {0.0f, 0.0f, 0.707107f, -0.707107f}, STAND}, // Nexus Pillar
 {1616, 11970, 2.5f, C3Vector(754.345f, 1320.720f, 266.168f), {0.0f, 0.0f, 1.0f, 0.0f}, STAND}, // Nexus Pillar
 {1616, 11970, 2.5f, C3Vector(774.195f, 1300.870f, 266.168f), {0.0f, 0.0f, 0.707107f, 0.707107f}, STAND}, // Nexus Pillar
-// 1684
-{1684, 7320, 0.33f, C3Vector(5752.410f, -3006.530f, 273.077f), {0.0f, 0.0f, 0.883435f, 0.468554f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 7320, 0.33f, C3Vector(5749.590f, -3003.440f, 273.47f), {0.0f, 0.0f, 0.883435f, 0.468554f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 7320, 0.33f, C3Vector(5743.040f, -3001.030f, 273.8f), {0.0f, 0.0f, 0.293365f, 0.956f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 7320, 0.33f, C3Vector(5750.810f, -3014.610f, 273.41f), {0.0f, 0.0f, 0.293365f, 0.956f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 7320, 0.33f, C3Vector(5810.980f, -2981.560f, 273.44f), {0.0f, 0.0f, 0.468554f, -0.883435f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 7320, 0.33f, C3Vector(5817.360f, -2984.090f, 273.41f), {0.0f, 0.0f, 0.956f, -0.293365f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 7320, 0.33f, C3Vector(5809.590f, -2970.510f, 273.47f), {0.0f, 0.0f, 0.956f, -0.293365f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 7320, 0.33f, C3Vector(5808.160f, -2978.470f, 273.47f), {0.0f, 0.0f, 0.468554f, -0.883435f}, OPEN}, // Arena Gate (Amphitheater)
-{1684, 11971, 1.3f, C3Vector(5768.500f, -2997.980f, 272.654f), {0.0f, 0.0f, 0.4611f, 0.887348f}, STAND}, // Drakkari Pillar
-{1684, 11971, 1.3f, C3Vector(5792.070f, -2987.020f, 273.317f), {0.0f, 0.0f, 0.999016f, 0.04435f}, STAND}, // Drakkari Pillar
-{1684, 11972, 0.42f, C3Vector(5772.350f, -3032.040f, 273.505f), {0.0f, 0.0f, 0.975365f, -0.220599f}, STAND}, // Drakkari Wall
-{1684, 11972, 0.42f, C3Vector(5815.730f, -3011.300f, 273.377f), {0.0f, 0.0f, 0.974377f, -0.224923f}, STAND}, // Drakkari Wall
-{1684, 11972, 0.42f, C3Vector(5739.430f, -2997.600f, 277.136f), {0.0f, 0.0f, 0.220834f, 0.975311f}, STAND}, // Drakkari Wall
-{1684, 11972, 0.42f, C3Vector(5750.710f, -3021.180f, 277.024f), {0.0f, 0.0f, 0.218366f, 0.975867f}, STAND}, // Drakkari Wall
-{1684, 11972, 0.42f, C3Vector(5820.890f, -2987.820f, 277.074f), {0.0f, 0.0f, 0.977588f, -0.210527f}, STAND}, // Drakkari Wall
-{1684, 11972, 0.42f, C3Vector(5809.630f, -2964.230f, 277.063f), {0.0f, 0.0f, 0.97538f, -0.220531f}, STAND}, // Drakkari Wall

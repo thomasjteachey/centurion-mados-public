@@ -1484,7 +1484,7 @@ void Start() {
 
 // A field of the wanted kind that this client has, and another one than last time if there is one. -1 if there is none.
 int32_t ChooseField() {
-    int32_t wanted = s_fieldOption ? s_fieldOption->m_intValue : 0;
+    const int32_t wanted = s_fieldOption ? s_fieldOption->m_intValue : 0;
 
     if (wanted >= 10 && wanted < 10 + FIELD_COUNT) {
         return CharacterFightMap::Possible(FIELDS[wanted - 10].map) ? wanted - 10 : -1;
@@ -1494,14 +1494,8 @@ int32_t ChooseField() {
     std::vector<int32_t> fields[KIND_COUNT];
     std::vector<int32_t> kinds;
 
-    // The arenas wait until their gates, elevators and pillars are there: the server places those, and the map's own files
-    // know nothing of them. Whoever chose the arenas gets one of the battlegrounds.
-    if (wanted == KIND_ARENA) {
-        wanted = 0;
-    }
-
     for (int32_t i = 0; i < FIELD_COUNT; i++) {
-        if (i != s_field && FIELDS[i].kind != KIND_ARENA && CharacterFightMap::Possible(FIELDS[i].map)) {
+        if (i != s_field && CharacterFightMap::Possible(FIELDS[i].map)) {
             fields[FIELDS[i].kind].push_back(i);
         }
     }
