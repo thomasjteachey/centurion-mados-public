@@ -47,6 +47,7 @@
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
 #include <chrono>
+#include "WoW/Source/Game/GameTime.h"
 #endif
 
 // Claude SPRAY: see UnitBloodSpray.h.
@@ -766,8 +767,8 @@ void QaRound(CGUnit_C* attacker, CGUnit_C* victim, float part, bool crit) {
     info.m_target = victim->m_obj->m_guid;
     info.m_overkill = -1;
     info.m_victimState = 1;
-    info.m_damage = std::max(static_cast<int32_t>(part * victim->m_unit->m_unitFieldMaxhealth), 1);
-    info.m_hitInfo = 0x2 | (crit ? 0x200 : 0);
+    info.m_damage = part > 0.0f ? std::max(static_cast<int32_t>(part * victim->m_unit->m_unitFieldMaxhealth), 1) : 0;
+    info.m_hitInfo = 0x2 | (crit ? 0x200 : 0) | (part > 0.0f ? 0 : 0x20);       // 0: all of it absorbed
 
     if (attacker->m_sheatheState != 1) {
         attacker->SetSheatheState(1, 1, 0);
@@ -844,7 +845,7 @@ void QaMelee() {
     }
 }
 
-// MadosQABloodRound(attacker, victim, part, crit): one such round.
+// MadosQABloodRound(attacker, victim, part, crit): one such round, for that part of the victim's health. 0: all absorbed.
 int32_t Script_QaBloodRound(lua_State* L) {
     CGUnit_C* attacker = UnitArgument(L, 1);
     CGUnit_C* victim = UnitArgument(L, 2);
@@ -855,6 +856,24 @@ int32_t Script_QaBloodRound(lua_State* L) {
 
     lua_pushboolean(L, attacker && victim);
     return 1;
+}
+
+// MadosQABloodClock(hour, minute): the time of day this client shows, until the server tells it again. Films want light.
+int32_t Script_QaBloodClock(lua_State* L) {
+    WowTime time = g_clientGameTime;
+    time.m_hour = static_cast<int32_t>(lua_tonumber(L, 1));
+    time.m_minute = static_cast<int32_t>(lua_tonumber(L, 2));
+    g_clientGameTime.GameTimeSetTime(time, true);
+    return 0;
+}
+
+// MadosQABloodKind(unit): UnitBlood.dbc as the spray has it, 0 for none; and as the game has it.
+int32_t Script_QaBloodKind(lua_State* L) {
+    CGUnit_C* unit = UnitArgument(L, 1);
+    const UnitBloodRec* record = unit ? unit->GetBloodRecord() : nullptr;
+    lua_pushnumber(L, unit ? UnitBloodSpray::KindOf(unit) : -1.0);
+    lua_pushnumber(L, record ? record->m_id : 0.0);
+    return 2;
 }
 #endif
 
@@ -871,6 +890,8 @@ void UnitBloodSpray::RegisterScripts() {
     FrameScript_RegisterFunction("MadosQABloodSpray", &Script_QaBloodSpray);
     FrameScript_RegisterFunction("MadosQABloodMelee", &Script_QaBloodMelee);
     FrameScript_RegisterFunction("MadosQABloodRound", &Script_QaBloodRound);
+    FrameScript_RegisterFunction("MadosQABloodClock", &Script_QaBloodClock);
+    FrameScript_RegisterFunction("MadosQABloodKind", &Script_QaBloodKind);
 #endif
 }
 
