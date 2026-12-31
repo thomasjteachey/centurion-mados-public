@@ -9,7 +9,6 @@
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
-#include "WoW/Source/Object/Unit.h"
 
 namespace {
 // A jump on level ground lasts 830 ms.
@@ -21,6 +20,7 @@ struct Flip {
 };
 
 std::unordered_map<uint64_t, Flip> s_flips;
+uint32_t s_oneIn = 256;
 
 Flip* Find(const CGUnit_C& unit) {
     if (s_flips.empty() || !unit.m_mountModel) {
@@ -32,8 +32,12 @@ Flip* Find(const CGUnit_C& unit) {
 }
 }
 
-bool UnitMountFlip::Roll(const CGUnit_C& unit) {
-    return rand() % 100 < (unit.m_unit->m_unitFieldBytes0[2] == 1 ? 50 : 25);
+bool UnitMountFlip::Roll() {
+    return static_cast<uint32_t>(rand()) % s_oneIn == 0;
+}
+
+void UnitMountFlip::SetOdds(uint32_t oneIn) {
+    s_oneIn = std::max(oneIn, 1u);
 }
 
 void UnitMountFlip::Start(CGUnit_C& unit) {

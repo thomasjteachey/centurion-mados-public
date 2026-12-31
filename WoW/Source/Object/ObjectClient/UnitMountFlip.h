@@ -1,14 +1,18 @@
 #ifndef WOW_SOURCE_OBJECT_OBJECTCLIENT_UNITMOUNTFLIP_H
 #define WOW_SOURCE_OBJECT_OBJECTCLIENT_UNITMOUNTFLIP_H
 
+#include <cstdint>
+
 class C3Vector;
 class CGUnit_C;
 
 // The Acrobatics shirt enchant on a mount. Mounts have no flip animation, so the whole mount is turned over with its
 // rider, once, in mid-jump. Only what this client draws: like the flips on foot, every client rolls its own.
 namespace UnitMountFlip {
-    // Whether this jump flips: as often as a night elf's own jump does. For a jump on foot too.
-    bool Roll(const CGUnit_C& unit);
+    // Whether a mounted jump flips: one in 256, a rare surprise. Jumps on foot flip far more often (Unit_C.cpp).
+    bool Roll();
+    // Self-test builds: one mounted jump in this many flips.
+    void SetOdds(uint32_t oneIn);
     // A jump begins.
     void Start(CGUnit_C& unit);
     // Turns the mount, whose place in the world has just been set.
