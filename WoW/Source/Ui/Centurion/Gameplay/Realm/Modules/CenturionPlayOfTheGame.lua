@@ -6,7 +6,7 @@
 -- behind the picture. Nobody has to wait for them: Show Scoreboard, Escape and Leave Battleground are there from the
 -- first moment on, and when the play itself is slow to arrive the card just gives way to them.
 --
--- Options > Interface, "In a match": "Play of the Game" (CVar playOfTheGame, on by default).
+-- Options > Interface > Battlegrounds: "Play of the Game" (CVar playOfTheGame, on by default).
 
 if ( not CenturionPlayOfTheGame ) then
 	return;     -- a client without it
@@ -43,6 +43,18 @@ local LINES = {
 	function() return "Defended a base"; end,
 	function(count, name, carried) return "Returned " .. (FLAG[carried] or FLAG[0]); end,
 	function() return "Won the match with the last kill"; end,
+	function(count, name)
+		if ( count > 1 or name == "" ) then
+			return count > 1 and format("Interrupted %d casts", count) or "Interrupted an enemy";
+		end
+		return "Interrupted " .. name;
+	end,
+	function(count, name)
+		if ( count > 1 or name == "" ) then
+			return count > 1 and format("Kept %d enemies out of the fight", count) or "Kept an enemy out of the fight";
+		end
+		return format("Kept %s out of the fight", name);
+	end,
 };
 
 local frame, black, card, caption;
