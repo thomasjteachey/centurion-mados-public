@@ -1,44 +1,45 @@
--- CenturionVictoryPodium.lua - the victory podium beside the final scoreboard.
+-- CenturionVictoryPodium.lua - when the victory podium is to be seen, and the words around it.
 --
 -- When a battleground or arena ends, the three best players of the winning side stand on a podium
--- next to the scores, in their own gear. The server ranks them and sends their looks with the
--- final scores (BattlegroundPodium.h there, Ui/VictoryPodium.cpp here), so it does not matter how
--- far away they are. Without them the scoreboard stays exactly as it was.
+-- somewhere on the map, in their own gear, and everybody looks at them (Ui/VictoryPodium.cpp puts
+-- that up; the server ranks them and picks the spot, BattlegroundPodium.h there). Without them, or
+-- on a map without a spot, the end is what it always was: the final scores.
 --
--- The panel is a part of WorldStateScoreFrame: it opens and closes with it, sits to the right of
--- it and never covers it. The two are centred together while the podium shows.
+-- After the Play of the Game, if there is one, the podium has the screen for itself for a few
+-- seconds. Show Scoreboard, Escape and Leave Battleground are there from the first moment on.
+-- Then the interface comes back with the scores on the left, and the podium moves over to the right
+-- of them. It stays until the player leaves or the match closes.
 --
--- Options > Interface > Centurion: "Victory podium" (CVar victoryPodium, on by default).
+-- It comes by itself once a match, and never over scores the player has asked for: whoever goes from
+-- the Play of the Game to the scoreboard stays there, and so does who arrives when the match is about
+-- to close. Show Podium on the final scoreboard brings it, or brings it back, at any time.
+--
+-- Options > Interface, "In a match": "Victory podium" (CVar victoryPodium, on by default).
 
-if ( not CenturionPodium_GetNumPlaces or not WorldStateScoreFrame ) then
+if ( not CenturionPodium_Show or not WorldStateScoreFrame ) then
 	return;
 end
 
-local MEDIA = "Interface\\Centurion\\Podium\\";
-local MAX_PLACES = 3;
+local FADE = 0.3;
+local ALONE = 9;                -- seconds before the scores open beside it
+local ENOUGH = 10;              -- it does not begin by itself when the match closes sooner than that
+local FIRST_EMOTE, BETWEEN_WINNERS, REST = 1.0, 0.7, 7;
 
 -- The part of WorldStateScoreFrame its art fills, in its own units (WorldStateFrame.xml): the
--- border starts 13 from the left and 18 from the top, and ends 117 short of the right edge.
-local SCORE_LEFT, SCORE_TOP, SCORE_RIGHT = 13, 18, 117;
-local GAP = 8;                             -- clears the scoreboard's close button
-local WIDTH, HEIGHT = 372, 421;            -- the height of the scoreboard's art
-local BORDER = 3;
+-- border starts 13 from the left and ends 117 short of the right edge.
+local SCORE_LEFT, SCORE_RIGHT = 13, 117;
+local MARGIN = 12;
 
--- build_podium_art.py draws the steps to these sizes.
-local STEPS_WIDTH, STEPS_HEIGHT, STEP = 366, 162, 122;
-local LIGHT_WIDTH, LIGHT_HEIGHT = 366, 404;
-
--- By place: its step from the middle, how high the winner's feet are, and the plate for the name.
-local LAYOUT = {
-	{ x = 0,     feet = 149, plate = 101, rank = "1st", colour = { 1.00, 0.82, 0.25 } },
-	{ x = -STEP, feet = 131, plate = 83,  rank = "2nd", colour = { 0.80, 0.83, 0.88 } },
-	{ x = STEP,  feet = 113, plate = 65,  rank = "3rd", colour = { 0.85, 0.55, 0.32 } },
+local RANKS = {
+	{ "1st", 1.00, 0.82, 0.25 },
+	{ "2nd", 0.80, 0.83, 0.88 },
+	{ "3rd", 0.85, 0.55, 0.32 },
 };
-local PIXELS_PER_YARD = (HEIGHT - 2 * BORDER) / 6.2;    -- VIEW_HEIGHT in VictoryPodium.cpp
 
--- PodiumReason in the server's BattlegroundPodium.h: what earned the place, and how they show it.
-local CHEER, ROAR, FLEX, WAVE, BOW, SALUTE = 68, 74, 82, 67, 66, 113;
-local FIGHTER, HEALER, HERO = { FLEX, ROAR }, { BOW, WAVE }, { CHEER, SALUTE };
+-- PodiumReason in the server's BattlegroundPodium.h: what earned the place, and how they show it
+-- (Emotes.dbc).
+local BOW, WAVE, CHEER, ROAR, APPLAUD, FLEX, SALUTE = 2, 3, 4, 15, 21, 23, 66;
+local FIGHTER, HEALER, HERO = { ROAR, FLEX }, { BOW, WAVE, APPLAUD }, { CHEER, SALUTE };
 local REASONS = {
 	[0] = { "Killing Blows", FIGHTER },
 	[1] = { "Healing", HEALER },
@@ -49,14 +50,21 @@ local REASONS = {
 	[6] = { "Objectives", HERO },
 	[7] = { "Objectives", HERO },
 	[8] = { "Honorable Kills", FIGHTER },
-	[9] = { "Hard CC", FIGHTER, " s" },
+	[9] = { "seconds of Hard CC", FIGHTER },
 };
-local FIRST_EMOTE, BETWEEN_WINNERS, REST = 0.4, 0.7, 5;
 
-local panel;
+local frame, black, words;
 local places = {};
-local shownAs;          -- who stands there, as last dressed
-local anchor, scale;    -- where the scoreboard was before the podium moved it
+local state;            -- nil, "dark" (to black, and until everything is loaded) or "up"
+local dark;             -- how black the picture is
+local beside;           -- the interface is back, the scores beside the podium
+local began;            -- when it was "up"
+local waiting;          -- for the end of the Play of the Game: the frames since then
+local done;             -- it has begun by itself in this match, or is not to any more
+local again;            -- Show Podium, on the scoreboard
+local anchor;           -- where the scoreboard was before it made room
+
+CenturionPodium_Show(false);    -- the interface was loaded anew in the middle of it
 
 local function Number(value)
 	local text = format("%d", value);
@@ -67,113 +75,206 @@ local function Number(value)
 	return text;
 end
 
-local function Line(layer, red, green, blue)
-	local line = panel:CreateTexture(nil, layer);
-	line:SetTexture(red, green, blue);
-	return line;
+local function Wanted()
+	return GetBattlefieldWinner() and CenturionPodium_GetNumPlaces() > 0 and GetCVar("victoryPodium") == "1";
 end
 
--- Plain blocks, should the art not be there (a client that is newer than its patch).
-local function PlainSteps()
-	for _, place in ipairs(LAYOUT) do
-		local step = Line("ARTWORK", 0.16, 0.16, 0.17);
-		step:SetWidth(STEP - 2);
-		step:SetHeight(place.feet - 6);
-		step:SetPoint("BOTTOM", panel, "BOTTOM", place.x, BORDER);
-		local top = Line("OVERLAY", 0.55, 0.43, 0.20);
-		top:SetHeight(2);
-		top:SetPoint("TOPLEFT", step);
-		top:SetPoint("TOPRIGHT", step);
+local function PlayOfTheGame()
+	return CenturionPlayOfTheGame and CenturionPlayOfTheGame("state") == "playing";
+end
+
+local function ClosesSoon()
+	local left = GetBattlefieldInstanceExpiration() / 1000;
+	return left > 0 and left < ENOUGH;
+end
+
+local function PutScoresBack()
+	if ( anchor ) then
+		WorldStateScoreFrame:ClearAllPoints();
+		WorldStateScoreFrame:SetPoint(unpack(anchor, 1, 5));
+		anchor = nil;
 	end
 end
 
-local function Emote(place, now)
-	local emotes = place.emotes;
-	place.turn = place.turn % #emotes + 1;
-	local length = CenturionPodium_PlayEmote(place.model, emotes[place.turn]);
-	-- nil: the model is still loading, or this race has no such animation
-	place.nextEmote = now + (length and length + REST or 0.3);
+-- The scores go to the left edge, and the podium is seen in what they leave free.
+local function Arrange()
+	local scores = WorldStateScoreFrame;
+	local left = 0;
+	if ( beside and scores:IsVisible() ) then
+		if ( not anchor ) then
+			anchor = { scores:GetPoint(1) };
+			scores:ClearAllPoints();
+			scores:SetPoint("LEFT", UIParent, "LEFT", MARGIN - SCORE_LEFT, 0);
+		end
+		left = (MARGIN - SCORE_LEFT + scores:GetWidth() - SCORE_RIGHT + MARGIN) * scores:GetScale() / UIParent:GetWidth();
+	end
+	CenturionPodium_SetView(left, 1);
 end
 
-local function StartEmotes()
-	local now = GetTime();
+-- The button on the final scoreboard: there while the podium does not have the screen for itself.
+local Begin;
+local function UpdateAgain()
+	local offered = Wanted() and (not state or beside) and not PlayOfTheGame();
+	if ( offered and not again ) then
+		local leave = WorldStateScoreFrameLeaveButton;
+		again = CreateFrame("Button", "CenturionVictoryPodiumAgain", WorldStateScoreFrame, "UIPanelButtonTemplate");
+		again:SetWidth(120);
+		again:SetHeight(leave:GetHeight());
+		again:SetPoint("LEFT", leave, "RIGHT", 6, 0);
+		again:SetFrameLevel(leave:GetFrameLevel());
+		again:SetText("Show Podium");
+		again:SetScript("OnClick", function()
+			PlaySound("igMainMenuOptionCheckBoxOn");
+			if ( Wanted() ) then
+				Begin(0);
+			end
+		end);
+	end
+	if ( again ) then
+		if ( offered ) then
+			again:Show();
+		else
+			again:Hide();
+		end
+	end
+end
+
+local function ShowScores()
+	beside = true;
+	frame.scores:Hide();
+	frame.leave:Hide();
+	frame:EnableMouse(false);
+	frame:EnableMouseWheel(false);
+	frame:SetFrameStrata("BACKGROUND");
+	UIParent:Show();
+	SetUIVisibility(false);         -- the nameplates and marks of those who are not to be seen; not the interface
+	WorldStateScoreFrame_Update();  -- opens the scores if they are not, and Refresh below follows
+end
+
+local function PutBack()
+	waiting = nil;
+	if ( not state ) then
+		return;
+	end
+	state = nil;
+	CenturionPodium_Show(false);
+	PutScoresBack();
+	frame:Hide();
+	UIParent:Show();
+	SetUIVisibility(true);
+end
+
+local function Button(name, text, x, onClick)
+	local button = CreateFrame("Button", name, frame, "UIPanelButtonTemplate");
+	button:SetWidth(170);
+	button:SetHeight(26);
+	button:SetPoint("BOTTOM", x, 48);       -- where the Play of the Game has its two
+	button:SetText(text);
+	button:SetFrameLevel(frame:GetFrameLevel() + 5);
+	button:SetScript("OnClick", function()
+		PlaySound("igMainMenuOptionCheckBoxOn");
+		onClick();
+	end);
+	return button;
+end
+
+local function Line(size)
+	local line = words:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge");
+	line:SetFont(GameFontNormalHuge:GetFont(), size, "OUTLINE");
+	return line;
+end
+
+local function Emotes(now)
 	for index, place in ipairs(places) do
-		place.turn = 0;
-		place.nextEmote = now + FIRST_EMOTE + (index - 1) * BETWEEN_WINNERS;
+		if ( place.emotes and now >= place.nextEmote ) then
+			place.turn = place.turn % #place.emotes + 1;
+			place.nextEmote = now + REST;
+			CenturionPodium_Emote(index, place.emotes[place.turn]);
+		end
+	end
+end
+
+local function OnUpdate(self, elapsed)
+	if ( not Wanted() ) then
+		PutBack();
+		UpdateAgain();
+		return;
+	end
+	if ( state == "dark" and self.unasked and ClosesSoon() ) then
+		PutBack();              -- the time comes right behind the scores: too late for it
+		UpdateAgain();
+		return;
+	end
+
+	local now = GetTime();
+	if ( state == "dark" ) then
+		dark = min(1, dark + elapsed / FADE);
+		if ( dark == 1 ) then
+			CenturionPodium_Show(true);
+			if ( CenturionPodium_IsReady() ) then
+				state = "up";
+				began = now;
+				for index, place in ipairs(places) do
+					place.turn = 0;
+					place.nextEmote = now + FIRST_EMOTE + (index - 1) * BETWEEN_WINNERS;
+				end
+			end
+		end
+	else
+		dark = max(0, dark - elapsed / FADE);
+		Emotes(now);
+	end
+	black:SetAlpha(dark);
+	words:SetAlpha(state == "up" and 1 - dark or 0);
+
+	-- Escape and Alt-Z bring the interface back: that is what they are for.
+	if ( not beside and (UIParent:IsShown() or (state == "up" and now - began > ALONE)) ) then
+		ShowScores();
+	end
+
+	Arrange();
+	for index, place in ipairs(places) do
+		local x, y = CenturionPodium_GetAnchor(index);
+		if ( x and place.emotes ) then
+			place.name:SetPoint("TOP", frame, "BOTTOMLEFT", x * frame:GetWidth(), y * frame:GetHeight() - 6);
+			place.name:Show();
+			place.value:Show();
+		else
+			place.name:Hide();
+			place.value:Hide();
+		end
 	end
 end
 
 local function Build()
-	panel = CreateFrame("Frame", "CenturionVictoryPodium", WorldStateScoreFrame);
-	panel:SetWidth(WIDTH);
-	panel:SetHeight(HEIGHT);
-	panel:SetPoint("TOPLEFT", WorldStateScoreFrame, "TOPRIGHT", GAP - SCORE_RIGHT, -SCORE_TOP);
+	-- Not a child of UIParent: that one is hidden meanwhile.
+	frame = CreateFrame("Frame", "CenturionVictoryPodium");
+	frame:Hide();
+	frame:SetAllPoints(WorldFrame);
+	frame:SetScript("OnMouseWheel", function() end);
+	frame:SetScript("OnUpdate", OnUpdate);
 
-	local edge = Line("BACKGROUND", 0, 0, 0);
-	edge:SetAllPoints(panel);
-	local border = Line("BORDER", 0.44, 0.44, 0.41);
-	border:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -1);
-	border:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -1, 1);
-	local fill = Line("ARTWORK", 0, 0, 0);
-	fill:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -2);
-	fill:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -2, 2);
+	black = frame:CreateTexture(nil, "BACKGROUND");
+	black:SetTexture(0, 0, 0);
+	black:SetAllPoints(frame);
 
-	local stage = CreateFrame("Frame", nil, panel);
-	stage:SetPoint("TOPLEFT", panel, "TOPLEFT", BORDER, -BORDER);
-	stage:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -BORDER, BORDER);
-	local light = stage:CreateTexture(nil, "BACKGROUND");
-	light:SetTexture(MEDIA .. "Light");
-	light:SetTexCoord(0, LIGHT_WIDTH / 512, 0, LIGHT_HEIGHT / 512);
-	light:SetWidth(LIGHT_WIDTH);
-	light:SetHeight(LIGHT_HEIGHT);
-	light:SetPoint("BOTTOM", stage, "BOTTOM");
-	panel.light = light;
-	local steps = stage:CreateTexture(nil, "ARTWORK");
-	if ( steps:SetTexture(MEDIA .. "Steps") ) then
-		steps:SetTexCoord(0, 2 * STEPS_WIDTH / 1024, 0, 2 * STEPS_HEIGHT / 512);
-		steps:SetWidth(STEPS_WIDTH);
-		steps:SetHeight(STEPS_HEIGHT);
-		steps:SetPoint("BOTTOM", stage, "BOTTOM");
-	else
-		PlainSteps();
+	words = CreateFrame("Frame", nil, frame);
+	words:SetAllPoints(frame);
+	frame.title = Line(34);
+	frame.title:SetPoint("TOP", frame, "TOP", 0, -48);
+	for index, rank in ipairs(RANKS) do
+		local place = { name = Line(17), value = Line(15) };
+		place.value:SetPoint("TOP", place.name, "BOTTOM", 0, -2);
+		place.value:SetTextColor(1, 1, 1);
+		place.rank = format("|cff%02x%02x%02x%s|r  ", rank[2] * 255, rank[3] * 255, rank[4] * 255, rank[1]);
+		places[index] = place;
 	end
 
-	-- The middle step stands in front, so its winner is drawn over the other two.
-	local text = CreateFrame("Frame", nil, panel);
-	text:SetAllPoints(stage);
-	text:SetFrameLevel(stage:GetFrameLevel() + 3);
-	for index, layout in ipairs(LAYOUT) do
-		local model = CreateFrame("VictoryPodiumModel", nil, panel);
-		model:SetAllPoints(stage);
-		model:SetFrameLevel(stage:GetFrameLevel() + (index == 1 and 2 or 1));
-		model:SetPosition(0, layout.x / PIXELS_PER_YARD, layout.feet / PIXELS_PER_YARD);
-		model:SetFacing(-0.0018 * layout.x);   -- the outer two turn a little to the middle
-
-		local name = text:CreateFontString(nil, "ARTWORK", "GameFontNormal");    -- a name and a surname, one a line
-		name:SetWidth(STEP - 18);
-		name:SetHeight(28);
-		name:SetPoint("BOTTOM", text, "BOTTOM", layout.x, layout.plate - 20);
-		local rank = text:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
-		rank:SetPoint("BOTTOM", name, "TOP", 0, 0);
-		rank:SetText(layout.rank);
-		rank:SetTextColor(unpack(layout.colour));
-		local value = text:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge");
-		value:SetPoint("TOP", name, "BOTTOM", 0, -1);
-		local label = text:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall");
-		label:SetPoint("TOP", value, "BOTTOM", 0, -1);
-		places[index] = { model = model, rank = rank, name = name, value = value, label = label, turn = 0, nextEmote = 0, emotes = HERO };
-	end
-
-	panel:SetScript("OnShow", StartEmotes);
-	panel:SetScript("OnUpdate", function()
-		local now = GetTime();
-		for _, place in ipairs(places) do
-			if ( place.taken and now >= place.nextEmote ) then
-				Emote(place, now);
-			end
-		end
+	frame.scores = Button("CenturionVictoryPodiumScores", "Show Scoreboard", -92, ShowScores);
+	frame.leave = Button("CenturionVictoryPodiumLeave", LEAVE_BATTLEGROUND or "Leave Battleground", 92, function()
+		ShowScores();
+		LeaveBattlefield();
 	end);
-	panel:Hide();
 end
 
 -- Horde and Alliance in a battleground, green and gold in an arena, as the winner's banner is.
@@ -191,86 +292,97 @@ local function Colour()
 	return 0.25, 0.50, 1.0;
 end
 
-local function Dress()
-	local signature = "";
-	for index = 1, CenturionPodium_GetNumPlaces() do
-		local name, _, reason, value = CenturionPodium_GetPlace(index);
-		signature = format("%s%s:%d:%d;", signature, name or "?", reason, value);
+-- `from` is how black the screen already is. `unasked`: it begins by itself.
+function Begin(from, unasked)
+	if ( not frame ) then
+		Build();
 	end
-	if ( signature == shownAs ) then
-		return;
-	end
-	shownAs = signature;
-	panel.light:SetVertexColor(Colour());
+	waiting = nil;
+	done = true;
+	frame.unasked = unasked;
+	state = "dark";
+	dark = from;
+	beside = nil;
+	frame.title:SetText(WorldStateScoreWinnerFrameText and WorldStateScoreWinnerFrameText:GetText() or "");
+	frame.title:SetTextColor(Colour());
 	for index, place in ipairs(places) do
 		local name, class, reason, value = CenturionPodium_GetPlace(index);
-		place.taken = ( reason ~= nil );
-		if ( place.taken ) then
-			place.rank:Show();
-			local colour = RAID_CLASS_COLORS[class] or NORMAL_FONT_COLOR;
+		place.emotes = nil;
+		if ( name ) then
 			local why = REASONS[reason] or REASONS[7];
-			place.name:SetText(name);
+			local colour = RAID_CLASS_COLORS[class] or NORMAL_FONT_COLOR;
+			place.name:SetText(place.rank .. name);
 			place.name:SetTextColor(colour.r, colour.g, colour.b);
-			place.value:SetText(Number(value) .. (why[3] or ""));
-			place.label:SetText(why[1]);
+			place.value:SetText(Number(value) .. " " .. why[1]);
 			place.emotes = why[2];
-		else
-			place.rank:Hide();
-			place.name:SetText("");
-			place.value:SetText("");
-			place.label:SetText("");
 		end
-		CenturionPodium_SetPlace(place.model, place.taken and index or 0);
 	end
-	StartEmotes();
+	frame:SetScale(UIParent:GetScale());
+	frame.leave:SetText(IsActiveBattlefieldArena() and LEAVE_ARENA or LEAVE_BATTLEGROUND or "Leave Battleground");
+	frame.scores:Show();
+	frame.leave:Show();
+	frame:EnableMouse(true);        -- the world behind it is not the one the player is in
+	frame:EnableMouseWheel(true);
+	frame:SetFrameStrata("FULLSCREEN_DIALOG");
+	UIParent:Hide();
+	SetUIVisibility(false);
+	black:SetAlpha(dark);
+	words:SetAlpha(0);
+	frame:Show();
 end
 
--- The scoreboard and the podium are centred together, and shrink together on a screen that is too
--- narrow for both.
-local function Arrange()
-	local frame = WorldStateScoreFrame;
-	if ( not anchor ) then
-		anchor = { frame:GetPoint(1) };
-		scale = frame:GetScale();
+-- The Play of the Game is over and leaves its black screen to whatever follows.
+function CenturionAfterPlayOfTheGame()
+	if ( done or not Wanted() or ClosesSoon() ) then
+		return false;
 	end
-	local added = GAP + WIDTH;
-	local total = frame:GetWidth() - SCORE_LEFT - SCORE_RIGHT + added;
-	local fit = min(scale, (UIParent:GetWidth() - 16) / total);
-	-- from the middle of the frame to the middle of what is seen
-	local offset = (SCORE_LEFT - SCORE_RIGHT + added) / 2;
-	frame:SetScale(fit);
-	frame:ClearAllPoints();
-	frame:SetPoint("CENTER", UIParent, "CENTER", -offset, 0);
-end
-
-local function PutBack()
-	if ( anchor ) then
-		WorldStateScoreFrame:SetScale(scale);
-		WorldStateScoreFrame:ClearAllPoints();
-		WorldStateScoreFrame:SetPoint(unpack(anchor, 1, 5));
-		anchor = nil;
-	end
+	Begin(1, true);
+	return true;
 end
 
 local function Refresh()
-	local wanted = WorldStateScoreFrame:IsShown() and GetBattlefieldWinner()
-		and CenturionPodium_GetNumPlaces() > 0 and GetCVar("victoryPodium") == "1";
-	if ( wanted ) then
-		if ( not panel ) then
-			Build();
+	if ( not done and Wanted() ) then
+		if ( PlayOfTheGame() ) then
+			waiting = 0;
+		elseif ( not waiting ) then
+			Begin(0, true);
 		end
-		Dress();
-		Arrange();
-		panel:Show();
-	elseif ( panel and panel:IsShown() ) then
-		panel:Hide();
-		PutBack();
 	end
+	UpdateAgain();
 end
 
 hooksecurefunc("WorldStateScoreFrame_Update", Refresh);
-hooksecurefunc("WorldStateScoreFrame_Resize", Refresh);
 -- In the match after this one it opens where it always does.
-WorldStateScoreFrame:HookScript("OnHide", PutBack);
+WorldStateScoreFrame:HookScript("OnHide", PutScoresBack);
 
--- No box in the options yet: no realm has the podium switched on, and the page has no room for it above Sprays.
+local watcher = CreateFrame("Frame");
+watcher:RegisterEvent("PLAYER_ENTERING_WORLD");
+watcher:RegisterEvent("PLAYER_LEAVING_WORLD");
+watcher:SetScript("OnEvent", function(_, event)
+	PutBack();
+	done = event ~= "PLAYER_ENTERING_WORLD";
+	UpdateAgain();
+end);
+-- Nobody called CenturionAfterPlayOfTheGame, in the frame the play ended or the next: the player went from it to the scores.
+watcher:SetScript("OnUpdate", function()
+	if ( waiting and not PlayOfTheGame() ) then
+		waiting = waiting + 1;
+		if ( waiting > 2 ) then
+			waiting = nil;
+			done = true;
+			UpdateAgain();
+		end
+	end
+end);
+
+if ( CenturionOptions ) then
+	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
+	section:CVarCheck("CenturionVictoryPodiumCheck", "victoryPodium", "Victory podium",
+		"When a battleground or arena ends, see the three best players of the winning side on a podium before the final scores. You can skip it at any time.",
+		function()
+			if ( GetBattlefieldWinner() ) then
+				done = true;    -- with the scores open: only their button comes and goes
+			end
+			Refresh();
+		end);
+end

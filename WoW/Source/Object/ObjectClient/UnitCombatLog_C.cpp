@@ -6,7 +6,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
-#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
@@ -919,8 +919,8 @@ void SendCombatLogEvents() {
 // VERIFY: fbd407d2 auto
 // OFFSET: 0x0074FF20
 void QueueCombatLogEntry(CombatLogEntry* entry, uint32_t timeOffset) {
-    // Claude POTG: what is shown again is not counted again. An entry that is not queued is still among the free ones.
-    if (PlayOfTheGame::IsStandIn(entry->m_sourceGuid) || PlayOfTheGame::IsStandIn(entry->m_destGuid)) {
+    // Centurion: what is shown again is not counted again. An entry that is not queued is still among the free ones.
+    if (MatchEnd::IsStandIn(entry->m_sourceGuid) || MatchEnd::IsStandIn(entry->m_destGuid)) {
         return;
     }
 

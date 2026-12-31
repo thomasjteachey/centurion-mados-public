@@ -10,6 +10,7 @@
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WarsongGhost.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
@@ -2902,7 +2903,7 @@ void CGGameUI::Target(WOWGUID guid) {
         return;
     }
 
-    if (PlayOfTheGame::Showing()) { // Claude POTG: neither a stand-in nor somebody who is not seen
+    if (MatchEnd::Showing()) { // Centurion: neither a stand-in nor somebody who is not seen
         return;
     }
 

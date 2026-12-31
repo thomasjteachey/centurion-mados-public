@@ -10,7 +10,7 @@
 #include "WoW/Source/DB/Rec/CreatureTypeRec.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/Object/ObjectClient/GameObject_C.h"
-#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/UIUtil/Cursor.h"
@@ -593,7 +593,7 @@ void UnregisterScriptFunctions() {
 }
 
 void Update(CGUnit_C* mover) {
-    if (!interactVar || PlayOfTheGame::Showing() /* Claude POTG: nobody to meet there */) {
+    if (!interactVar || MatchEnd::Showing() /* Centurion: nobody to meet there */) {
         return;
     }
     const uint32_t now = OsGetAsyncTimeMs();

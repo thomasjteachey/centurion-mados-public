@@ -1,120 +1,88 @@
 #include "WoW/Source/Ui/VictoryPodium.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iterator>
-#include <new>
-#include <typeinfo>
-#include "Engine/Source/Base/CDataAllocator.h"
+#include <string>
+#include <utility>
+#include <vector>
 #include "Engine/Source/Base/CDataStore.h"
-#include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
-#include "Engine/Source/Frame/CScriptObject.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
-#include "Engine/Source/FrameXML/FrameXML.h"
-#include "Engine/Source/Model2/M2Model.h"
-#include "Engine/Source/Model2/M2Scene.h"
-#include "Engine/Source/Os/TimeManager.h"
-#include "Engine/Source/Services/Camera.h"
-#include "Engine/Source/Storm/H/storm.h"
+#include "Engine/Source/Services/AsyncFile.h"
+#include "Engine/Source/SoundEngine/SoundEngine.h"
 #include "Engine/Source/Tempest/C3Vector.h"
-#include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
-#include "WoW/Common/ComponentCore/CharacterComponent.h"
-#include "WoW/Common/ComponentCore/Types.h"
-#include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/ChrClassesRec.h"
-#include "WoW/Source/DB/Rec/ChrRacesRec.h"
-#include "WoW/Source/DB/Rec/CreatureDisplayInfoRec.h"
-#include "WoW/Source/DB/Rec/CreatureModelDataRec.h"
-#include "WoW/Source/DB/Rec/ItemDisplayInfoRec.h"
-#include "WoW/Source/DB/Rec/ItemVisualsRec.h"
-#include "WoW/Source/DB/Rec/SpellItemEnchantmentRec.h"
-#include "WoW/Source/Game/GameClient/CDrawBowString.h"
-#include "WoW/Source/Game/GameClient/NameCache.h"
+#include "WoW/Source/Net/NetClient/NetClient.h"
+#include "WoW/Source/Net/Types.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Object/ObjectClient/Object_C.h"
+#include "WoW/Source/Object/ObjectClient/Unit_C.h"
+#include "WoW/Source/Object/Types.h"
 #include "WoW/Source/Object/WGUID.h"
+#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/UIUtil/Camera.h"
 #include "WoW/Source/Ui/BattlefieldInfo.h"
-#include "WoW/Source/Ui/DressUpModelFrame.h"
+#include "WoW/Source/Ui/WorldFrame.h"
+#include "WoW/Source/WorldClient/FrameTime.h"
+#include "WoW/Source/WorldClient/World.h"
+#include "WoW/Source/WowServices/WDataStore.h"
+#include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
 
 namespace VictoryPodium {
 namespace {
 
 constexpr uint32_t MAGIC = 0x4D444F50;              // "PODM"
 constexpr uint32_t HARD_CONTROL_MAGIC = 0x54434348; // "HCCT"
-constexpr uint8_t VERSION = 1;
+constexpr uint8_t VERSION = 2;                      // 1 was a panel beside the scoreboard
+constexpr uint8_t HARD_CONTROL_VERSION = 1;
 constexpr uint32_t MAX_PLACES = 3;
-constexpr uint32_t WORN = 11;
-constexpr uint32_t HANDS = 3;
-constexpr uint8_t CLASS_HUNTER = 3;
-
-// The order the server sends the worn items in; SMSG_MIRRORIMAGE_DATA's.
-constexpr INVENTORY_SLOTS WORN_SLOTS[WORN] = {
-    INVSLOT_HEAD, INVSLOT_SHOULDER, INVSLOT_BODY, INVSLOT_CHEST, INVSLOT_WAIST, INVSLOT_LEGS,
-    INVSLOT_FEET, INVSLOT_WRIST, INVSLOT_HAND, INVSLOT_BACK, INVSLOT_TABARD,
-};
-
-constexpr INVENTORY_SLOTS HAND_SLOTS[HANDS] = { INVSLOT_MAINHAND, INVSLOT_OFFHAND, INVSLOT_RANGED };
-
-struct Weapon {
-    uint32_t displayId;
-    uint8_t inventoryType;
-    uint32_t enchantments; // the permanent one in the low half, the temporary one in the high half
-};
 
 struct Place {
-    WOWGUID guid;
+    WOWGUID guid;       // the stand-in's
+    std::string name;
+    uint8_t classId;
     uint8_t reason;
     uint32_t value;
-    uint32_t displayId;
-    uint8_t race;
-    uint8_t sex;
-    uint8_t classId;
-    uint8_t skin;
-    uint8_t face;
-    uint8_t hairStyle;
-    uint8_t hairColor;
-    uint8_t facialHair;
-    uint32_t guildId;
-    uint32_t worn[WORN];
-    uint8_t appearance; // body shape in the low 3 bits, eye colour above
-    Weapon hands[HANDS];
 };
 
-Place s_places[MAX_PLACES];
-uint32_t s_numPlaces;
+struct Packet {
+    uint16_t opcode;
+    std::vector<uint8_t> body;
+};
+
+struct Scene {
+    C3Vector spot;      // the middle of the podium, on the ground
+    float facing;       // to the camera
+    std::vector<Place> places;
+    std::vector<Packet> packets;
+    std::vector<WOWGUID> objects;
+};
+
 uint32_t s_extraColumns;
+CVar* s_victoryPodium;
 
-// What one place takes in the packet.
-constexpr uint32_t PLACE_BYTES = 8 + 1 + 4 + 4 + 8 + 4 + WORN * 4 + 1 + HANDS * 9;
+Scene s_scene;
+bool s_wanted;          // the interface wants to see it
+bool s_up;              // the stand-ins are there, everybody else is hidden
+bool s_ready;
+uint32_t s_putUp;
+uint32_t s_since;       // when it went up, then when it was ready
 
-void GetPlace(CDataStore* msg, Place& place) {
-    msg->Get(place.guid.m_guid);
-    msg->Get(place.reason);
-    msg->Get(place.value);
-    msg->Get(place.displayId);
-    msg->Get(place.race);
-    msg->Get(place.sex);
-    msg->Get(place.classId);
-    msg->Get(place.skin);
-    msg->Get(place.face);
-    msg->Get(place.hairStyle);
-    msg->Get(place.hairColor);
-    msg->Get(place.facialHair);
-    msg->Get(place.guildId);
+float s_viewMiddle;     // of the part of the screen it is seen in, -1 to 1 ...
+float s_viewHalf = 1.0f; // ... and half its width, 1 = the whole screen
+float s_middle;         // the same, as they are now on the way there
+float s_half = 1.0f;
 
-    for (uint32_t& item : place.worn) {
-        msg->Get(item);
-    }
+bool s_cameraTaken;
+C3Vector s_cameraPosition;
+C33Matrix s_cameraFacing;
 
-    msg->Get(place.appearance);
-
-    for (Weapon& weapon : place.hands) {
-        msg->Get(weapon.displayId);
-        msg->Get(weapon.inventoryType);
-        msg->Get(weapon.enchantments);
-    }
-}
+constexpr uint32_t SETTLE_MS = 300;     // the first files are not asked for at once
+constexpr uint32_t LOAD_MS = 3000;      // the land and the models may take this long
 
 // The seconds go behind the row's own stats, where the scoreboard finds the last column.
 bool ReadHardControl(CDataStore* msg) {
@@ -141,384 +109,222 @@ bool ReadHardControl(CDataStore* msg) {
     return true;
 }
 
-bool ReadPlaces(CDataStore* msg) {
-    uint8_t count;
+// Reads what BattlegroundPodium.cpp writes. False when it is not all there.
+bool ReadScene(CDataStore* msg, Scene& scene) {
+    uint8_t count = 0;
+    msg->Get(scene.spot.x);
+    msg->Get(scene.spot.y);
+    msg->Get(scene.spot.z);
+    msg->Get(scene.facing);
     msg->Get(count);
 
-    if (!count || count > MAX_PLACES || msg->m_size < msg->m_read + count * PLACE_BYTES) {
-        return false;
+    for (uint32_t i = 0; i < count && msg->m_read < msg->m_size; i++) {
+        Place place = {};
+        char name[256] = {};
+        msg->Get(place.guid.m_guid);
+        msg->GetString(name, sizeof(name));
+        msg->Get(place.classId);
+        msg->Get(place.reason);
+        msg->Get(place.value);
+        place.name = name;
+        scene.places.push_back(std::move(place));
     }
 
-    for (uint32_t i = 0; i < count; i++) {
-        GetPlace(msg, s_places[i]);
+    uint8_t packets = 0;
+    msg->Get(packets);
+
+    for (uint32_t i = 0; i < packets && msg->m_size >= msg->m_read + 6; i++) {
+        Packet packet;
+        uint32_t size;
+        msg->Get(packet.opcode);
+        msg->Get(size);
+
+        if (msg->m_read > msg->m_size || size > msg->m_size - msg->m_read) {
+            return false;
+        }
+
+        packet.body.resize(size);
+        msg->GetData(packet.body.data(), size);
+        scene.packets.push_back(std::move(packet));
     }
 
-    s_numPlaces = count;
-    return true;
+    return msg->m_read <= msg->m_size && !scene.places.empty() && scene.places.size() <= MAX_PLACES && scene.places.size() == count && scene.packets.size() == packets;
 }
 
-// The glow on a weapon, as VisibleItem_C::GetItemEnchantmentVisualID picks it: the item's own wins.
-int32_t WeaponVisual(const ItemDisplayInfoRec& item, uint32_t enchantments) {
-    if (g_itemVisualsDB.GetRecord(item.m_itemVisual)) {
-        return 0;
+bool Enabled() {
+    return s_victoryPodium && s_victoryPodium->m_intValue != 0;
+}
+
+void Handle(uint16_t opcode, const uint8_t* data, uint32_t size) {
+    WDataStore msg;
+    msg.Put(opcode);
+    msg.PutData(data, size);
+    msg.m_read = 0;
+    ClientServices::Connection()->ProcessMessage(FrameTime::s_curTimeMs, &msg, 0);
+}
+
+CGUnit_C* Winner(uint32_t index) {
+    return s_up && index < s_scene.places.size() ? static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(s_scene.places[index].guid, TYPEMASK_UNIT, __FILE__, __LINE__)) : nullptr;
+}
+
+void PutUp() {
+    KillCam::OnMove();      // one other picture at a time
+    s_up = true;
+    s_ready = false;
+    s_since = s_putUp = FrameTime::s_curTimeMs;
+    s_middle = s_viewMiddle;
+    s_half = s_viewHalf;
+
+    for (const Packet& packet : s_scene.packets) {
+        // A block that creates an object: how many (one), that it does, and whom.
+        if (packet.opcode == SMSG_UPDATE_OBJECT) {
+            CDataStore block;
+            block.PutData(packet.body.data(), static_cast<uint32_t>(packet.body.size()));
+            block.Finalize();
+            uint32_t count;
+            uint8_t type;
+            SmartGUID guid;
+            block.Get(count);
+            block.Get(type);
+            block >> guid;
+            s_scene.objects.push_back(guid);
+        }
+
+        Handle(packet.opcode, packet.body.data(), static_cast<uint32_t>(packet.body.size()));
+    }
+}
+
+void TakeDown() {
+    if (!s_up) {
+        return;
     }
 
-    for (uint32_t id : { enchantments & 0xFFFF, enchantments >> 16 }) {
-        SpellItemEnchantmentRec* enchantment = g_spellItemEnchantmentDB.GetRecord(id);
-
-        if (enchantment && enchantment->m_itemVisual) {
-            return enchantment->m_itemVisual;
+    for (const WOWGUID& guid : s_scene.objects) {
+        if (ClntObjMgrObjectPtr(guid, TYPEMASK_OBJECT, __FILE__, __LINE__)) {
+            uint8_t body[9] = {};
+            std::memcpy(body, &guid.m_guid, sizeof(guid.m_guid));
+            Handle(SMSG_DESTROY_OBJECT, body, sizeof(body));
         }
     }
 
-    return 0;
+    // Their last cheers do not go on where the ears are back again.
+    SE2::StopRecentSounds("SFX", FrameTime::s_curTimeMs - s_putUp, 0.3f);
+    s_scene.objects.clear();
+    s_up = false;
+    s_ready = false;
 }
 
-// The scene, in yards. Every winner has a frame over the whole panel and stands where SetPosition(0, right, up)
-// puts them, from the middle of its lower edge: one camera for all three, so a gnome is as small beside a tauren
-// as in the world. CenturionVictoryPodium.lua knows the height.
-constexpr float VIEW_HEIGHT = 6.2f;
-constexpr float VIEW_DISTANCE = 14.0f;
-constexpr float VIEW_RAISE = 1.4f; // the camera looks slightly down, as the drawn steps are seen
+void GiveCameraBack() {
+    CGCamera* camera = s_cameraTaken ? CGWorldFrame::GetActiveCamera() : nullptr;
+    s_cameraTaken = false;
 
-class ModelFrame : public CGDressUpModelFrame {
-    public:
-    static CDataAllocator s_heap;
-    static int32_t s_type;
-    static constexpr const char* TYPE_NAME = "VictoryPodiumModel";
-    static ModelFrame* s_first; // every frame of this type, for a guild's tabard that arrives late
-
-    static CSimpleFrame* Create(CSimpleFrame* parent);
-    static int32_t GetObjectType();
-    static void OnGuild(int32_t guildId, const WOWGUID& guid, void* param, bool success);
-    static void operator delete(void* ptr);
-
-    explicit ModelFrame(CSimpleFrame* parent);
-    ~ModelFrame() override;
-    bool IsA(int32_t type) override;
-    bool IsA(const char* typeName) override;
-    const char* GetObjectTypeName() override;
-    int32_t ShowThis() override;
-    void UpdateModel() override;
-    void OnModelLoaded(CM2Model* model) override;
-    void OnLayerUpdate(float elapsedSec) override;
-
-    void SetPlace(uint32_t place);
-    float PlayEmote(uint32_t animation);
-
-    private:
-    void Dress();
-    void PaintTabard();
-    void AimCamera();
-
-    ModelFrame* m_next;
-    uint32_t m_place = 0; // 1 to 3, 0 = empty
-    float m_scale = 1.0f;
-    float m_aspect = 0.0f;
-};
-
-CDataAllocator ModelFrame::s_heap(sizeof(ModelFrame), 3);
-int32_t ModelFrame::s_type;
-ModelFrame* ModelFrame::s_first;
-
-CSimpleFrame* ModelFrame::Create(CSimpleFrame* parent) {
-    void* data = ModelFrame::s_heap.GetData(0, typeid(ModelFrame).raw_name(), SLOG_OBJECT);
-    return data ? new (data) ModelFrame(parent) : nullptr;
-}
-
-void ModelFrame::operator delete(void* ptr) {
-    if (ptr) {
-        ModelFrame::s_heap.PutData(ptr, nullptr, 0);
+    if (camera) {
+        camera->m_position = s_cameraPosition;
+        camera->m_facing = s_cameraFacing;
     }
 }
 
-int32_t ModelFrame::GetObjectType() {
-    if (!ModelFrame::s_type) {
-        ModelFrame::s_type = ++FrameScript_Object::s_objectTypes;
-    }
-
-    return ModelFrame::s_type;
-}
-
-ModelFrame::ModelFrame(CSimpleFrame* parent) : CGDressUpModelFrame(parent) {
-    this->m_next = ModelFrame::s_first;
-    ModelFrame::s_first = this;
-}
-
-ModelFrame::~ModelFrame() {
-    for (ModelFrame** link = &ModelFrame::s_first; *link; link = &(*link)->m_next) {
-        if (*link == this) {
-            *link = this->m_next;
-            break;
-        }
-    }
-}
-
-bool ModelFrame::IsA(int32_t type) {
-    return type == ModelFrame::GetObjectType() || CGDressUpModelFrame::IsA(type);
-}
-
-bool ModelFrame::IsA(const char* typeName) {
-    return !SStrCmpI(typeName, ModelFrame::TYPE_NAME, STORM_MAX_STR) || CGDressUpModelFrame::IsA(typeName);
-}
-
-const char* ModelFrame::GetObjectTypeName() {
-    return ModelFrame::TYPE_NAME;
-}
-
-// Hiding a character frame drops its model, so it is dressed again whenever it comes back.
-int32_t ModelFrame::ShowThis() {
-    if (!this->m_isVisible) {
-        this->Dress();
-    }
-
-    return CGDressUpModelFrame::ShowThis();
-}
-
-void ModelFrame::SetPlace(uint32_t place) {
-    this->m_place = place;
-
-    if (this->m_isVisible) {
-        this->Dress();
-    }
-}
-
-// The base class sizes a model to its frame; here it keeps its size in the world, and the camera does the framing.
-void ModelFrame::UpdateModel() {
-    CGDressUpModelFrame::UpdateModel();
-    this->m_model->SetWorldTransform(this->m_position, this->m_facing, this->m_scale);
-}
-
-// The base class would aim at each race's own portrait camera.
-void ModelFrame::OnModelLoaded(CM2Model* model) {
-    CSimpleModel::OnModelLoaded(model);
-    this->AimCamera();
-}
-
-void ModelFrame::OnLayerUpdate(float elapsedSec) {
-    CGDressUpModelFrame::OnLayerUpdate(elapsedSec);
-
-    CRect rect = { 0.0f, 0.0f, 0.0f, 0.0f };
-
-    if (!this->m_model || !this->GetRect(&rect) || rect.maxY <= rect.minY) {
-        return;
-    }
-
-    float aspect = (rect.maxX - rect.minX) / (rect.maxY - rect.minY);
-
-    if (fabsf(aspect - this->m_aspect) > 0.001f) {
-        this->m_aspect = aspect;
-        this->AimCamera();
-    }
-}
-
-void ModelFrame::AimCamera() {
-    float aspect = this->m_aspect > 0.0f ? this->m_aspect : 1.0f;
-    float height = 2.0f * atanf(VIEW_HEIGHT * 0.5f / VIEW_DISTANCE);
-    C3Vector target(0.0f, 0.0f, VIEW_HEIGHT * 0.5f);
-    CCamera* camera = CameraCreate();
-    CameraSetFloat(camera, 4, height * sqrtf(1.0f + aspect * aspect)); // the engine's angle is the diagonal's
-    CameraSetFloat(camera, 3, 1.0f);
-    CameraSetFloat(camera, 2, 50.0f);
-    CameraSetCoord(camera, 8, target, 0);
-    CameraSetCoord(camera, 7, C3Vector(VIEW_DISTANCE, 0.0f, target.z + VIEW_RAISE), 0);
-    this->SetCamera(camera);
-    HandleClose(reinterpret_cast<HOBJECT>(camera));
-}
-
-void ModelFrame::Dress() {
-    this->SetModel(static_cast<CM2Model*>(nullptr));
-
-    if (!this->m_place || this->m_place > s_numPlaces) {
-        return;
-    }
-
-    const Place& place = s_places[this->m_place - 1];
-    CreatureDisplayInfoRec* display = g_creatureDisplayInfoDB.GetRecord(place.displayId);
-    CreatureModelDataRec* modelData = display ? g_creatureModelDataDB.GetRecord(display->m_modelID) : nullptr;
-
-    if (!modelData || !modelData->m_modelName || !*modelData->m_modelName) {
-        return;
-    }
-
-    CM2Model* model = this->GetScene()->CreateModel(modelData->m_modelName, 0);
-
-    if (!model) {
-        return;
-    }
-
-    if (!(model->m_fFlags & 0x1)) {
-        model->WaitForLoad(nullptr);
-    }
-
-    this->m_scale = display->m_creatureModelScale * modelData->m_modelScale;
-    this->SetModel(model);
-    model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
-
-    // Somebody whose own body is not their race's (a disguised bot) stands there as what they are.
-    ChrRacesRec* race = g_chrRacesDB.GetRecord(place.race);
-    CreatureDisplayInfoRec* raceDisplay = race && place.sex < 2 ? g_creatureDisplayInfoDB.GetRecord(place.sex ? race->m_femaleDisplayID : race->m_maleDisplayID) : nullptr;
-
-    if (!raceDisplay || raceDisplay->m_modelID != display->m_modelID) {
-        CCharacterComponent::ReplaceMonsterSkin(model, display, modelData);
-        model->Release();
-        return;
-    }
-
-    ComponentData data;
-    data.m_preferences.m_raceID = place.race;
-    data.m_preferences.m_sexID = place.sex;
-    data.m_preferences.m_classId = place.classId;
-    data.m_preferences.m_skinID = place.skin;
-    data.m_preferences.m_faceId = place.face;
-    data.m_preferences.m_hairStyleId = place.hairStyle;
-    data.m_preferences.m_hairColorId = place.hairColor;
-    data.m_preferences.m_facialHairId = place.facialHair;
-    data.m_preferences.m_bodyShape = place.appearance & 7u;
-    data.m_preferences.m_eyeColor = place.appearance >> 3;
-    data.m_model = model;
-    model->m_refCount++;
-    CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_2);
-    this->m_component = CCharacterComponent::AllocComponent();
-    this->m_component->Init(&data, nullptr);
-
-    for (uint32_t i = 0; i < WORN; i++) {
-        if (place.worn[i]) {
-            this->m_component->AddItemBySlot(WORN_SLOTS[i], place.worn[i], 0);
-        }
-    }
-
-    this->PaintTabard();
-
-    // A hunter shows the bow, as on the character screen.
-    bool hunter = place.classId == CLASS_HUNTER && place.hands[2].displayId;
-
-    for (uint32_t i = 0; i < HANDS; i++) {
-        const Weapon& weapon = place.hands[i];
-        ItemDisplayInfoRec item;
-
-        if ((HAND_SLOTS[i] == INVSLOT_RANGED) != hunter || !weapon.displayId || !g_itemDisplayInfoDB.GetRecord(weapon.displayId, &item)) {
-            continue;
-        }
-
-        CCharacterComponent::AddHandItem(model, &item, HAND_SLOTS[i], SHEATHE_NONE, false, weapon.inventoryType == INVTYPE_SHIELD, weapon.inventoryType == INVTYPE_RANGEDRIGHT, WeaponVisual(item, weapon.enchantments));
-    }
-
-    model->Release();
-}
-
-// A guild tabard needs the guild's emblem. The first look at a guild asks the server for it; OnGuild follows.
-void ModelFrame::PaintTabard() {
-    if (!this->m_component || !this->m_place || this->m_place > s_numPlaces) {
-        return;
-    }
-
-    const Place& place = s_places[this->m_place - 1];
-    ItemDisplayInfoRec tabard;
-
-    if (!place.guildId || !place.worn[WORN - 1] || !g_itemDisplayInfoDB.GetRecord(place.worn[WORN - 1], &tabard) || !(tabard.m_flags & 0x1)) {
-        return;
-    }
-
-    int32_t emblemStyle;
-    int32_t emblemColor;
-    int32_t borderStyle;
-    int32_t borderColor;
-    int32_t background;
-
-    if (GuildGetGuildTabard(place.guid, place.guildId, &ModelFrame::OnGuild, nullptr, emblemStyle, emblemColor, borderStyle, borderColor, background)) {
-        this->m_component->ApplyGuildColor(emblemStyle, emblemColor, borderStyle, borderColor, background);
-    }
-}
-
-void ModelFrame::OnGuild(int32_t guildId, const WOWGUID& guid, void* param, bool success) {
-    if (!success) {
-        return;
-    }
-
-    for (ModelFrame* frame = ModelFrame::s_first; frame; frame = frame->m_next) {
-        frame->PaintTabard();
-    }
-}
-
-float ModelFrame::PlayEmote(uint32_t animation) {
-    if (!this->m_model || !this->m_model->IsLoaded(0, 0) || !this->m_model->HasSequence(animation)) {
-        return 0.0f;
-    }
-
-    M2SequenceInfo info;
-    info.Clear();
-    this->m_model->GetSequenceInfo(animation, 0, info);
-
-    if (!info.m_duration) {
-        return 0.0f;
-    }
-
-    // CGCharacterModelBase::UpdateModel goes back to standing at the reset time.
-    this->m_model->SetBoneSequence(0xFFFFFFFF, animation, 0, 0, 1.0f, 1, 1);
-    this->m_sequenceResetTime = OsGetAsyncTimeMs() + info.m_duration;
-    return info.m_duration * 0.001f;
+int32_t PlaceArgument(lua_State* L) {
+    return lua_isnumber(L, 1) ? static_cast<int32_t>(lua_tonumber(L, 1)) - 1 : -1;
 }
 
 int32_t Script_GetNumPlaces(lua_State* L) {
-    lua_pushnumber(L, s_numPlaces);
+    lua_pushnumber(L, static_cast<double>(s_scene.places.size()));
     return 1;
 }
 
 int32_t Script_GetPlace(lua_State* L) {
-    uint32_t index = lua_isnumber(L, 1) ? static_cast<uint32_t>(lua_tonumber(L, 1)) - 1 : MAX_PLACES;
+    size_t index = PlaceArgument(L);
 
-    if (index >= s_numPlaces) {
+    if (index >= s_scene.places.size()) {
         return 0;
     }
 
-    const Place& place = s_places[index];
-    WOWGUID none = WOWGUID();
-    NameCache* name = g_nameDBCache.GetRecord(place.guid.m_guid, none, nullptr, nullptr, false);
+    const Place& place = s_scene.places[index];
     ChrClassesRec* chrClass = g_chrClassesDB.GetRecord(place.classId);
-    char fullName[308];
-
-    if (name) {
-        lua_pushstring(L, name->FullName(fullName, 305));
-    } else {
-        lua_pushnil(L);
-    }
-
+    lua_pushstring(L, place.name.c_str());
     lua_pushstring(L, chrClass ? chrClass->m_filename : "");
     lua_pushnumber(L, place.reason);
     lua_pushnumber(L, place.value);
     return 4;
 }
 
-int32_t Script_SetPlace(lua_State* L) {
-    ModelFrame* frame = static_cast<ModelFrame*>(FrameScript_GetObjectThis(L, ModelFrame::GetObjectType()));
-    int32_t place = lua_isnumber(L, 2) ? static_cast<int32_t>(lua_tonumber(L, 2)) : 0;
-    frame->SetPlace(place > 0 ? place : 0);
+int32_t Script_Show(lua_State* L) {
+    s_wanted = lua_toboolean(L, 1) != 0;
     return 0;
 }
 
-int32_t Script_PlayEmote(lua_State* L) {
-    ModelFrame* frame = static_cast<ModelFrame*>(FrameScript_GetObjectThis(L, ModelFrame::GetObjectType()));
-
-    if (!lua_isnumber(L, 2)) {
-        luaL_error(L, "Usage: CenturionPodium_PlayEmote(frame, animation)");
-        return 0;
-    }
-
-    float seconds = frame->PlayEmote(static_cast<uint32_t>(lua_tonumber(L, 2)));
-
-    if (seconds <= 0.0f) {
-        return 0;
-    }
-
-    lua_pushnumber(L, seconds);
+int32_t Script_IsReady(lua_State* L) {
+    lua_pushboolean(L, s_ready);
     return 1;
 }
+
+int32_t Script_SetView(lua_State* L) {
+    float left = std::clamp(static_cast<float>(lua_tonumber(L, 1)), 0.0f, 1.0f);
+    float right = std::clamp(static_cast<float>(lua_tonumber(L, 2)), 0.0f, 1.0f);
+    s_viewMiddle = left + right - 1.0f;
+    s_viewHalf = std::max(right - left, 0.2f);
+    return 0;
+}
+
+int32_t Script_GetAnchor(lua_State* L) {
+    CGUnit_C* winner = Winner(PlaceArgument(L));
+    CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
+    CRect rect = {};
+
+    if (!winner || !frame || !frame->GetRect(&rect) || rect.maxX <= rect.minX || rect.maxY <= rect.minY) {
+        return 0;
+    }
+
+    // The front of what they stand on.
+    constexpr float FRONT = 1.55f;
+    C3Vector edge = winner->GetPosition();
+    edge.x += FRONT * cosf(s_scene.facing);
+    edge.y += FRONT * sinf(s_scene.facing);
+    C3Vector screen;
+
+    if (!frame->GetScreenCoordinates(edge, &screen, nullptr, true)) {
+        return 0;
+    }
+
+    lua_pushnumber(L, screen.x / (rect.maxX - rect.minX));
+    lua_pushnumber(L, screen.y / (rect.maxY - rect.minY));
+    return 2;
+}
+
+int32_t Script_Emote(lua_State* L) {
+    if (CGUnit_C* winner = Winner(PlaceArgument(L))) {
+        uint8_t body[12];
+        uint32_t emote = static_cast<uint32_t>(lua_tonumber(L, 2));
+        std::memcpy(body, &emote, sizeof(emote));
+        std::memcpy(body + sizeof(emote), &winner->m_obj->m_guid.m_guid, sizeof(uint64_t));
+        Handle(SMSG_EMOTE, body, sizeof(body));
+    }
+
+    return 0;
+}
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+// Self-test harness. MadosQAVictoryPodium(x, y, z, facing): a podium without anything on it there, on the map the player
+// is on, to look at a spot; without arguments: it goes again.
+int32_t Script_QaVictoryPodium(lua_State* L) {
+    TakeDown();
+    s_scene = Scene();
+    s_wanted = lua_isnumber(L, 4) != 0;
+
+    if (s_wanted) {
+        s_scene.spot = C3Vector(static_cast<float>(lua_tonumber(L, 1)), static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)));
+        s_scene.facing = static_cast<float>(lua_tonumber(L, 4));
+        s_scene.places.resize(1);
+    }
+
+    return 0;
+}
+#endif
 
 }
 
 void Read(CDataStore* msg, bool matchOver) {
-    s_numPlaces = 0;
     s_extraColumns = 0;
 
     while (msg->m_size >= msg->m_read + 6) {
@@ -527,17 +333,23 @@ void Read(CDataStore* msg, bool matchOver) {
         msg->Get(magic);
         msg->Get(version);
 
-        if (version != VERSION) {
-            return;
-        }
-
-        if (magic == HARD_CONTROL_MAGIC) {
+        if (magic == HARD_CONTROL_MAGIC && version == HARD_CONTROL_VERSION) {
             if (msg->m_size < msg->m_read + 4 || !ReadHardControl(msg)) {
                 return;
             }
-        } else if (magic != MAGIC || !matchOver || !ReadPlaces(msg)) {
-            return;
+
+            continue;
         }
+
+        Scene scene;
+
+        // The same one comes with every look at the final scores.
+        if (magic == MAGIC && version == VERSION && matchOver && ReadScene(msg, scene) && (s_scene.places.empty() || s_scene.places[0].guid != scene.places[0].guid)) {
+            TakeDown();
+            s_scene = std::move(scene);
+        }
+
+        return;
     }
 }
 
@@ -552,25 +364,136 @@ int32_t PushColumnInfo(lua_State* L) {
     return 3;
 }
 
-void RegisterCVars() {
-    CVar::Register("victoryPodium", "Show the best players of the winning side beside the final battleground and arena scores.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
+void Frame() {
+    GiveCameraBack();
+    bool wanted = s_wanted && Enabled() && !s_scene.places.empty() && ClntObjMgrGetActivePlayerObj();
+
+    if (wanted && !s_up) {
+        PutUp();
+    } else if (!wanted) {
+        TakeDown();
+    }
+
+    if (s_up && !s_ready) {
+        uint32_t loading = FrameTime::s_curTimeMs - s_since;
+
+        if ((loading >= SETTLE_MS && !AsyncFileReadIsReading()) || loading >= LOAD_MS) {
+            s_ready = true;
+            s_since = FrameTime::s_curTimeMs;
+        }
+    }
 }
 
-void RegisterFrames() {
-    FrameXML_RegisterFactory(ModelFrame::TYPE_NAME, ModelFrame::Create, false);
+bool IsUp() {
+    return s_up;
+}
+
+bool IsStandIn(const WOWGUID& guid) {
+    return s_up && std::find(s_scene.objects.begin(), s_scene.objects.end(), guid) != s_scene.objects.end();
+}
+
+// Units are players, pets and guards alike. The place itself, its trees, houses and flags, stays.
+int32_t Pose(CGObject_C* object, int32_t visible) {
+    if (!s_up || !(object->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_CORPSE | TYPEMASK_DYNAMICOBJECT))) {
+        return visible;
+    }
+
+    return IsStandIn(object->m_obj->m_guid) ? visible : 0;
+}
+
+void PlaceWorld(C3Vector* position) {
+    if (s_up) {
+        *position = s_scene.spot;
+    }
+}
+
+// From the front and a little above, far enough back for all three to fit into the part of the screen that is free. It
+// arrives there from further away and from one side.
+void PlaceCamera(CGCamera* camera) {
+    CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
+
+    if (!s_up || !camera || !frame) {
+        return;
+    }
+
+    if (CGUnit_C* winner = Winner(0); winner && winner->m_worldObject) {
+        CWorldScene::SetCameraTarget(winner->m_worldObject, WOWGUID{ winner->GetTransportGUID() });
+    }
+
+    constexpr float NEAREST = 11.0f;        // yards
+    constexpr float HALF_WIDTH = 5.4f;      // what has to be seen of it
+    constexpr float EYE = 2.9f;             // above the ground
+    constexpr float AIM = 2.1f;
+    constexpr float ARRIVAL_MS = 6000.0f;
+
+    float part = 1.0f - expf(-4.0f * std::clamp(frame->m_elapsedSec, 0.0f, 0.25f));
+    s_middle += (s_viewMiddle - s_middle) * part;
+    s_half += (s_viewHalf - s_half) * part;
+
+    const CRect& view = frame->m_viewportDDC;
+    float aspect = view.maxY > view.minY ? (view.maxX - view.minX) / (view.maxY - view.minY) : 1.0f;
+    float across = tanf(0.5f * camera->FOV() / sqrtf(1.0f + aspect * aspect)) * aspect;     // the angle is the diagonal's
+    float left = 1.0f - std::min((s_ready ? FrameTime::s_curTimeMs - s_since : 0) / ARRIVAL_MS, 1.0f);
+    float ahead = left * left * left;
+    float distance = std::max(NEAREST, HALF_WIDTH / (s_half * across)) + 6.0f * ahead;
+    float from = s_scene.facing + 0.5f * ahead;
+    const C3Vector& spot = s_scene.spot;
+    C3Vector eye(spot.x + distance * cosf(from), spot.y + distance * sinf(from), spot.z + EYE + 1.5f * ahead);
+    C3Vector middle(spot.x, spot.y, spot.z + AIM);
+    C3Vector hit;
+    float fraction = 1.0f;
+
+    if (World::Intersect(middle, eye, &hit, &fraction, 0x100171, nullptr)) {
+        float reach = std::max(fraction - 0.05f, 0.3f);
+        eye = C3Vector(middle.x + (eye.x - middle.x) * reach, middle.y + (eye.y - middle.y) * reach, middle.z + (eye.z - middle.z) * reach);
+    }
+
+    // To see it further right the camera turns left.
+    float turn = atanf(s_middle * across);
+    C3Vector look(middle.x - eye.x, middle.y - eye.y, middle.z - eye.z);
+    C3Vector target(eye.x + look.x * cosf(turn) - look.y * sinf(turn), eye.y + look.x * sinf(turn) + look.y * cosf(turn), middle.z);
+
+    s_cameraPosition = camera->m_position;
+    s_cameraFacing = camera->m_facing;
+    s_cameraTaken = true;
+    camera->SetPositionAndTargetWithRoll(eye, target, 0.0f);
+    camera->CheckUnderwater();
+}
+
+void Leave() {
+    GiveCameraBack();
+    TakeDown();
+    s_scene = Scene();
+    s_wanted = false;
+}
+
+void RegisterCVars() {
+    s_victoryPodium = CVar::Register("victoryPodium", "When a battleground or arena ends, see the best players of the winning side on a podium.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
 }
 
 void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("CenturionPodium_GetNumPlaces", &Script_GetNumPlaces);
     FrameScript_RegisterFunction("CenturionPodium_GetPlace", &Script_GetPlace);
-    FrameScript_RegisterFunction("CenturionPodium_SetPlace", &Script_SetPlace);
-    FrameScript_RegisterFunction("CenturionPodium_PlayEmote", &Script_PlayEmote);
+    FrameScript_RegisterFunction("CenturionPodium_Show", &Script_Show);
+    FrameScript_RegisterFunction("CenturionPodium_IsReady", &Script_IsReady);
+    FrameScript_RegisterFunction("CenturionPodium_SetView", &Script_SetView);
+    FrameScript_RegisterFunction("CenturionPodium_GetAnchor", &Script_GetAnchor);
+    FrameScript_RegisterFunction("CenturionPodium_Emote", &Script_Emote);
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_RegisterFunction("MadosQAVictoryPodium", &Script_QaVictoryPodium);
+#endif
 }
 
 void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("CenturionPodium_GetNumPlaces");
     FrameScript_UnregisterFunction("CenturionPodium_GetPlace");
-    FrameScript_UnregisterFunction("CenturionPodium_SetPlace");
-    FrameScript_UnregisterFunction("CenturionPodium_PlayEmote");
+    FrameScript_UnregisterFunction("CenturionPodium_Show");
+    FrameScript_UnregisterFunction("CenturionPodium_IsReady");
+    FrameScript_UnregisterFunction("CenturionPodium_SetView");
+    FrameScript_UnregisterFunction("CenturionPodium_GetAnchor");
+    FrameScript_UnregisterFunction("CenturionPodium_Emote");
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_UnregisterFunction("MadosQAVictoryPodium");
+#endif
 }
 }
