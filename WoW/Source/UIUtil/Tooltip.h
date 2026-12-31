@@ -249,6 +249,11 @@ class CGItemStatsSummary {
     /* 0004 */ int32_t m_stats[73];
     /* 0128 */ uint32_t m_flags;
 
+    // Centurion: what m_stats has no place for. First the bonuses of rolled gear by RolledGear::Stat, with their decimals,
+    // then the ItemExtra ones of Tooltip.cpp
+    static constexpr uint32_t EXTRA_COUNT = 64;
+    float m_extra[EXTRA_COUNT];
+
     CGItemStatsSummary();
     void Create();
     int32_t Create(CGItem_C* item, int32_t level);
@@ -259,7 +264,9 @@ class CGItemStatsSummary {
     void AccumulateStats(const ItemStats_C* stats);
     void AddStatMods(const ItemStats_C* stats);
     void AddResistances(const ItemStats_C* stats);
-    void AddSpellEffects(const SpellRec* spell);
+    void AddSpellEffects(const SpellRec* spell, bool worn = false);
+    void AddRolledGear(int32_t itemId, int32_t seed);
+    float GetStat(uint32_t stat, bool schools = false) const;
     void AddEnchantEffect(int32_t type, int32_t arg, int32_t amount);
     void AddEnchantment(const SpellItemEnchantmentRec* enchant);
     void AddEnchantment(const SpellItemEnchantmentRec* enchant, int32_t amount);
