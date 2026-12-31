@@ -19,6 +19,10 @@ namespace {
 
 constexpr uint32_t kSlots = 8;
 constexpr uint32_t kBindings = 6;
+// The part of the picture a source may cover: from the first on it gets weaker, from the second on it is gone. Without
+// this a fire next to the camera made the whole view swim.
+constexpr float kCoverFull = 0.08f;
+constexpr float kCoverNone = 0.25f;
 
 struct Push {
     int32_t rect[4];
@@ -140,6 +144,8 @@ bool Place(const Particles::Heat& heat, const WXL_VkStageContext& ctx, Source& o
     out.centre[3] = std::min((heat.swirl > 0.0f ? 0.08f : 0.075f) * perYard, 0.01f * height) * heat.strength;
     out.extent[0] = (heat.radius * 1.25f + 0.1f) * perYard;
     out.extent[1] = (heat.swirl > 0.0f ? heat.height * 1.1f + 0.1f : heat.height * 1.35f + heat.radius * 1.4f) * perYard;
+    const float cover = 4.0f * out.extent[0] * out.extent[1] / std::max(width * height, 1.0f);
+    out.centre[3] *= std::clamp((kCoverNone - cover) / (kCoverNone - kCoverFull), 0.0f, 1.0f);
     out.extent[2] = Seconds();
     out.extent[3] = perYard;
     out.portal = heat.swirl > 0.0f;

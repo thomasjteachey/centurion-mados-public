@@ -3,12 +3,14 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Types.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Services/ParticleSystem2.h"
 #include "Engine/Source/Services/Texture.h"
+#include "Engine/Source/Storm/H/storm.h"
 
 // Read by the renderer while a batch of such particles is drawn (wxl draw/Reader.cpp).
 thread_local const float* g_hdParticleRows = nullptr;
@@ -43,7 +45,29 @@ bool Has(const char* text, const char* word) {
     return false;
 }
 
-// 1: nothing hot, 2: fire, 3: a portal.
+bool HasAny(const char* text, std::initializer_list<const char*> words) {
+    return std::any_of(words.begin(), words.end(), [text](const char* word) { return Has(text, word); });
+}
+
+// Whether a model is a fire spell. Only those make hot air (the owner, 2026-12-31): with every flame and portal of the
+// world, the glow on weapons and whatever else wears a fire texture, the air was moving everywhere.
+bool IsFireSpell(const char* model) {
+    if (SStrCmpI(model, "spells\\", 7) || Has(model, "\\enchantments\\")) {
+        return false;
+    }
+
+    const char* name = std::strrchr(model, '\\') + 1;
+
+    // Called fire and is none, or lies on somebody for as long as a buff does.
+    if (HasAny(name, { "rapidfire", "firearm", "firecracker", "firework", "faerie", "innerfire", "moonfire", "starfire", "sunfire", "firestarter", "jetpack",
+                       "weapon", "armor", "shield", "ward", "resist", "reflect", "protection" })) {
+        return false;
+    }
+
+    return HasAny(name, { "fire", "flame", "lava", "magma", "moltenblast", "immolat", "pyro", "meteor", "incinerat", "scorch", "conflagr", "combust", "blastwave" });
+}
+
+// 1: nothing hot, 2: fire. (3, the turning air of a portal, is still in the shader; nothing asks for it any more.)
 uint8_t KindOf(const CParticleEmitter2* emitter, const CM2Model* model) {
     const uint32_t blend = emitter->m_params.m_materialBlend;
 
@@ -51,10 +75,8 @@ uint8_t KindOf(const CParticleEmitter2* emitter, const CM2Model* model) {
         return 1;
     }
 
-    const char* modelName = model && model->m_shared ? model->m_shared->m_fileName : "";
-
-    if (blend != GxBlend_Alpha && Has(modelName, "portal")) {
-        return 3;
+    if (!model || !model->m_shared || !IsFireSpell(model->m_shared->m_fileName)) {
+        return 1;
     }
 
     const char* name = emitter->m_texture ? TextureGetFilename(emitter->m_texture) : nullptr;

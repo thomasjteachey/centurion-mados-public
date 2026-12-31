@@ -123,7 +123,7 @@ int32_t PickLights(const float* low, const float* high, Light* out) {
 }
 
 void RegisterCVar() {
-    CVar* var = CVar::Register("hdParticles", "Particle quality: 0 classic, 1 soft edges and smooth frames, 2 lit by the lights nearby, 3 hot air over fires", 1, "3", QualityCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    CVar* var = CVar::Register("hdParticles", "Particle quality: 0 classic, 1 soft edges and smooth frames, 2 lit by the lights nearby, 3 hot air over fire spells", 1, "3", QualityCallback, CATEGORY_GRAPHICS, false, nullptr, false);
 
     if (var) {
         s_wanted = std::clamp(var->m_intValue, 0, 3);
