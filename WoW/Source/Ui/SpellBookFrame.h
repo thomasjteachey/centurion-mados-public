@@ -2,7 +2,6 @@
 #define WOW_SOURCE_UI_SPELLBOOKFRAME_H
 
 #include <cstdint>
-#include <unordered_set>
 #include "Engine/Source/Base/RCString.h"
 #include "Engine/Source/Storm/H/stpl.h"
 #include "WoW/Source/Object/WGUID.h"
@@ -76,8 +75,6 @@ class CGSpellBook {
 
     static void ClearSpells();
     static void UpdateCompanions();
-    // Centurion: these mount spells sort before the others.
-    static void SetFavoriteMounts(std::unordered_set<int32_t> spells);
     static void UpdateSelection();
     static void UpdateUsablePower();
     static void UpdateSpells(int32_t a1, int32_t a2, int32_t a3);

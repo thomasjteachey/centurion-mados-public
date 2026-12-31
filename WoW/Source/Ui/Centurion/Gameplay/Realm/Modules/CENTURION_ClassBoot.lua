@@ -377,30 +377,8 @@ local function placeGlobalMacro(slot, index, name)
   PlaceAction(slot); ClearCursor()
   return true
 end
--- The list puts favorite mounts first, so a list number moves; the spell does not.
-local function companionSpell(kind, id)
-  if not (kind == "MOUNT" or kind == "CRITTER") or id < 1 then return nil end
-  return (select(3, GetCompanionInfo(kind, id)))
-end
-local function companionIndex(kind, id, spellID)
-  local list = {}
-  for i = 1, GetNumCompanions(kind) do
-    local _, name, spell = GetCompanionInfo(kind, i)
-    if spellID and spell == spellID then return i end
-    list[i] = { index = i, name = string.lower(name or "") }
-  end
-  if spellID then return nil end
-  -- A profile saved without the spell counted in a list sorted by name alone.
-  table.sort(list, function(a, b)
-    if a.name ~= b.name then return a.name < b.name end
-    return a.index < b.index
-  end)
-  return list[id] and list[id].index
-end
-local function placeCompanion(slot, kind, id, spellID)
-  if not (PickupCompanion and id and (kind == "MOUNT" or kind == "CRITTER")) then return false end
-  id = companionIndex(kind, id, spellID)
-  if not id then return false end
+local function placeCompanion(slot, kind, id)
+  if not (PickupCompanion and kind and id) then return false end
   ClearCursor(); PickupCompanion(kind, id)
   if not cursorKind() then return false end
   PlaceAction(slot); ClearCursor()
@@ -473,7 +451,7 @@ local function saveProfile(name)
           saved=true
         end
       elseif t=="companion" and id then
-        table.insert(prof.bars, {slot=slot, type="companion", kind=subType, companionID=id, spellID=companionSpell(subType, id)})
+        table.insert(prof.bars, {slot=slot, type="companion", kind=subType, companionID=id})
         saved=true
       end
 
@@ -496,7 +474,7 @@ local function saveProfile(name)
             })
           end
         elseif cType=="companion" and c1 then
-          table.insert(prof.bars, {slot=slot, type="companion", kind=c2, companionID=c1, spellID=companionSpell(c2, c1)})
+          table.insert(prof.bars, {slot=slot, type="companion", kind=c2, companionID=c1})
         else
           table.insert(prof.bars, {slot=slot, type="empty"})
         end
@@ -547,7 +525,7 @@ local function _applyProfile(prof, name)
       elseif e.type=="macro_global" then
         ok = placeGlobalMacro(e.slot, e.index, e.name); if ok then cGlob=cGlob+1 end
       elseif e.type=="companion" then
-        ok = placeCompanion(e.slot, e.kind, e.companionID, e.spellID); if ok then cComp=cComp+1 end
+        ok = placeCompanion(e.slot, e.kind, e.companionID); if ok then cComp=cComp+1 end
       end
       if not ok and e.type~="empty" then fail=fail+1 end
     end
