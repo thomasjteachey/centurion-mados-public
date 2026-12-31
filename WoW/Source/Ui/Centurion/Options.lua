@@ -20,7 +20,7 @@
 --     Names             the names over heads
 --   Display             Edit Mode, your character, bags and tooltips, what is on screen
 --   Quests and Map      quests, tracker, map, minimap
---   PvP                 the kill cam, and what you see and hear during and after a match
+--   PvP                 the kill announcer, the kill cam, and what you see and hear during and after a match
 --   Chat and Social     stock, and trades and loot messages
 --   Auction House       CENTURION_Options.lua
 --   Accessibility       color blind mode, subtitles, target tooltip
@@ -732,11 +732,12 @@ do
 end
 
 -- ------------------------------------------------------------------ PvP
--- killCam: CenturionKillCam.lua, which asks for its section on Timers and Meters. match: CenturionMatchMusic.lua,
+-- kills: CenturionKillAnnouncer.lua. killCam: CenturionKillCam.lua, which asks for its section on Timers and Meters.
+-- match: CenturionMatchMusic.lua,
 -- CenturionPlayOfTheGame.lua, CenturionVictoryPodium.lua
 local pvp = O.Page("CenturionMatchOptionsPanel", "PvP", 55,
-    "When you are killed, and during a battleground or arena.")
-O.Slots(pvp, { "killCam", "match" })
+    "When you kill or are killed, and during a battleground or arena.")
+O.Slots(pvp, { "kills", "killCam", "match" })
 O.Section(pvp, "match", "In battlegrounds and arenas")
 display.routes = { match = pvp }
 timers.routes = { killCam = pvp }
