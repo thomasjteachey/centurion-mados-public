@@ -58,6 +58,7 @@ end
 DropDown(CenturionOptions.Section(page, "screen", "Show"), "CenturionCharacterScreenDropDown", "characterGroup", "1", {
 	{ "0", "Classic", "The selected character alone, in the homeland of its race." },
 	{ "1", "Battleground", "All your characters together at a battleground flag, the selected one in front." },
+	{ "2", "Battleground fight", "Your characters fight over a flag, with others filling the teams. The one selected in the list is followed." },
 }, true);
 
 place = DropDown(CenturionOptions.Section(page, "battleground", "Battleground"), "CenturionCharacterPlaceDropDown", "characterPlace", "0", {
