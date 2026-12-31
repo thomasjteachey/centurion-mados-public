@@ -60,6 +60,20 @@ namespace DevClientAutomation {
 
     inline void StartLogin() {
         if (s_loginRequested) return;
+        // MADOS_DEV_LOGIN_AFTER: the seconds somebody takes to type a password. Two pictures of the login screen are taken
+        // meanwhile, after a third and after two thirds.
+        static const uint32_t s_seen = OsGetAsyncTimeMs();
+        static uint32_t s_pictures = 0;
+        const char* after = std::getenv("MADOS_DEV_LOGIN_AFTER");
+        const uint32_t wait = after ? static_cast<uint32_t>(std::atoi(after)) * 1000u : 0;
+        const uint32_t seen = OsGetAsyncTimeMs() - s_seen;
+        if (seen < wait) {
+            if (s_pictures < 2 && seen > wait * (s_pictures + 1) / 3) {
+                s_pictures++;
+                FrameScript_Execute("Screenshot()", "DevLogin", nullptr);
+            }
+            return;
+        }
         s_loginRequested = true;
         const char* account = std::getenv("MADOS_DEV_BENCHMARK_ACCOUNT");
         if (!account || std::strncmp(account, "MADOSQA", 7) || std::strlen(account) > 16) return;
