@@ -5,6 +5,7 @@
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Object/Item.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/Object/ItemStats.h"
 #include "WoW/Source/Object/ObjectClient/Bag_C.h"
 #include "WoW/Source/Object/ObjectClient/Container_C.h"
@@ -1173,6 +1174,72 @@ static int32_t Script_GetContainerItemGems(lua_State* L) {
     return 3;
 }
 
+// Centurion: one of the player's own items for the two below: (bag, slot), or (nil, slot) for what is worn.
+static CGItem_C* GetWildforgeItem(lua_State* L) {
+    if (!lua_isnumber(L, 2)) {
+        return nullptr;
+    }
+
+    if (lua_isnumber(L, 1)) {
+        CGBag_C* bag;
+        int32_t slot;
+        int32_t bank;
+        return CGContainerInfo::GetLuaBagAndSlot(L, &bag, &slot, &bank) && bag ? bag->GetItemPointer(slot) : nullptr;
+    }
+
+    CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
+    int32_t slot = static_cast<int32_t>(lua_tonumber(L, 2)) - 1;
+    return player && slot >= 0 && slot < 19 ? player->m_bag.GetItemPointer(slot) : nullptr;
+}
+
+// Centurion: what is rolled on a piece of Wildforged gear, for the window that rerolls it (CenturionWildforge.lua).
+// CenturionWildforge_Read(bag, slot): its rarity (0 white to 4 orange), its item level, "Corrupted" or "Mirrored" when nothing
+// can change it, then for every modifier whether it is a prefix, its name and what it gives. Nothing for any other item.
+static int32_t Script_CenturionWildforge_Read(lua_State* L) {
+    CGItem_C* item = GetWildforgeItem(L);
+    const uint32_t entry = item ? item->m_obj->m_entryID : 0;
+
+    if (!RolledGear::IsRolled(entry)) {
+        return 0;
+    }
+
+    const uint32_t flags = item->m_item->m_itemFieldFlags;
+    const RolledGear::Rolled rolled = RolledGear::Roll(entry, item->m_item->m_itemFieldRandomPropertiesId);
+    const uint32_t count = rolled.prefixCount + rolled.suffixCount;
+    lua_checkstack(L, 3 + count * 3);
+    lua_pushnumber(L, RolledGear::RarityOf(entry));
+    lua_pushnumber(L, RolledGear::ItemLevelOf(entry));
+
+    if (flags & (RolledGear::CORRUPTED | RolledGear::MIRROR_IMAGE)) {
+        lua_pushstring(L, flags & RolledGear::CORRUPTED ? "Corrupted" : "Mirrored");
+    } else {
+        lua_pushnil(L);
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        const RolledGear::ModLine line = RolledGear::LineOf(entry, rolled, i);
+        lua_pushboolean(L, line.prefix);
+        lua_pushstring(L, line.name);
+        lua_pushstring(L, line.text.c_str());
+    }
+
+    return 3 + count * 3;
+}
+
+// CenturionWildforge_Why(bag, slot, orb): why the ember or orb with this item number does nothing to the item there, or nil
+static int32_t Script_CenturionWildforge_Why(lua_State* L) {
+    CGItem_C* item = GetWildforgeItem(L);
+    const char* why = RolledGear::Refusal(static_cast<uint32_t>(lua_tonumber(L, 3)), item ? item->m_obj->m_entryID : 0,
+        item ? item->m_item->m_itemFieldRandomPropertiesId : 0, item ? item->m_item->m_itemFieldFlags : 0);
+
+    if (!why) {
+        return 0;
+    }
+
+    lua_pushstring(L, why);
+    return 1;
+}
+
 // STATIC: 0x00AD0D50
 static FrameScript_Method s_ScriptFunctions[] = {
     { "ContainerIDToInventoryID", &Script_ContainerIDToInventoryID },
@@ -1197,6 +1264,8 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "GetMaxArenaCurrency", &Script_GetMaxArenaCurrency },
     { "GetContainerItemGems", &Script_GetContainerItemGems },
     { "GetContainerItemQuestInfo", &Script_GetContainerItemQuestInfo },
+    { "CenturionWildforge_Read", &Script_CenturionWildforge_Read },
+    { "CenturionWildforge_Why", &Script_CenturionWildforge_Why },
 };
 
 // VERIFY: 1248b250 auto
