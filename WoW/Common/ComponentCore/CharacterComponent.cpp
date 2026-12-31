@@ -3658,14 +3658,12 @@ void CCharacterComponent::GeosRenderPrep() {
     this->m_flags &= ~0x4;
 }
 
-// Gear paint: paints one section of a finished picture. The armor is laid over black and over white once more,
-// into a picture of its own for each thread, to learn how far it covers the skin.
-static void PaintLayers(const GearPaint::Canvas& canvas, COMPONENT_SECTIONS section, void* const* layers, uint32_t count, MipBits* target, MipBits* (&grounds)[2]) {
-    const CompSectionInfo& info = s_sectionInfo[section];
+// Gear paint, for the game thread: the grounds of PasteAlone, and what is still open.
+static MipBits* s_paintGrounds[3];
 
-    if (!count || !canvas.Covers(info.m_pos, info.m_size, s_textureSize)) {
-        return;
-    }
+// Gear paint: one layer of armor alone, over black and over white, to learn how far it hides what is under it.
+static void PasteAlone(COMPONENT_SECTIONS section, void* layer, MipBits* (&grounds)[3]) {
+    const CompSectionInfo& info = s_sectionInfo[section];
 
     for (int32_t i = 0; i < 2; i++) {
         if (!grounds[i]) {
@@ -3673,18 +3671,43 @@ static void PaintLayers(const GearPaint::Canvas& canvas, COMPONENT_SECTIONS sect
         }
 
         GearPaint::Fill(grounds[i], info.m_pos, info.m_size, s_textureSize, CCharacterComponent::s_mipLevels, i ? 255 : 0);
+        CCharacterComponent::PasteToSection(section, layer, grounds[i]);
+    }
+}
 
-        for (uint32_t layer = 0; layer < count; layer++) {
-            CCharacterComponent::PasteToSection(section, layers[layer], grounds[i]);
-        }
+// Gear paint: paints one section of a finished picture, every layer with the paint of its own item. The grounds are
+// a thread's own.
+static void PaintLayers(const GearPaint::Outfit& outfit, COMPONENT_SECTIONS section, void* const* layers, const uint8_t* items, uint32_t count, MipBits* target, MipBits* (&grounds)[3]) {
+    const CompSectionInfo& info = s_sectionInfo[section];
+    const auto canvas = [&](uint32_t layer) -> const GearPaint::Canvas* {
+        const GearPaint::Canvas* one = items[layer] < outfit.layers.size() ? outfit.layers[items[layer]].get() : nullptr;
+        return one && one->Covers(info.m_pos, info.m_size, s_textureSize) ? one : nullptr;
+    };
+    uint32_t lowest = 0;
+
+    while (lowest < count && !canvas(lowest)) {
+        lowest++;
     }
 
-    canvas.Blend(target, grounds[0], grounds[1], info.m_pos, info.m_size, s_textureSize, CCharacterComponent::s_mipLevels);
+    if (lowest == count) {
+        return;
+    }
+
+    if (!grounds[2]) {
+        grounds[2] = TextureAllocMippedImg(PIXEL_ARGB8888, s_textureSize, s_textureSize);
+    }
+
+    GearPaint::Fill(grounds[2], info.m_pos, info.m_size, s_textureSize, CCharacterComponent::s_mipLevels, 255);
+
+    for (uint32_t layer = count; layer-- > lowest;) {
+        PasteAlone(section, layers[layer], grounds);
+        GearPaint::Lay(canvas(layer), target, grounds[0], grounds[1], grounds[2], info.m_pos, info.m_size, s_textureSize, CCharacterComponent::s_mipLevels);
+    }
 }
 
 // Gear paint, on the component worker.
 static void PaintRequest(const CComponentRequest& request, MipBits* target) {
-    static MipBits* s_grounds[2];
+    static MipBits* s_grounds[3];
 
     if (!request.m_paint) {
         return;
@@ -3692,28 +3715,63 @@ static void PaintRequest(const CComponentRequest& request, MipBits* target) {
 
     for (int32_t section = SECTION_ARM_UPPER; section <= SECTION_FOOT; section++) {
         void* layers[40];
+        uint8_t items[40];
         uint32_t count = 0;
 
         for (uint32_t i = 0; i < request.m_layerCount; i++) {
             void* texture = request.m_layerTextures[i];
 
             if (request.m_layerSections[i] == section && texture != request.m_underwear[0] && texture != request.m_underwear[1]) {
+                items[count] = request.m_layerItems[i];
                 layers[count++] = texture;
             }
         }
 
-        PaintLayers(*request.m_paint, static_cast<COMPONENT_SECTIONS>(section), layers, count, target, s_grounds);
+        PaintLayers(*request.m_paint, static_cast<COMPONENT_SECTIONS>(section), layers, items, count, target, s_grounds);
     }
 }
 
-// Gear paint, on the game thread. The same layers as the section's RenderPrep function takes.
-void CCharacterComponent::PaintSection(COMPONENT_SECTIONS section) {
-    static MipBits* s_grounds[2];
+// Gear paint: the ITEM_SLOT that a layer of a section belongs to. See s_itemPriority and UpdateItem, which put them there.
+uint8_t CCharacterComponent::LayerItem(int32_t section, int32_t layer) const {
+    const auto from = [&](ITEM_SLOT slot) {
+        return this->m_itemDisplayID[slot] && this->m_section[section].m_layerItemDisplayId[layer] == this->m_itemDisplayID[slot];
+    };
 
-    if (!this->m_paint || section > SECTION_FOOT) {
-        return;
+    switch (section) {
+        case SECTION_ARM_LOWER:
+            if (layer >= 5) {
+                return layer == 5 ? ITEMSLOT_CHEST : ITEMSLOT_GLOVES;
+            }
+            break;
+        case SECTION_TORSO_UPPER:
+        case SECTION_TORSO_LOWER:
+            if (layer >= 2 && layer <= 4) {     // a guild's has three: ground, border and emblem
+                return ITEMSLOT_TABARD;
+            }
+            break;
+        case SECTION_LEG_LOWER:
+            if (layer == 3) {
+                return from(ITEMSLOT_BOOTS) || !from(ITEMSLOT_PANTS) ? ITEMSLOT_BOOTS : ITEMSLOT_PANTS;
+            }
+            if (layer == 4) {
+                return from(ITEMSLOT_CHEST) || !from(ITEMSLOT_PANTS) ? ITEMSLOT_CHEST : ITEMSLOT_PANTS;
+            }
+            break;
+        default:
+            break;
     }
 
+    for (int32_t slot = ITEMSLOT_SHIRT; slot <= ITEMSLOT_TABARD; slot++) {
+        if (s_itemPriority[slot][section] == layer) {
+            return static_cast<uint8_t>(slot);
+        }
+    }
+
+    return GearPaint::kNobody;
+}
+
+// Gear paint, on the game thread. The same layers as the section's RenderPrep function takes.
+uint32_t CCharacterComponent::ArmorLayers(int32_t section, void* (&layers)[7], uint8_t (&items)[7]) const {
     const int32_t robe = (this->m_flags & 0x20) != 0;
     int32_t first = 0;
     int32_t last = 7;
@@ -3741,20 +3799,59 @@ void CCharacterComponent::PaintSection(COMPONENT_SECTIONS section) {
             break;
     }
 
-    void* layers[7];
     uint32_t count = 0;
 
     for (int32_t layer = first; layer < last; layer++) {
-        if ((1 << layer) & this->m_section[section].m_layerMask) {
+        if ((1 << layer) & this->m_section[section].m_layerMask && this->m_section[section].m_layerTex[layer]) {
+            items[count] = this->LayerItem(section, layer);
             layers[count++] = this->m_section[section].m_layerTex[layer];
         }
     }
 
-    PaintLayers(*this->m_paint, section, layers, count, CCharacterComponent::s_textureBuffer, s_grounds);
+    return count;
+}
+
+void CCharacterComponent::PaintSection(COMPONENT_SECTIONS section) {
+    if (!this->m_paint || section > SECTION_FOOT) {
+        return;
+    }
+
+    void* layers[7];
+    uint8_t items[7];
+    const uint32_t count = this->ArmorLayers(section, layers, items);
+    PaintLayers(*this->m_paint, section, layers, items, count, CCharacterComponent::s_textureBuffer, s_paintGrounds);
+}
+
+// Gear paint: which worn item is on top in each cell of the body's texture. Waits for the files; for the painter alone.
+void CCharacterComponent::PaintOwners(GearPaint::Owners& owners) {
+    owners.fill(GearPaint::kNobody);
+
+    // The layers' textures are let go once a picture is done: get them again, and leave alone what is being made.
+    const uint32_t dirty = this->m_dirtySections;
+    this->m_dirtySections = (1u << (SECTION_FOOT + 1)) - 1;
+    this->ItemsLoaded(1);
+    this->m_dirtySections = dirty;
+
+    for (int32_t section = SECTION_ARM_UPPER; section <= SECTION_FOOT; section++) {
+        const CompSectionInfo& info = s_sectionInfo[section];
+        void* layers[7];
+        uint8_t items[7];
+
+        for (uint32_t layer = this->ArmorLayers(section, layers, items); layer-- > 0;) {
+            PasteAlone(static_cast<COMPONENT_SECTIONS>(section), layers[layer], s_paintGrounds);
+            GearPaint::Own(owners, items[layer], s_paintGrounds[0], s_paintGrounds[1], info.m_pos, info.m_size, s_textureSize);
+        }
+
+        GearPaint::Widen(owners, info.m_pos, info.m_size, s_textureSize);
+    }
+
+    if (!dirty) {
+        this->DestroyRenderTextures();
+    }
 }
 
 // Gear paint. Only the sections are marked, not the whole texture: the character stays on screen meanwhile.
-void CCharacterComponent::SetPaint(const std::shared_ptr<const GearPaint::Canvas>& paint) {
+void CCharacterComponent::SetPaint(const std::shared_ptr<const GearPaint::Outfit>& paint) {
     if (this->m_paint != paint) {
         this->m_paint = paint;
         this->SetDirtySections((1u << (SECTION_FOOT + 1)) - 1);
@@ -5425,6 +5522,18 @@ void CCharacterComponent::CreateComponentRequest() {
     for (int32_t section = 0; section < NUM_COMPONENT_SECTIONS; section++) {
         if ((1 << section) & this->m_dirtySections) {
             (this->*CCharacterComponent::s_requestFunc[section])();
+        }
+    }
+
+    // Gear paint: whose layers those are.
+    for (uint32_t i = 0; m_paint && i < m_request->m_layerCount; i++) {
+        const int32_t section = m_request->m_layerSections[i];
+        m_request->m_layerItems[i] = GearPaint::kNobody;
+
+        for (int32_t layer = 0; layer < 7; layer++) {
+            if ((1 << layer) & m_section[section].m_layerMask && m_section[section].m_layerTex[layer] == m_request->m_layerTextures[i]) {
+                m_request->m_layerItems[i] = LayerItem(section, layer);
+            }
         }
     }
 

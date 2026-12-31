@@ -8,8 +8,7 @@
 
 namespace GearPaint {
 namespace {
-constexpr uint8_t kVersion = 1;             // the body alone
-constexpr uint8_t kVersionPieces = 2;       // pieces after it: how many, then key and cells of each
+constexpr uint8_t kVersion = 3;             // the colors, the body, how many pieces, then key and cells of each
 constexpr size_t kPieceBytes = 4 + kPieceSize * kPieceSize;
 
 // The part of a level that a part of the full size covers; empty at the sizes too small for it.
@@ -30,10 +29,10 @@ bool Blank(const T& cells) {
     return std::all_of(cells.begin(), cells.end(), [](uint8_t cell) { return !cell; });
 }
 
-// The armor's own light and dark stay visible through the paint, weakly.
-float Shade(const C4Pixel& texel) {
+// The armor's own light and dark show in thin paint. Full paint is its color alone.
+float Shade(const C4Pixel& texel, float covers) {
     const float shine = static_cast<float>(std::max({ texel.m_r, texel.m_g, texel.m_b })) / 255.0f;
-    return std::min(0.6f + 0.8f * shine, 1.25f);
+    return covers + (1.0f - covers) * std::min(0.6f + 0.8f * shine, 1.25f);
 }
 
 uint8_t Mix(uint8_t old, float keep, float color) {
@@ -92,10 +91,9 @@ void Painting::DropEmptyPieces() {
     this->pieces.erase(std::remove_if(this->pieces.begin(), this->pieces.end(), [](const Piece& piece) { return piece.Empty(); }), this->pieces.end());
 }
 
-uint8_t Painting::ColorCell(uint32_t rgb) {
-    rgb &= 0xFFFFFF;
+uint8_t Painting::ColorCell(uint32_t color) {
     const auto find = [&] {
-        const auto at = std::find(this->colors.begin(), this->colors.end(), rgb);
+        const auto at = std::find(this->colors.begin(), this->colors.end(), color);
         return at == this->colors.end() ? 0 : static_cast<uint8_t>(at - this->colors.begin() + 1);
     };
 
@@ -138,7 +136,7 @@ uint8_t Painting::ColorCell(uint32_t rgb) {
     }
 
     if (this->colors.size() < kColors) {
-        this->colors.push_back(rgb);
+        this->colors.push_back(color);
         return static_cast<uint8_t>(this->colors.size());
     }
 
@@ -146,8 +144,8 @@ uint8_t Painting::ColorCell(uint32_t rgb) {
     int32_t best = INT32_MAX;
     for (size_t i = 0; i < this->colors.size(); i++) {
         int32_t away = 0;
-        for (int32_t shift = 0; shift < 24; shift += 8) {
-            const int32_t d = static_cast<int32_t>((this->colors[i] >> shift) & 255) - static_cast<int32_t>((rgb >> shift) & 255);
+        for (int32_t shift = 0; shift < 32; shift += 8) {
+            const int32_t d = static_cast<int32_t>((this->colors[i] >> shift) & 255) - static_cast<int32_t>((color >> shift) & 255);
             away += d * d;
         }
 
@@ -162,26 +160,24 @@ uint8_t Painting::ColorCell(uint32_t rgb) {
 
 std::vector<uint8_t> Pack(const Painting& painting) {
     std::vector<uint8_t> plain;
-    plain.reserve(3 + kColors * 3 + painting.cells.size() + painting.pieces.size() * kPieceBytes);
-    // Without pieces it stays what a client from before them can read.
-    plain.push_back(painting.pieces.empty() ? kVersion : kVersionPieces);
+    plain.reserve(3 + kColors * 4 + painting.cells.size() + painting.pieces.size() * kPieceBytes);
+    const auto put = [&plain](uint32_t value) {
+        for (int32_t shift = 24; shift >= 0; shift -= 8) {
+            plain.push_back(static_cast<uint8_t>(value >> shift));
+        }
+    };
+
+    plain.push_back(kVersion);
     plain.push_back(static_cast<uint8_t>(painting.colors.size()));
     for (const uint32_t color : painting.colors) {
-        plain.push_back(static_cast<uint8_t>(color >> 16));
-        plain.push_back(static_cast<uint8_t>(color >> 8));
-        plain.push_back(static_cast<uint8_t>(color));
+        put(color);
     }
 
     plain.insert(plain.end(), painting.cells.begin(), painting.cells.end());
-    if (!painting.pieces.empty()) {
-        plain.push_back(static_cast<uint8_t>(painting.pieces.size()));
-        for (const Piece& piece : painting.pieces) {
-            for (int32_t shift = 24; shift >= 0; shift -= 8) {
-                plain.push_back(static_cast<uint8_t>(piece.key >> shift));
-            }
-
-            plain.insert(plain.end(), piece.cells.begin(), piece.cells.end());
-        }
+    plain.push_back(static_cast<uint8_t>(painting.pieces.size()));
+    for (const Piece& piece : painting.pieces) {
+        put(piece.key);
+        plain.insert(plain.end(), piece.cells.begin(), piece.cells.end());
     }
 
     uLongf size = compressBound(static_cast<uLong>(plain.size()));
@@ -199,40 +195,38 @@ bool Unpack(const uint8_t* data, size_t size, Painting& painting) {
         return false;
     }
 
-    std::vector<uint8_t> plain(3 + kColors * 3 + painting.cells.size() + kPieces * kPieceBytes);
+    std::vector<uint8_t> plain(3 + kColors * 4 + painting.cells.size() + kPieces * kPieceBytes);
     uLongf length = static_cast<uLongf>(plain.size());
     if (uncompress(plain.data(), &length, data, static_cast<uLong>(size)) != Z_OK || length < 2) {
         return false;
     }
 
     const size_t colors = plain[1];
-    const size_t body = 2 + colors * 3 + painting.cells.size();
-    size_t pieces = 0;
-    if (colors > kColors) {
+    const size_t body = 2 + colors * 4 + painting.cells.size();
+    if (plain[0] != kVersion || colors > kColors || length <= body) {
         return false;
     }
 
-    if (plain[0] == kVersionPieces && length > body) {
-        pieces = plain[body];
-        if (!pieces || pieces > kPieces || length != body + 1 + pieces * kPieceBytes) {
-            return false;
-        }
-    } else if (plain[0] != kVersion || length != body) {
+    const size_t pieces = plain[body];
+    if (pieces > kPieces || length != body + 1 + pieces * kPieceBytes) {
         return false;
     }
+
+    const auto number = [](const uint8_t* from) {
+        return static_cast<uint32_t>(from[0]) << 24 | static_cast<uint32_t>(from[1]) << 16 | static_cast<uint32_t>(from[2]) << 8 | from[3];
+    };
 
     painting.colors.clear();
     for (size_t i = 0; i < colors; i++) {
-        const uint8_t* color = &plain[2 + i * 3];
-        painting.colors.push_back(static_cast<uint32_t>(color[0]) << 16 | static_cast<uint32_t>(color[1]) << 8 | color[2]);
+        painting.colors.push_back(number(&plain[2 + i * 4]));
     }
 
-    memcpy(painting.cells.data(), &plain[2 + colors * 3], painting.cells.size());
+    memcpy(painting.cells.data(), &plain[2 + colors * 4], painting.cells.size());
     painting.pieces.clear();
     for (size_t i = 0; i < pieces; i++) {
         const uint8_t* from = &plain[body + 1 + i * kPieceBytes];
         Piece piece;
-        piece.key = static_cast<uint32_t>(from[0]) << 24 | static_cast<uint32_t>(from[1]) << 16 | static_cast<uint32_t>(from[2]) << 8 | from[3];
+        piece.key = number(from);
         memcpy(piece.cells.data(), from + 4, piece.cells.size());
         if (!piece.key || painting.Find(piece.key)) {
             return false;
@@ -247,11 +241,18 @@ bool Unpack(const uint8_t* data, size_t size, Painting& painting) {
 }
 
 Picture::Picture(const uint8_t* cells, int32_t size, const std::vector<uint32_t>& colors) : m_size(size) {
+    std::vector<uint32_t> paint(256);                   // by cell value
+    for (size_t i = 0; i < colors.size() && i < 255; i++) {
+        const uint32_t covers = 255 - (colors[i] >> 24);
+        paint[i + 1] = covers << 24;
+        for (int32_t shift = 0; shift < 24; shift += 8) {
+            paint[i + 1] |= (((colors[i] >> shift) & 255) * covers + 127) / 255 << shift;
+        }
+    }
+
     std::vector<uint32_t> full(size * size);
     for (int32_t i = 0; i < size * size; i++) {
-        if (cells[i] && cells[i] <= colors.size()) {
-            full[i] = 0xFF000000u | colors[cells[i] - 1];
-        }
+        full[i] = paint[cells[i]];
     }
 
     this->m_mips.push_back(std::move(full));
@@ -347,30 +348,73 @@ bool Canvas::Covers(const C2iVector& pos, const C2iVector& extent, int32_t size)
     return false;
 }
 
-void Canvas::Blend(MipBits* target, const MipBits* black, const MipBits* white, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels) const {
+// How far a layer hides what is under it, 0 to 255.
+static int32_t Hides(const C4Pixel& dark, const C4Pixel& light) {
+    return 255 - std::max({ light.m_r - dark.m_r, light.m_g - dark.m_g, light.m_b - dark.m_b, 0 });
+}
+
+void Lay(const Canvas* canvas, MipBits* target, const MipBits* black, const MipBits* white, MipBits* open, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels) {
     for (uint32_t level = 0; level < levels; level++) {
         const Part part(pos, extent, size, level);
         for (int32_t y = part.top; y < part.bottom; y++) {
             for (int32_t x = part.left; x < part.right; x++) {
-                const Picture::Texel paint = this->m_picture.Sample(x, y, part.width, part.width);
+                const int32_t at = y * part.width + x;
+                uint8_t& left = open->m_mip[level][at].m_r;
+                const int32_t hides = Hides(black->m_mip[level][at], white->m_mip[level][at]);
+                if (!left || !hides) {
+                    continue;
+                }
+
+                const float armor = static_cast<float>(hides * left) / (255.0f * 255.0f);
+                left = static_cast<uint8_t>((left * (255 - hides) + 127) / 255);
+                if (!canvas) {
+                    continue;
+                }
+
+                const Picture::Texel paint = canvas->m_picture.Sample(x, y, part.width, part.width);
                 if (paint.a < 1.0f) {
                     continue;
                 }
 
-                const C4Pixel& dark = black->m_mip[level][y * part.width + x];
-                const C4Pixel& light = white->m_mip[level][y * part.width + x];
-                const int32_t apart = std::max({ light.m_r - dark.m_r, light.m_g - dark.m_g, light.m_b - dark.m_b, 0 });
-                const float armor = static_cast<float>(255 - apart) / 255.0f;
-                if (armor <= 0.0f) {
-                    continue;
-                }
-
-                C4Pixel& texel = target->m_mip[level][y * part.width + x];
-                const float shade = Shade(texel) * armor;
+                C4Pixel& texel = target->m_mip[level][at];
+                const float shade = Shade(texel, paint.a / 255.0f) * armor;
                 const float keep = 1.0f - paint.a / 255.0f * armor;
                 texel.m_r = Mix(texel.m_r, keep, paint.r * shade);
                 texel.m_g = Mix(texel.m_g, keep, paint.g * shade);
                 texel.m_b = Mix(texel.m_b, keep, paint.b * shade);
+            }
+        }
+    }
+}
+
+void Own(Owners& owners, uint8_t owner, const MipBits* black, const MipBits* white, const C2iVector& pos, const C2iVector& extent, int32_t size) {
+    for (int32_t y = pos.y * kSize / size; y < (pos.y + extent.y) * kSize / size; y++) {
+        for (int32_t x = pos.x * kSize / size; x < (pos.x + extent.x) * kSize / size; x++) {
+            uint8_t& cell = owners[y * kSize + x];
+            const int32_t at = (y * size + size / 2) / kSize * size + (x * size + size / 2) / kSize;
+            if (cell == kNobody && Hides(black->m_mip[0][at], white->m_mip[0][at]) >= 128) {
+                cell = owner;
+            }
+        }
+    }
+}
+
+void Widen(Owners& owners, const C2iVector& pos, const C2iVector& extent, int32_t size) {
+    const int32_t left = pos.x * kSize / size;
+    const int32_t top = pos.y * kSize / size;
+    const int32_t right = (pos.x + extent.x) * kSize / size;
+    const int32_t bottom = (pos.y + extent.y) * kSize / size;
+    for (int32_t step = 0; step < 2; step++) {
+        const Owners before = owners;
+        for (int32_t y = top; y < bottom; y++) {
+            for (int32_t x = left; x < right; x++) {
+                uint8_t& cell = owners[y * kSize + x];
+                const int32_t near[][2] = { { x - 1, y }, { x + 1, y }, { x, y - 1 }, { x, y + 1 } };
+                for (const auto& [nx, ny] : near) {
+                    if (cell == kNobody && nx >= left && nx < right && ny >= top && ny < bottom) {
+                        cell = before[ny * kSize + nx];
+                    }
+                }
             }
         }
     }
@@ -416,7 +460,7 @@ void PieceCanvas::Blend(MipBits* target, const MipBits* plain, int32_t width, in
                 C4Pixel texel = plain->m_mip[level][y * w + x];
                 const Picture::Texel paint = this->m_picture.Sample(x, y, w, h);
                 if (paint.a >= 1.0f) {
-                    const float shade = Shade(texel);
+                    const float shade = Shade(texel, paint.a / 255.0f);
                     const float keep = 1.0f - paint.a / 255.0f;
                     texel.m_r = Mix(texel.m_r, keep, paint.r * shade);
                     texel.m_g = Mix(texel.m_g, keep, paint.g * shade);

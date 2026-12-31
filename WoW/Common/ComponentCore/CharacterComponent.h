@@ -1,6 +1,7 @@
 #ifndef WOW_COMMON_COMPONENTCORE_CHARACTERCOMPONENT_H
 #define WOW_COMMON_COMPONENTCORE_CHARACTERCOMPONENT_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -13,7 +14,7 @@
 #include "WoW/Common/ComponentCore/Types.h"
 #include "WoW/Source/Glue/ComponentData.h"
 
-namespace GearPaint { class Canvas; }
+namespace GearPaint { struct Outfit; }
 
 class CCharacterComponent;
 class CComponentMipBits;
@@ -66,8 +67,9 @@ class CComponentRequest {
     /* 0100 */ TSLink<CComponentRequest> m_link;
     // Snapshot the face before handing the request to the component worker.
     uint32_t m_eyeRace, m_eyeSex, m_eyeColor;
-    // Gear paint: the picture, and the layers that are underwear and not armor.
-    std::shared_ptr<const GearPaint::Canvas> m_paint;
+    // Gear paint: the pictures, which item each layer is, and the layers that are underwear and not armor.
+    std::shared_ptr<const GearPaint::Outfit> m_paint;
+    uint8_t m_layerItems [40];
     void* m_underwear [2];
 
     void AddLayer(uint8_t section, void* texture);
@@ -166,7 +168,7 @@ class CCharacterComponent {
     /* 0458 */ uint32_t m_handItemDisplayID [3];
     /* 0464 */ int32_t m_itemSlotForAttachSlot [50];
     /* 052C */ CComponentRequest* m_request;
-    std::shared_ptr<const GearPaint::Canvas> m_paint; // Gear paint
+    std::shared_ptr<const GearPaint::Outfit> m_paint; // Gear paint
 
     CCharacterComponent();
     ~CCharacterComponent();
@@ -211,9 +213,13 @@ class CCharacterComponent {
     void* LoadItemComponentTexture(const ItemDisplayInfoRec* displayRec, COMPONENT_SECTIONS section);
     void Prep();
     void PrepSections();
-    void PaintSection(COMPONENT_SECTIONS section); // Gear paint
+    // Gear paint
+    uint8_t LayerItem(int32_t section, int32_t layer) const;
+    uint32_t ArmorLayers(int32_t section, void* (&layers)[7], uint8_t (&items)[7]) const;
+    void PaintSection(COMPONENT_SECTIONS section);
+    void PaintOwners(std::array<uint8_t, 256 * 256>& owners);
     void ProcessFinishedRequest();
-    void SetPaint(const std::shared_ptr<const GearPaint::Canvas>& paint); // Gear paint
+    void SetPaint(const std::shared_ptr<const GearPaint::Outfit>& paint); // Gear paint
     void RemoveItem(ITEM_SLOT itemSlot);
     void RemoveItemBySlot(INVENTORY_SLOTS invSlot);
     void RemoveItemByType(INVENTORY_TYPES invType);

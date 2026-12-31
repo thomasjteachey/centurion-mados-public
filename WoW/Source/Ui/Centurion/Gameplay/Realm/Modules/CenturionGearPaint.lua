@@ -1,8 +1,9 @@
--- Gear paint: the window the transmogrifier opens to paint your own gear: all you wear at once, and each weapon alone. The brush, the picture and the
--- way to the realm are in the client (WorldClient/GearPainting.cpp); the realm says when to open and takes
--- the price. A realm without it never opens this.
+-- Gear paint: the window the transmogrifier opens to paint your own gear: all you wear at once, or one piece of it,
+-- and each weapon alone. The brush, the picture and the way to the realm are in the client
+-- (WorldClient/GearPainting.cpp); the realm keeps the paint with each item, says when to open and takes the price.
+-- A realm without it never opens this.
 
-local MODEL_WIDTH, MODEL_HEIGHT = 330, 440
+local MODEL_WIDTH, MODEL_HEIGHT = 330, 480
 local SWATCH, COLUMNS = 24, 6
 local ZOOM_STEP, ZOOM_MOST = 0.25, 2.5
 
@@ -19,6 +20,7 @@ local REFUSED = {
     far = "You are too far away from the transmogrifier.",
     poor = "You do not have enough to pay for that.",
     bad = "That did not arrive. Try again.",
+    moved = "You do not wear the same gear any more.",
     empty = "There is no paint on your gear yet.",
     same = "Your gear already looks like that.",
     big = "That is too much detail. Use fewer colors or larger areas.",
@@ -31,6 +33,12 @@ local color, erasing = COLORS[7], false
 local view = 0                                  -- 0 all that is worn, or the weapon in a hand: 1 main, 2 off, 3 ranged
 local worn = { helm = true, shoulders = true, cape = true }     -- shown over the armor
 local VIEWS = { [0] = "Armor", "Main hand", "Off hand", "Ranged" }
+local only                                      -- the inventory slot of the one piece to paint; nil: all of it
+local SLOTS = {
+    [1] = "Helm", [3] = "Shoulders", [4] = "Shirt", [5] = "Chest", [6] = "Belt", [7] = "Legs",
+    [8] = "Boots", [9] = "Bracers", [10] = "Gloves", [15] = "Cape", [19] = "Tabard",
+}
+local COVERS = { [1] = "helm", [3] = "shoulders", [15] = "cape" }
 
 local function Refuse(why)
     UIErrorsFrame:AddMessage(REFUSED[why] or REFUSED.bad, 1.0, 0.1, 0.1, 1.0)
@@ -40,11 +48,17 @@ local function Channels(rgb)
     return math.floor(rgb / 65536) / 255, math.floor(rgb / 256) % 256 / 255, rgb % 256 / 255
 end
 
+-- 0 to 1
+local function Opacity()
+    return window.opacity:GetValue() / 100
+end
+
 local function ShowChoice()
     for _, swatch in ipairs(window.swatches) do
         if swatch.rgb == color and not erasing then swatch.chosen:Show() else swatch.chosen:Hide() end
     end
-    window.now:SetTexture(Channels(color))
+    local r, g, b = Channels(color)
+    window.now:SetTexture(r, g, b, Opacity())
     window.eraser:SetChecked(erasing)
 end
 
@@ -55,6 +69,32 @@ end
 
 local function ShowUndo(left)
     if left > 0 then window.undo:Enable() else window.undo:Disable() end
+end
+
+-- ------------------------------------------------------------------ one piece alone
+
+local function ShowOnly()
+    UIDropDownMenu_SetText(window.only, only and "Only: " .. SLOTS[only] or "Paint everything")
+end
+
+local function FillOnly()
+    local slots = { 0, CenturionPaint_Slots() }
+    for _, slot in ipairs(slots) do
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = slot == 0 and "Everything" or SLOTS[slot]
+        info.checked = (only or 0) == slot
+        info.func = function() window.ChooseOnly(slot ~= 0 and slot or nil) end
+        UIDropDownMenu_AddButton(info)
+    end
+end
+
+-- The chosen piece may have been taken off.
+local function CheckOnly()
+    for _, slot in ipairs({ CenturionPaint_Slots() }) do
+        if slot == only then return end
+    end
+    only = nil
+    ShowOnly()
 end
 
 -- ------------------------------------------------------------------ the model
@@ -80,6 +120,8 @@ local function Dress()
         check:SetChecked(worn[check.piece])
         if view == 0 then check:Show() else check:Hide() end
     end
+    if only then CheckOnly() end
+    if view == 0 then window.only:Show() else window.only:Hide() end
 end
 
 local function Look(at)
@@ -95,8 +137,10 @@ local function Cursor(model)
     return (x / scale - model:GetLeft()) / model:GetWidth(), (y / scale - model:GetBottom()) / model:GetHeight(), x / scale, y / scale
 end
 
+-- Paint takes the place of what was there, thin or not: going over a spot twice does not make it thicker.
 local function Stroke(model, x1, y1, x2, y2)
-    return CenturionPaint_Stroke(model, x1, y1, x2, y2, window.size:GetValue() / 2 / model:GetHeight(), not erasing and color or nil)
+    local through = math.floor((1 - Opacity()) * 255 + 0.5)
+    return CenturionPaint_Stroke(model, x1, y1, x2, y2, window.size:GetValue() / 2 / model:GetHeight(), not erasing and through * 0x1000000 + color or nil, view == 0 and only or nil)
 end
 
 local function OnMouseDown(model, button)
@@ -166,7 +210,7 @@ local function PickColor()
 end
 
 StaticPopupDialogs.CENTURION_GEAR_PAINT = {
-    text = "Paint your gear like this?\n\nCost: %s",
+    text = "%s\n\nCost: %s",
     button1 = ACCEPT,
     button2 = CANCEL,
     OnAccept = function()
@@ -244,7 +288,7 @@ local function MakeWindow()
     window.model = model
 
     local hint = window:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    hint:SetPoint("TOP", ground, "BOTTOM", 0, -31)
+    hint:SetPoint("TOP", ground, "BOTTOM", 0, -33)
     hint:SetText("Left: paint     Right: turn     Wheel: zoom")
 
     window.views = {}
@@ -304,20 +348,47 @@ local function MakeWindow()
     CenturionGearPaintSizeLow:SetText("Fine")
     CenturionGearPaintSizeHigh:SetText("Broad")
 
+    window.opacity = CreateFrame("Slider", "CenturionGearPaintOpacity", window, "OptionsSliderTemplate")
+    window.opacity:SetWidth(COLUMNS * SWATCH - 6)
+    window.opacity:SetPoint("TOPLEFT", ground, "TOPRIGHT", 15, below - 124)
+    window.opacity:SetMinMaxValues(10, 100)
+    window.opacity:SetValueStep(10)
+    window.opacity:SetScript("OnValueChanged", function(_, value)
+        CenturionGearPaintOpacityText:SetText(format("Opacity: %.0f%%", value))
+        ShowChoice()
+    end)
+    window.opacity:SetValue(100)
+    CenturionGearPaintOpacityLow:SetText("Thin")
+    CenturionGearPaintOpacityHigh:SetText("Full")
+
     window.undo = PanelButton("Undo", 68, function() ShowUndo(CenturionPaint_Undo()) end)
-    window.undo:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 126)
+    window.undo:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 167)
     PanelButton("Clear", 68, function()
         CenturionPaint_Begin()
-        CenturionPaint_Clear()
+        CenturionPaint_Clear(view == 0 and only or nil)
         ShowUndo(1)
     end):SetPoint("LEFT", window.undo, "RIGHT", 4, 0)
+
+    window.only = CreateFrame("Frame", "CenturionGearPaintOnly", window, "UIDropDownMenuTemplate")
+    window.only:SetPoint("TOPLEFT", ground, "TOPRIGHT", -4, below - 194)
+    UIDropDownMenu_SetWidth(window.only, COLUMNS * SWATCH - 24)
+    UIDropDownMenu_JustifyText(window.only, "LEFT")
+    UIDropDownMenu_Initialize(window.only, FillOnly)
+    window.ChooseOnly = function(slot)
+        only = slot
+        ShowOnly()
+        if COVERS[slot] and not worn[COVERS[slot]] then
+            worn[COVERS[slot]] = true
+            Dress()
+        end
+    end
 
     -- What hides the armor under it can be put away; the weapons are not on the body at all here.
     window.worn = {}
     for i, one in ipairs({ { "Helm", "helm" }, { "Shoulders", "shoulders" }, { "Cape", "cape" } }) do
         local name = "CenturionGearPaint" .. one[1]
         local check = CreateFrame("CheckButton", name, window, "InterfaceOptionsSmallCheckButtonTemplate")
-        check:SetPoint("TOPLEFT", ground, "TOPRIGHT", 10, below - 154 - (i - 1) * 22)
+        check:SetPoint("TOPLEFT", ground, "TOPRIGHT", 10, below - 225 - (i - 1) * 21)
         _G[name .. "Text"]:SetText("Show " .. one[2])
         check.piece = one[2]
         check:SetScript("OnClick", function(self)
@@ -329,16 +400,20 @@ local function MakeWindow()
     end
 
     local note = window:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    note:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 226)
+    note:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 293)
     note:SetWidth(COLUMNS * SWATCH)
     note:SetJustifyH("LEFT")
-    note:SetText("Paint does not stick to skin. Left and right look the same.")
+    note:SetText("The paint stays on the item. Left and right look the same.")
 
     window.save = PanelButton("Paint", COLUMNS * SWATCH - 2, function()
         PlaySound("igMainMenuOption")
-        StaticPopup_Show("CENTURION_GEAR_PAINT", price > 0 and format("%d x %s", price, token) or "free")
+        local painted, washed = CenturionPaint_Changes()
+        if not painted then return Refuse(washed) end
+        local what = painted == 0 and format("Wash the paint off %d |4piece:pieces; of your gear?", washed)
+            or format("Paint %d |4piece:pieces; of your gear like this?", painted)
+        StaticPopup_Show("CENTURION_GEAR_PAINT", what, price > 0 and painted > 0 and format("%d x %s", price, token) or "free")
     end)
-    window.save:SetPoint("BOTTOMLEFT", ground, "BOTTOMRIGHT", 14, 0)
+    window.save:SetPoint("TOPLEFT", ground, "BOTTOMRIGHT", 14, -4)
     window.cost = window:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     window.cost:SetPoint("BOTTOMLEFT", window.save, "TOPLEFT", 2, 6)
     window.cost:SetWidth(COLUMNS * SWATCH)
@@ -359,7 +434,7 @@ function CenturionGearPaint_Open(cost, name)
     if window:IsShown() then window:Hide() end
     local model = window.model
     model.facing, model.zoom, model.height = 0, 0, 0
-    view = 0
+    view, only = 0, nil
     local opened, why = CenturionPaint_Open(model)
     if not opened then
         UIErrorsFrame:AddMessage(why == "loading" and REFUSED.busy or "You can only paint your gear in your own shape.", 1.0, 0.1, 0.1, 1.0)
@@ -370,6 +445,7 @@ function CenturionGearPaint_Open(cost, name)
     window.cost:SetText("Cost: " .. (price > 0 and format("%d x %s", price, token) or "free"))
     ShowUndo(0)
     ShowChoice()
+    ShowOnly()
     PlaySound("igCharacterInfoOpen")
     window:Show()
     Dress()
