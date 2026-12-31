@@ -4,8 +4,11 @@
 #include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
+#include "WoW/Source/Object/ObjectClient/UnitFart.h"
 #include "WoW/Source/Object/ObjectClient/Missile_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitSilly.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #include "WoW/Source/CenturionVideoOptions.h"
@@ -184,6 +187,7 @@
 #include "WoW/Source/Object/ObjectClient/Corpse_C.h"
 #include "WoW/Source/WorldClient/DayNight.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
+#include "WoW/Source/WorldClient/SillyGraphics.h"
 #include <ctime>
 #include "Engine/Source/Event/CFocusEvent.h"
 #include "Engine/Source/Frame/CLayoutFrame.h"
@@ -1728,6 +1732,8 @@ void CGGameUI::InitializeFrameXML() {
     UnitBloodSpray::RegisterCVars(); // Claude SPRAY
     UnitCrunch::RegisterCVars(); // Claude CRUNCH
     BodyShape::RegisterCVars(); // Claude SOFT
+    SillyGraphics::RegisterCVars();
+    UnitSilly::RegisterCVars(); // Claude SILLY
 
     CRect windowRect = { 0.0f, 0.0f, 0.0f, 0.0f };
 
@@ -1772,11 +1778,14 @@ void CGGameUI::InitializeFrameXML() {
     LoadScriptFunctions();
     UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     UnitCloth::RegisterScripts(); // Claude CLOTH
+    UnitSilly::RegisterScripts(); // Claude SILLY
     KillCam::RegisterScripts(); // Claude KILLCAM
     PlayOfTheGame::RegisterScripts(); // Claude POTG
     UnitBattleWear::RegisterScripts(); // Claude WEAR
     UnitBloodSpray::RegisterScripts(); // Claude SPRAY
     UnitCrunch::RegisterScripts(); // Claude CRUNCH
+    UnitFlop::RegisterScripts();
+    UnitFart::RegisterScripts(); // Claude GESTURE
     CMissile::RegisterScripts(); // Claude ARROWPATH
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);

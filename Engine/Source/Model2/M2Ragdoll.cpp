@@ -3,6 +3,7 @@
 #include <cmath>
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Silly.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 
@@ -232,9 +233,12 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
 
     std::vector<C3Vector> pivot(boneCount);
     const C44Matrix& viewInv = model->m_scene->m_viewInv;
+    // Claude SILLY: a body falls in its own shape, not in the one jelly has just then.
+    const C44Matrix* plain = model->m_silly ? model->m_silly->Plain() : nullptr;
+    const C44Matrix* start = plain ? plain : model->m_boneMatrices;
 
     for (uint32_t b = 0; b < boneCount; b++) {
-        rag->m_bind[b] = model->m_boneMatrices[b] * viewInv;
+        rag->m_bind[b] = start[b] * viewInv;
         rag->m_world[b] = rag->m_bind[b];
         pivot[b] = data->m_bones[b].m_pivot * rag->m_bind[b];
 

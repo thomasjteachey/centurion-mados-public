@@ -12,7 +12,8 @@
 --    whoever built the string. Links the server sends, and links built before a
 --    quality's colour was known, arrive wearing the wrong one. A chat filter
 --    rewrites the colour of every item link to match the item's actual quality,
---    so a link looks the same as the item does everywhere else.
+--    so a link looks the same as the item does everywhere else. Wildforged gear
+--    keeps the shades it has everywhere else.
 --
 -- The values are read from the client with GetItemQualityColor rather than
 -- copied in as numbers, so nothing here can drift from what the rest of the UI
@@ -91,6 +92,10 @@ local function RecolorItemLinks(message)
     end
 
     return (string.gsub(message, "|c%x%x%x%x%x%x%x%x(|Hitem:(%d+):[^|]*|h)", function(link, itemId)
+        local _, _, _, wildforged = GetWildforgedColor(tonumber(itemId))
+        if wildforged then
+            return wildforged .. link
+        end
         local _, _, quality = GetItemInfo(tonumber(itemId))
         if not quality then
             return nil                      -- not cached: leave the link untouched
@@ -127,14 +132,93 @@ local function InstallChatFilter()
     end
 end
 
+-- WILDFORGED GEAR has a shade of its own for every rarity (GetWildforgedColor).
+-- The game's own windows only ask for an item's quality, so what they have just
+-- drawn is painted over here.
+local function Paint(region, item)
+    local r, g, b = GetWildforgedColor(item)
+    if r and region then
+        region:SetVertexColor(r, g, b)
+    end
+end
+
+local function InstallAuctionHooks()
+    if not AuctionFrameBrowse_Update then
+        return
+    end
+    local function Rows(list, prefix, rows, scroll)
+        local offset = FauxScrollFrame_GetOffset(scroll)
+        for row = 1, rows do
+            local button = _G[prefix .. row]
+            local link = button and button:IsShown() and GetAuctionItemLink(list, offset + row)
+            local sold = list == "owner" and select(13, GetAuctionItemInfo(list, offset + row)) == 1
+            if link and not sold then
+                Paint(_G[prefix .. row .. "Name"], link)
+            end
+        end
+    end
+    hooksecurefunc("AuctionFrameBrowse_Update", function() Rows("list", "BrowseButton", NUM_BROWSE_TO_DISPLAY, BrowseScrollFrame) end)
+    hooksecurefunc("AuctionFrameBid_Update", function() Rows("bidder", "BidButton", NUM_BIDS_TO_DISPLAY, BidScrollFrame) end)
+    hooksecurefunc("AuctionFrameAuctions_Update", function() Rows("owner", "AuctionsButton", NUM_AUCTIONS_TO_DISPLAY, AuctionsScrollFrame) end)
+
+    -- The item about to be put up: only a tooltip can say which one it is
+    local reader = CreateFrame("GameTooltip", "CenturionAuctionSellReader", nil, "GameTooltipTemplate")
+    AuctionsItemButton:HookScript("OnEvent", function(_, event)
+        if event == "NEW_AUCTION_UPDATE" and GetAuctionSellItemInfo() then
+            reader:SetOwner(UIParent, "ANCHOR_NONE")
+            reader:SetAuctionSellItem()
+            Paint(AuctionsItemButtonName, select(2, reader:GetItem()))
+            reader:Hide()
+        end
+    end)
+end
+
+local function InstallWindowHooks()
+    hooksecurefunc("LootFrame_UpdateButton", function(index)
+        local button = _G["LootButton" .. index]
+        if button and button:IsShown() and button.slot then
+            Paint(_G["LootButton" .. index .. "Text"], GetLootSlotLink(button.slot))
+        end
+    end)
+    for id = 1, NUM_GROUP_LOOT_FRAMES or 4 do
+        local roll = _G["GroupLootFrame" .. id]
+        if roll then
+            roll:HookScript("OnShow", function(self)
+                if self.rollID then
+                    Paint(_G[self:GetName() .. "Name"], GetLootRollItemLink(self.rollID))
+                end
+            end)
+        end
+    end
+    -- "Give [item] to Somebody?" of the master looter: its text has the color in it
+    hooksecurefunc("StaticPopup_Show", function(which, item, name)
+        if which ~= "CONFIRM_LOOT_DISTRIBUTION" or not LootFrame.selectedSlot then
+            return
+        end
+        local _, _, _, wildforged = GetWildforgedColor(GetLootSlotLink(LootFrame.selectedSlot))
+        local shown = wildforged and StaticPopup_Visible(which)
+        if shown then
+            _G[shown .. "Text"]:SetFormattedText(StaticPopupDialogs[which].text, wildforged .. LootFrame.selectedItemName .. "|r", name)
+        end
+    end)
+end
+
 -- VARIABLES_LOADED is late enough that ITEM_QUALITY_COLORS and the chat filter
 -- API both exist. The immediate call covers the case where this file is loaded
 -- after UIParent has already run, which is how it behaves as a FrameXML module.
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("VARIABLES_LOADED")
-frame:SetScript("OnEvent", function()
+frame:RegisterEvent("ADDON_LOADED")
+frame:SetScript("OnEvent", function(_, event, addon)
+    if event == "ADDON_LOADED" then
+        if addon == "Blizzard_AuctionUI" then
+            InstallAuctionHooks()
+        end
+        return
+    end
     ApplyAllQualityColors()
     InstallChatFilter()
+    InstallWindowHooks()
 end)
 
 if ITEM_QUALITY_COLORS then

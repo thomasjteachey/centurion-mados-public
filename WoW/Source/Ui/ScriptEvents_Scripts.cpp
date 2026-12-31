@@ -3445,7 +3445,7 @@ static int32_t PushItemStatsTable(lua_State* L, const CGItemStatsSummary* summar
             continue;
         }
 
-        int32_t value = summary->m_stats[i];
+        double value = std::lround(summary->GetStat(i, true) * 10.0f) / 10.0;    // Centurion: rolled gear has decimals
         char buffer[1024];
         const char* name = CGItem_C::GetStatName(i, buffer, sizeof(buffer));
 

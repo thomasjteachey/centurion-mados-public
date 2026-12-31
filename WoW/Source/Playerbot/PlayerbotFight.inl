@@ -1261,6 +1261,12 @@ void Trigger(Player* caster, uint32 id, Unit* target) {
 
 // --- casting ---
 
+// From nearer than this it cannot be used on an enemy. A shot's own range begins where the reach of a blow ends, as on
+// the realm (Spell::GetMinMaxRange): 3 yards in the table are 8 on the field, and between 5 and 8 a hunter can do neither.
+float Nearest(Player* self, Unit* target, SpellInfo const* spell) {
+    return spell->GetMinRange() + (spell->Range.Flags & SPELL_RANGE_RANGED ? self->GetMeleeRange(target) : 0.0f);
+}
+
 char const* Refuses(Player* self, SpellInfo const* spell, Unit* target) {
     if (!self->IsAlive()) {
         return "dead";
@@ -1333,7 +1339,7 @@ char const* Refuses(Player* self, SpellInfo const* spell, Unit* target) {
         if (most > 0.0f && !self->IsWithinMeleeRange(target)) {
             return "range";
         }
-    } else if (way > most + self->reach + target->reach || (!positive && way < spell->GetMinRange(positive))) {
+    } else if (way > most + self->reach + target->reach || (!positive && way < Nearest(self, target, spell))) {
         return "range";
     }
 
@@ -1702,7 +1708,7 @@ void TickCasts(Player* self) {
             cast->state = SPELL_STATE_FINISHED;
             const bool other = target && target != self;
 
-            if (other && (!self->IsWithinLOSInMap(target) || self->GetExactDist(target) > spell->GetMaxRange(target->team == self->team) + 8.0f || (target->team != self->team && target->HasStealthAura()))) {
+            if (other && (!self->IsWithinLOSInMap(target) || self->GetExactDist(target) > spell->GetMaxRange(target->team == self->team) + 8.0f || (target->team != self->team && self->GetExactDist(target) < Nearest(self, target, spell)) || (target->team != self->team && target->HasStealthAura()))) {
                 Tell(PlayerbotFight::KIND_STOP, self, nullptr, spell->Id);
             } else {
                 Go(self, spell, target);
@@ -1771,7 +1777,7 @@ void TickSwings(Player* self) {
     if (Unit* prey = UnitOf(self->target); prey && mine.shotKind == PlayerbotFight::SHOT_BOW && able && !self->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) && self->IsValidAttackTarget(prey)) {
         SpellInfo const* shot = sSpellMgr->GetSpellInfo(kHunterAutoShotSpellId);
 
-        if (shot && self->GetExactDist(prey) >= shot->GetMinRange()) {
+        if (shot && self->GetExactDist(prey) >= Nearest(self, prey, shot)) {
             Cast(self, shot, prey);
         }
     }
@@ -1792,7 +1798,7 @@ void TickSwings(Player* self) {
     const float way = self->GetExactDist(target);
     SpellInfo const* spell = repeat->m_spellInfo;
 
-    if (able && !self->walks && mine.shot <= 0.0f && mine.shotKind != PlayerbotFight::SHOT_NONE && !self->IsNonMeleeSpellCast(false, false, true) && way >= spell->GetMinRange() && way <= spell->GetMaxRange() + 3.0f
+    if (able && !self->walks && mine.shot <= 0.0f && mine.shotKind != PlayerbotFight::SHOT_NONE && !self->IsNonMeleeSpellCast(false, false, true) && way >= Nearest(self, target, spell) && way <= spell->GetMaxRange() + 3.0f
         && self->IsWithinLOSInMap(target) && !target->HasBreakableByDamageCrowdControlAura()) {
         const float flight = way / (spell->Speed > 0.0f ? spell->Speed : 40.0f);
         mine.shot = mine.shotKind == PlayerbotFight::SHOT_WAND ? 1.6f : PaceOf(self, 2);

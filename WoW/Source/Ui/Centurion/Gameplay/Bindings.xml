@@ -30,4 +30,7 @@
 	<Binding name="CENTURION_SPRAY" header="CENTURIONSPRAYS">
 		CenturionSprays_Key();
 	</Binding>
+	<Binding name="CENTURION_FLOP" header="CENTURIONFLOP">
+		CenturionFlop_Key();
+	</Binding>
 </Bindings>

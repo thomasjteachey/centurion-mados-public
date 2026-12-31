@@ -2,7 +2,9 @@
 #include "WoW/Common/CenturionClient.h"
 #include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitSilly.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include "WoW/Source/Object/ObjectClient/UnitMountFlip.h"
@@ -19,6 +21,7 @@
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
+#include "Engine/Source/Model2/M2Silly.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Os/TimeManager.h"
@@ -1426,6 +1429,7 @@ void CGUnit_C::ModelLoaded(CM2Model* model) {
 void CGUnit_C::PreAnimate(CGWorldFrame* frame) {
     uint32_t time = FrameTime::s_curTimeMs;
     UnitRagdoll::PreAnimate(this); // Claude RAGDOLL
+    UnitSilly::PreAnimate(this); // Claude SILLY
     UnitCloth::PreAnimate(this); // Claude CLOTH
     UnitBattleWear::PreAnimate(this); // Claude WEAR
 
@@ -8333,6 +8337,11 @@ C3Vector CGUnit_C::GetNamePosition() const {
         return steady;
     }
 
+    // Claude SILLY: the name stays where it is, whatever the body under it does.
+    if (this->m_worldModel->m_silly && !this->m_mountModel && !this->m_worldModel->m_attachParent && !this->m_worldModel->Posed() && this->m_worldModel->m_silly->Label(steady)) {
+        return steady * this->m_worldModel->m_worldTransform;
+    }
+
     if (this->m_worldModel->IsLoaded(0, 0)) {
         if (this->m_mountDisplayId > 0 && !(this->m_clientFlags & 0x10000000) && this->m_worldModel->HasAttachment(29)) {
             return this->m_worldModel->GetAttachmentPosition(29);
@@ -11676,7 +11685,7 @@ int32_t CGUnit_C::ProcessLocalMoveEvent(uint32_t eventTime, uint32_t msgId, bool
             break;
 
         default:
-            if (!IsAckMessage(msgId) && this->GetClientStandState()) {
+            if (!IsAckMessage(msgId) && this->GetClientStandState() && !UnitFlop::Down(this)) {
                 this->ChangeStandState(0);
             }
 
@@ -12261,6 +12270,16 @@ const char* CGUnit_C::GetUnitName(const char** realm, int32_t followOverride) {
 char* CGUnit_C::GetUnitChosenTitle(char* buffer, uint32_t size, int32_t showTitle, int32_t* lines) {
     if (lines) {
         *lines = 1;
+    }
+
+    // Centurion: an epithet from the server is worn as the title
+    if ((this->m_obj->m_type & TYPEMASK_PLAYER) && showTitle) {
+        NameCache* known = g_nameDBCache.GetRecord(this->m_obj->m_guid.m_guid, this->m_obj->m_guid, nullptr, nullptr, false);
+
+        if (known && known->m_epithet[0]) {
+            SStrPrintf(buffer, size, "%s%s", this->GetUnitName(nullptr, 1), known->m_epithet);
+            return buffer;
+        }
     }
 
     if (!(this->m_obj->m_type & TYPEMASK_PLAYER) || !showTitle || static_cast<int32_t>(static_cast<CGPlayer_C*>(this)->m_player->m_playerChosenTitle) <= 0) {
@@ -15389,6 +15408,7 @@ int32_t Packet_SMSG_STANDSTATE_UPDATE(void* param, NETMESSAGE msgId, uint32_t ti
 
     if (player) {
         player->UpdateClientStandState(standState);
+        UnitFlop::OnStandState(standState);
     }
 
     return 1;

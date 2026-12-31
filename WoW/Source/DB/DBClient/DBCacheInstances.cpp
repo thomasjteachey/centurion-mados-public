@@ -302,7 +302,19 @@ static int32_t ReceiveName(void* param, NETMESSAGE msgId, uint32_t time, CDataSt
                 }
             }
 
+            // Centurion: our server adds an epithet after the end of the 3.3.5 message, and sends it again when it changes.
+            if (msg->m_read < msg->m_size) {
+                msg->GetString(name.m_epithet, sizeof(name.m_epithet));
+            }
+
+            NameCache* known = g_nameDBCache.GetRecord(name.m_guid.m_guid, WOWGUID(), nullptr, nullptr, false);
+            bool renamed = known && strcmp(known->m_epithet, name.m_epithet) != 0;
+
             g_nameDBCache.AddItem(&name, name.m_guid.m_guid);
+
+            if (renamed) {
+                CGGameUI::UnitNameUpdate(name.m_guid);
+            }
 
             if ((name.m_guid.m_guid & 0xF000000000000000ULL) == 0x1000000000000000ULL && (name.m_guid.m_guid & 0x0FF0000000000000ULL) == 0x0FD0000000000000ULL) {
                 g_nameDBCache.SetTemporary(name.m_guid.m_guid);

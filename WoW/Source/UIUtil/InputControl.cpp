@@ -29,6 +29,7 @@
 #include "WoW/Source/Object/ObjectClient/VehicleCamera_C.h"
 #include "WoW/Source/Object/ObjectClient/VehiclePassenger_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Ui/CommentatorFrame.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/MatchEnd.h"
@@ -329,6 +330,10 @@ CGUnit_C* GetVehicleUnitPtr() {
 // OFFSET: 0x005FA060
 int32_t __stdcall CGInputControl::CanControl(CGUnit_C* unit) {
     if (!unit || unit->m_unit->m_unitFieldHealth <= 0) {
+        return 0;
+    }
+
+    if (unit->IsActivePlayer() && UnitFlop::Down(unit)) { // only the jump key gets them up again
         return 0;
     }
 

@@ -1,0 +1,226 @@
+#version 450
+// Centurion: the silly looks (hd/VulkanSilly.cpp), laid over the finished world before the names and the interface.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rgba8, set = 0, binding = 0) uniform writeonly image2D frame;
+layout(set = 0, binding = 1) uniform sampler2D sceneTex;    // the frame as it was
+layout(set = 0, binding = 2) uniform sampler2D depthTex;
+layout(push_constant) uniform Params {
+    vec4 rot0;        // the camera's axes in the world; .w: the camera's place
+    vec4 rot1;
+    vec4 rot2;
+    vec4 projection;  // xx, yy, and the two centre shifts
+    vec4 depth;       // zz, wz, and the depth range the world was drawn with
+    vec4 viewport;    // the world's place on the frame: origin and scale, both in frame widths/heights
+    uint mode;        // 1 PlayStation 1, 2 Game Boy, 3 pencil sketch, 4 toy world
+    uint swapRB;
+    uint hasDepth;
+    float time;       // seconds
+} params;
+
+const float FAR = 1e6;
+
+vec3 scene(vec2 uv) {
+    vec3 color = textureLod(sceneTex, uv, 0.0).rgb;
+    return params.swapRB != 0 ? color.bgr : color;
+}
+
+float luma(vec3 color) { return dot(color, vec3(0.299, 0.587, 0.114)); }
+
+// Yards into the picture; FAR for the sky.
+float range(vec2 uv) {
+    if (params.hasDepth == 0) return FAR;
+    float raw = textureLod(depthTex, uv, 0.0).r;
+    float z = (raw - params.depth.z) / max(params.depth.w - params.depth.z, 1e-4);
+    if (z >= 0.99999) return FAR;
+    float below = clamp(z, 0.0, 1.0) - params.depth.x;
+    return min(abs(params.depth.y / (abs(below) < 1e-7 ? 1e-7 : below)), FAR);
+}
+
+float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
+float bayer(ivec2 p) {
+    const float table[16] = float[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    return (table[(p.x & 3) + (p.y & 3) * 4] + 0.5) / 16.0 - 0.5;
+}
+
+// A drawing has to stay readable at night: how light a place is, against what is around it.
+float tone(vec3 color, vec2 uv, float aspect) {
+    float light = luma(color);
+    float around = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        float r = 0.05 + 0.022 * float(i);
+        float a = float(i) * 2.39996;
+        around += luma(scene(clamp(uv + vec2(cos(a) * r / aspect, sin(a) * r), vec2(0.0), vec2(1.0))));
+    }
+    around = max(around / 12.0, 0.02);
+    return clamp(0.4 * pow(light, 0.7) + 0.30 * pow(light / around, 0.8), 0.0, 1.0);
+}
+
+// Outlines from the depth: how far a place lies behind a line drawn between its neighbours. One over the range runs
+// straight over any flat surface, however slanted, so only real edges count. Positive just outside something nearer.
+float contour(vec2 uv, vec2 step) {
+    float here = 1.0 / range(uv);
+    vec4 near = vec4(1.0 / range(uv - vec2(step.x, 0)), 1.0 / range(uv + vec2(step.x, 0)),
+                     1.0 / range(uv - vec2(0, step.y)), 1.0 / range(uv + vec2(0, step.y)));
+    float bend = max(near.x + near.y, near.z + near.w) - 2.0 * here;
+    float nearest = max(max(near.x, near.y), max(near.z, near.w));
+    return bend / max(nearest, 1e-5) * smoothstep(1.0 / 90.0, 1.0 / 45.0, nearest);
+}
+
+// The PlayStation had no fractions of a pixel: every corner of a model sat on a whole one and jumped to the next as the
+// camera moved. Here the corners are those of a grid that stands still in the world.
+ivec2 wobble(vec2 uv, vec2 cells) {
+    float distance = range(uv);
+    if (distance >= FAR) return ivec2(0);
+    vec2 place = (uv - params.viewport.xy) * params.viewport.zw;
+    vec2 ndc = vec2(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0);
+    vec3 ray = vec3((ndc - params.projection.zw) / params.projection.xy, 1.0) * distance;
+    vec3 eye = vec3(params.rot0.w, params.rot1.w, params.rot2.w);
+    vec3 world = eye + ray.x * params.rot0.xyz + ray.y * params.rot1.xyz + ray.z * params.rot2.xyz;
+    float size = exp2(floor(log2(max(distance, 5.0) * 0.12)));
+    vec3 base = floor(world / size);
+    vec3 part = world / size - base;
+    vec2 moved = vec2(0.0);
+    const float whole = 2.5;    // cells between two places a corner can take
+    for (int i = 0; i < 8; ++i) {
+        vec3 corner = vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+        vec3 weight = mix(1.0 - part, part, corner);
+        vec3 from = (base + corner) * size - eye;
+        vec3 view = vec3(dot(from, params.rot0.xyz), dot(from, params.rot1.xyz), dot(from, params.rot2.xyz));
+        if (view.z < 0.5) continue;
+        vec2 at = (view.xy / view.z * params.projection.xy + params.projection.zw) * vec2(0.5, -0.5) * cells;
+        moved += weight.x * weight.y * weight.z * (floor(at / whole + 0.5) * whole - at);
+    }
+    return ivec2(round(clamp(moved, vec2(-2.0), vec2(2.0))));
+}
+
+vec3 playstation(ivec2 pixel, vec2 size) {
+    int cell = max(int(size.y / 240.0 + 0.5), 1);
+    ivec2 at = pixel / cell;
+    vec2 cells = size / float(cell);
+    vec2 uv = (vec2(at) + 0.5) / cells;
+    if (params.hasDepth != 0) uv = (vec2(at - wobble(uv, cells)) + 0.5) / cells;
+    vec3 color = scene(clamp(uv, 0.5 / size, 1.0 - 0.5 / size));
+    color = mix(vec3(luma(color)), color, 1.15);
+    return clamp(floor(color * 23.0 + bayer(at) + 0.5) / 23.0, 0.0, 1.0);
+}
+
+vec3 gameboy(ivec2 pixel, vec2 size) {
+    int cell = max(int(size.y / 170.0 + 0.5), 1);
+    ivec2 at = pixel / cell;
+    vec2 step = float(cell) / size;
+    vec2 uv = (vec2(at) + 0.5) * step;
+    vec3 color = 0.25 * (scene(uv + step * vec2(-0.25, -0.25)) + scene(uv + step * vec2(0.25, -0.25))
+                       + scene(uv + step * vec2(-0.25, 0.25)) + scene(uv + step * vec2(0.25, 0.25)));
+    // Four shades leave no room for what the ground is made of, only for what stands on it.
+    vec3 wide = 0.125 * (scene(uv + step * vec2(1.5, 0.5)) + scene(uv + step * vec2(-1.5, -0.5)) + scene(uv + step * vec2(0.5, -1.5))
+                       + scene(uv + step * vec2(-0.5, 1.5)) + scene(uv + step * vec2(3.0, 2.0)) + scene(uv + step * vec2(-3.0, -2.0))
+                       + scene(uv + step * vec2(2.0, -3.0)) + scene(uv + step * vec2(-2.0, 3.0)));
+    float own = luma(color), other = luma(wide);
+    float detail = own - other;
+    float kept = other + sign(detail) * max(abs(detail) - 0.05, 0.0) * 1.5;
+    float light = tone(vec3(max(kept, 0.0)), uv, size.x / size.y);
+    light = clamp((light - 0.42) * 1.5 + 0.42, 0.0, 1.0);
+    int shade = int(clamp(floor(light * 3.0 + bayer(at) * 0.6 + 0.5), 0.0, 3.0));
+    if (contour(uv, step) > 0.25) shade = 0;
+    const vec3 greens[4] = vec3[4](vec3(15, 56, 15) / 255.0, vec3(48, 98, 48) / 255.0, vec3(122, 156, 28) / 255.0, vec3(176, 203, 52) / 255.0);
+    vec3 result = greens[shade];
+    // The gaps between the dots of the display.
+    ivec2 inside = pixel - at * cell;
+    if (cell >= 4 && (inside.x == cell - 1 || inside.y == cell - 1)) result = mix(result, greens[3], 0.16);
+    return result;
+}
+
+// One layer of pencil strokes, in lines of the paper's own.
+float strokes(vec2 at, float angle, float gap, float dark, float seed) {
+    vec2 along = vec2(cos(angle), sin(angle));
+    vec2 p = vec2(dot(at, along), dot(at, vec2(-along.y, along.x)));
+    p.y += (noise(vec2(p.x * 0.012, p.y * 0.05) + seed) - 0.5) * gap * 1.6;
+    float line = floor(p.y / gap);
+    float off = abs(fract(p.y / gap) - 0.5) * 2.0;
+    float press = 0.55 + 0.45 * noise(vec2(p.x * 0.03 + hash(vec2(line, seed)) * 97.0, line));
+    return smoothstep(1.0, 0.35, off / max(dark, 0.01)) * press * smoothstep(0.0, 0.15, dark);
+}
+
+vec3 pencil(ivec2 pixel, vec2 size) {
+    float unit = size.y / 1080.0;
+    vec2 at = (vec2(pixel) + 0.5) / unit;                  // in pixels of a 1080-line paper
+    float redrawn = floor(params.time * 6.0);              // drawn anew six times a second
+    float seed = hash(vec2(redrawn, 7.0)) * 40.0;
+    vec2 shake = vec2(noise(at * 0.018 + seed), noise(at * 0.018 + seed + 71.0)) - 0.5;
+    vec2 uv = clamp((at + shake * 5.0) * unit / size, vec2(0.0), vec2(1.0));
+    vec2 step = 1.4 * unit / size;
+
+    vec3 color = scene(uv);
+    float a = luma(scene(uv + step * vec2(-1, -1))), b = luma(scene(uv + step * vec2(0, -1))), c = luma(scene(uv + step * vec2(1, -1)));
+    float d = luma(scene(uv + step * vec2(-1, 0))), f = luma(scene(uv + step * vec2(1, 0)));
+    float g = luma(scene(uv + step * vec2(-1, 1))), h = luma(scene(uv + step * vec2(0, 1))), i = luma(scene(uv + step * vec2(1, 1)));
+    float mean = (a + b + c + d + f + g + h + i) * 0.125;
+    float light = tone(vec3(mix(luma(color), mean, 0.6)), uv, size.x / size.y);
+    vec2 slope = vec2(c + 2.0 * f + i - a - 2.0 * d - g, g + 2.0 * h + i - a - 2.0 * b - c);
+    float edge = smoothstep(0.55, 1.7, length(slope) / (mean + 0.10));
+    edge = max(edge * 0.9, smoothstep(0.03, 0.18, contour(uv, step * 1.2)));
+
+    float dark = 1.0 - light;
+    float ink = strokes(at, 0.80, 6.0, smoothstep(0.25, 0.72, dark), 1.0) * 0.62;
+    ink = max(ink, strokes(at, -0.62, 5.0, smoothstep(0.45, 0.80, dark), 2.0) * 0.82);
+    ink = max(ink, strokes(at, 0.15, 4.0, smoothstep(0.60, 0.90, dark), 3.0) * 0.95);
+    float grain = 0.75 + 0.5 * noise(at * 0.9);
+    ink = clamp((ink + 0.30 * smoothstep(0.4, 1.0, dark)) * grain, 0.0, 1.0);
+    ink = max(ink, edge * (0.65 + 0.35 * noise(at * 0.15 + seed)) * min(grain, 1.0));
+
+    vec3 paper = vec3(0.965, 0.945, 0.895) * (0.965 + 0.035 * noise(at * 0.35)) - 0.02 * hash(at);
+    // A little colored pencil under the graphite: who is on which team still shows.
+    vec3 tint = clamp(color / max(max(color.r, max(color.g, color.b)), 0.04), 0.0, 1.0);
+    paper *= mix(vec3(1.0), tint, 0.20);
+    return mix(paper, vec3(0.12, 0.115, 0.13), ink * 0.95);
+}
+
+// A tilt-shift lens: sharp in a band across the picture, the way a photograph of something tiny is.
+vec3 toys(ivec2 pixel, vec2 size) {
+    vec2 uv = (vec2(pixel) + 0.5) / size;
+    float away = max(abs(uv.y - 0.56) - 0.14, 0.0);
+    float radius = smoothstep(0.0, 0.36, away) * size.y * 0.013;
+    vec3 color = scene(uv);
+    if (radius > 0.6) {
+        float turn = 6.2831853 * fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+        vec3 sum = color * 0.5;
+        float weights = 0.5;
+        for (int i = 0; i < 44; ++i) {
+            float r = sqrt((float(i) + 0.5) / 44.0) * radius;
+            float a = float(i) * 2.39996 + turn * 0.12;
+            vec3 tap = scene(clamp(uv + vec2(cos(a), sin(a)) * r / size, vec2(0.0), vec2(1.0)));
+            float weight = 0.35 + 2.5 * pow(luma(tap), 3.0);    // lights grow into discs
+            sum += tap * weight;
+            weights += weight;
+        }
+        color = sum / weights;
+    }
+    color = mix(vec3(luma(color)), color, 1.45);
+    color = clamp(color * 1.06, 0.0, 1.0);
+    color = mix(color, color * color * (3.0 - 2.0 * color), 0.45);
+    return clamp(color, 0.0, 1.0);
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 extent = imageSize(frame);
+    if (any(greaterThanEqual(pixel, extent))) return;
+    vec2 size = vec2(extent);
+
+    vec3 color = params.mode == 1 ? playstation(pixel, size) : params.mode == 2 ? gameboy(pixel, size)
+               : params.mode == 3 ? pencil(pixel, size) : toys(pixel, size);
+    if (params.swapRB != 0) color = color.bgr;
+    imageStore(frame, pixel, vec4(color, texelFetch(sceneTex, pixel, 0).a));
+}
