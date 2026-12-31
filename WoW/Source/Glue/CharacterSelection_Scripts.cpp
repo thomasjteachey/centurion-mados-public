@@ -17,6 +17,7 @@
 #include "WoW/Source/DB/Rec/ChrRacesRec.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/Glue/CSimpleModelFFX.h"
+#include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CharacterSelectionDisplay.h"
 #include "WoW/Source/Glue/Types.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
@@ -278,6 +279,11 @@ static int32_t Script_GetSelectBackgroundModel(lua_State* L) {
         return 1;
     }
 
+    if (const char* room = CharacterRoster::Room()) {
+        lua_pushstring(L, room); // Claude ROSTER: one room for everybody
+        return 1;
+    }
+
     ChrRacesRec* raceRec;
 
     if (index >= 0 && index < static_cast<int32_t>(CCharacterSelection::s_characterList.Count())) {
@@ -334,6 +340,7 @@ static int32_t Script_SetCharSelectBackground(lua_State* L) {
 // VERIFY: e07b5113 auto
 // OFFSET: 0x004E4530
 static int32_t Script_GetCharacterListUpdate(lua_State* L) {
+    CharacterRoster::Reset(); // Claude ROSTER
     CCharacterSelection::s_characterList.SetCount(0);
 
     if (CCharacterSelection::m_modelFrame && CCharacterSelection::m_modelFrame->m_model) {

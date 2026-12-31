@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "Engine/Source/Model2/M2BattleWear.h"
 #include "Engine/Source/Model2/M2Light.h"
+#include "Engine/Source/Model2/M2PoseHold.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Tempest/C2Vector.h"
 #include "Engine/Source/Tempest/C3Vector.h"
@@ -39,6 +41,7 @@ class CM2ModelCall;
 class CM2Cloth;
 class CM2Soft;
 class CM2Ragdoll;
+class CM2LooseItem;
 class CM2Scene;
 class CM2Shared;
 class CTexture;
@@ -257,12 +260,24 @@ class CM2Model {
     std::atomic<const M2FacePose*> m_facePose{nullptr};
     // Claude RAGDOLL: a limp body that replaces the animated bones (M2Ragdoll.h). Owned by the model.
     CM2Ragdoll* m_ragdoll = nullptr;
+    // Claude KILLCAM: a pose from outside in place of the animated bones, bind pose -> world, one matrix per bone.
+    // It holds only while s_poseEpoch is the one it came with, so whoever owns it can drop it for all models at once.
+    const C44Matrix* m_pose = nullptr;
+    uint32_t m_poseCount = 0;
+    uint32_t m_poseEpoch = 0;
+    static uint32_t s_poseEpoch;    // 0: nobody poses models
+    // Claude LOOSE: this held item left the hand of the limp body it hangs from (M2LooseItem.h). Owned by the model.
+    CM2LooseItem* m_loose = nullptr;
     // Claude CLOTH: swinging cape, robe, tabard and hair (M2Cloth.h). Owned by the model.
     CM2Cloth* m_cloth = nullptr;
+    // Claude CRUNCH: the drawn pose held for a moment (M2PoseHold.h).
+    M2PoseHold m_poseHold;
+    bool m_emitAtRoot = false;      // particles start where the model stands, not at their bones (the sparks of a blow)
     // Claude SOFT: the body shape this character was made with, 0 to 1, and its parts in motion (M2Soft.h). The parts are
     // owned by the model, made by its first Animate.
     std::atomic<float> m_bodyShape{0.0f};
     CM2Soft* m_soft = nullptr;
+    M2BattleWear m_battleWear; // Claude WEAR: blood, mud and snow on a character
 
     static void (*s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);
     static TSGrowableArray<M2ModelCallback> s_sequenceCallbacks;
@@ -299,6 +314,12 @@ class CM2Model {
     void SetFaceAppearance(uint32_t skin, uint32_t face);
     // Claude RAGDOLL: main thread only, never while the scene animates.
     void SetRagdoll(CM2Ragdoll* ragdoll);
+    void SetPose(const C44Matrix* world, uint32_t count);
+    bool Posed() const { return CM2Model::s_poseEpoch && this->m_pose && this->m_poseEpoch == CM2Model::s_poseEpoch; }
+    // Claude LOOSE: main thread only, never while the scene animates. nullptr: back in the hand.
+    void SetLoose(CM2LooseItem* loose);
+    // The hand to draw this item in: `view`, or the place it lies at (put together in `store`).
+    const C44Matrix* LooseView(const C44Matrix* view, C44Matrix& store) const;
     // Claude CLOTH: main thread only, never while the scene animates. nullptr: the animated cloth again.
     void SetCloth(CM2Cloth* cloth);
     void SetBoneProceduralTransform(uint32_t boneId, const C44Matrix& matrix);

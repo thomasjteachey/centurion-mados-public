@@ -26,6 +26,7 @@
 #include "WoW/Source/Glue/CGlueLoading.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/Glue/CSimpleModelFFX.h"
+#include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CharacterSelectionDisplay.h"
 #include "WoW/Source/Glue/ComponentData.h"
 #include "WoW/Source/Glue/RealmList.h"
@@ -71,6 +72,7 @@ void CCharacterSelection::Initialize() {
 // VERIFY: cead22db auto
 // OFFSET: 0x004E38F0
 void CCharacterSelection::Shutdown() {
+    CharacterRoster::Reset(); // Claude ROSTER
     LoadingScreenMiniDisable();
 
     if (CCharacterComponent::m_activePlayerComponent) {
@@ -209,8 +211,9 @@ void CCharacterSelection::GuildCallback(int32_t guildID, const WOWGUID& guid, vo
         int32_t borderColor;
         int32_t background;
 
-        if (GuildGetGuildTabard(WOWGUID(), guildID, nullptr, nullptr, emblemStyle, emblemColor, borderStyle, borderColor, background)) {
-            CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->ApplyGuildColor(emblemStyle, emblemColor, borderStyle, borderColor, background);
+        // Claude ROSTER: every member's own tabard. Only the selected character's was coloured, whoever asked.
+        if (CCharacterSelection::s_characterList[i].m_component && GuildGetGuildTabard(WOWGUID(), guildID, nullptr, nullptr, emblemStyle, emblemColor, borderStyle, borderColor, background)) {
+            CCharacterSelection::s_characterList[i].m_component->ApplyGuildColor(emblemStyle, emblemColor, borderStyle, borderColor, background);
         }
     }
 }
@@ -317,6 +320,8 @@ CharacterSelectionDisplay* CCharacterSelection::GetCharacterDisplay(uint32_t ind
 // VERIFY: 68f0d05a auto
 // OFFSET: 0x004E2F10
 int32_t CCharacterSelection::Idle(const void* data, void* param) {
+    CharacterRoster::Idle(); // Claude ROSTER
+
     if (CCharacterSelection::s_selectionIndex < 0 || CCharacterSelection::s_selectionIndex >= static_cast<int32_t>(CCharacterSelection::s_characterList.Count())) {
         CGlueLoading::Idle(nullptr);
         return 1;
@@ -338,6 +343,10 @@ void CCharacterSelection::OnHide() {
 void CCharacterSelection::GenericLightingCallback(CM2Model* model, CM2Lighting* lighting, void* arg) {
     CM2LightArray* lights = static_cast<CM2LightArray*>(arg);
     CharacterSelectionDisplay* display = CCharacterSelection::s_selectionIndex < 0 || CCharacterSelection::s_selectionIndex >= static_cast<int32_t>(CCharacterSelection::s_characterList.Count()) ? nullptr : &CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex];
+
+    if (CharacterSelectionDisplay* owner = CharacterRoster::Owner(model)) {
+        display = owner; // Claude ROSTER: a ghost stands among the living in its own light
+    }
 
     if (!lights->unk_01BC && display && (display->m_characterInfo.m_flags & 0x2000)) {
         lights = &lights[1];
@@ -411,16 +420,178 @@ void CCharacterSelection::EnumerateCharactersCallback(CHARACTER_INFO& info, void
     LoadAddOnEnableState(info.m_name);
 }
 
+// Claude ROSTER: what ShowCharacter did for a character shown for the first time, for any character of the list.
+bool CCharacterSelection::BuildCharacter(int32_t index) {
+    CreatureDisplayInfoRec* displayRec = nullptr;
+    CreatureModelDataRec* modelRec = nullptr;
+    ComponentData data;
+
+    CreatureModelDataRec* playerRec = GetModelDataRec(CCharacterSelection::s_characterList[index].m_characterInfo.m_raceID, CCharacterSelection::s_characterList[index].m_characterInfo.m_sexID);
+
+    if (!playerRec || !playerRec->m_modelName) {
+        return false;
+    }
+
+    CCharacterSelection::s_characterList[index].m_component = CCharacterComponent::AllocComponent();
+
+    CHARACTER_INFO& info = CCharacterSelection::s_characterList[index].m_characterInfo;
+    data.m_preferences.m_raceID = info.m_raceID;
+    data.m_preferences.m_sexID = info.m_sexID;
+    data.m_preferences.m_classId = info.m_classID;
+    data.m_preferences.m_skinID = info.m_skinColorID;
+    data.m_preferences.m_faceId = info.m_faceID;
+    data.m_preferences.m_hairStyleId = info.m_hairStyleID;
+    data.m_preferences.m_hairColorId = info.m_hairColorID;
+    data.m_preferences.m_facialHairId = info.m_facialHairStyleID;
+    data.m_preferences.m_bodyShape = info.BodyShape();
+    data.m_preferences.m_eyeColor = info.EyeColor();
+    data.m_model = CCharacterSelection::m_modelFrame->GetScene()->CreateModel(playerRec->m_modelName, 0);
+    data.m_flags |= 0x2;
+
+    CCharacterSelection::s_characterList[index].m_component->Init(&data, nullptr);
+
+    CM2Model* characterModel = CCharacterSelection::s_characterList[index].m_component->m_data.m_model;
+    characterModel->m_lightingCallback = &CCharacterSelection::GenericLightingCallback;
+    characterModel->m_lightingArg = CCharacterSelection::m_modelFrame->m_lightArray2;
+
+    CCharacterSelection::s_characterList[index].m_component->m_data.m_model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+
+    for (uint32_t slot = 0; slot < 23; slot++) {
+        int32_t displayID = CCharacterSelection::s_characterList[index].m_characterInfo.m_inventoryItemDisplayID[slot];
+        int32_t itemVisual = CCharacterSelection::s_characterList[index].m_characterInfo.m_inventoryItemVisualID[slot];
+
+        if (!displayID) {
+            continue;
+        }
+
+        bool hunter = CCharacterSelection::s_characterList[index].m_characterInfo.m_classID == 3;
+
+        if (hunter) {
+            if (slot == INVSLOT_MAINHAND || slot == INVSLOT_OFFHAND) {
+                continue;
+            }
+        } else if (slot == INVSLOT_RANGED) {
+            continue;
+        }
+
+        uint32_t flags = CCharacterSelection::s_characterList[index].m_characterInfo.m_flags;
+
+        if ((flags & 0x400) && slot == INVSLOT_HEAD) {
+            continue;
+        }
+
+        if ((flags & 0x800) && slot == INVSLOT_BACK) {
+            continue;
+        }
+
+        ItemDisplayInfoRec itemRec;
+        int32_t found = g_itemDisplayInfoDB.GetRecord(displayID, &itemRec);
+        int32_t visual = found && g_itemVisualsDB.GetRecord(itemRec.m_itemVisual) ? 0 : itemVisual;
+
+        if (slot == INVSLOT_MAINHAND || slot == INVSLOT_OFFHAND || (slot == INVSLOT_RANGED && hunter)) {
+            if (found) {
+                GEOCOMPONENTLINKS link = CCharacterComponent::AddHandItem(CCharacterSelection::s_characterList[index].m_component->m_data.m_model, &itemRec, static_cast<INVENTORY_SLOTS>(slot), SHEATHE_NONE, false, CCharacterSelection::s_characterList[index].m_characterInfo.m_inventoryItemType[slot] == INVTYPE_SHIELD, false, visual);
+
+                if (slot == INVSLOT_RANGED) {
+                    if (CCharacterSelection::s_characterList[index].m_characterInfo.m_inventoryItemType[INVSLOT_RANGED] == INVTYPE_RANGED) {
+                        for (CM2Model* attached = data.m_model->m_attachList; attached; attached = attached->m_attachNext) {
+                            if (attached->m_attachmentId == static_cast<uint32_t>(link)) {
+                                attached->SetLoadedCallback(&CCharacterSelection::ModelLoadedCallback, nullptr);
+                                break;
+                            }
+                        }
+                    }
+
+                    continue;
+                }
+            }
+        } else if (static_cast<int32_t>(slot) >= 19 && static_cast<int32_t>(slot) <= 22) {
+            if (*itemRec.m_modelName[0]) {
+                CCharacterSelection::s_characterList[index].m_component->AddItem(ITEMSLOT_11, &itemRec, 0);
+            }
+        } else {
+            CCharacterSelection::s_characterList[index].m_component->AddItemBySlot(static_cast<INVENTORY_SLOTS>(slot), displayID, visual);
+        }
+
+        if (slot == INVSLOT_TABARD && found && (itemRec.m_flags & 0x1)) {
+            int32_t emblemStyle;
+            int32_t emblemColor;
+            int32_t borderStyle;
+            int32_t borderColor;
+            int32_t background;
+            CHARACTER_INFO& tabardInfo = CCharacterSelection::s_characterList[index].m_characterInfo;
+
+            if (GuildGetGuildTabard(tabardInfo.m_guid, tabardInfo.m_guildID, &CCharacterSelection::GuildCallback, nullptr, emblemStyle, emblemColor, borderStyle, borderColor, background)) {
+                CCharacterSelection::s_characterList[index].m_component->ApplyGuildColor(emblemStyle, emblemColor, borderStyle, borderColor, background);
+            }
+        }
+    }
+
+    if (CCharacterSelection::s_characterList[index].m_characterInfo.m_flags & 0x2000) {
+        CGlueMgr::AttachCharacterSelectVisuals(CCharacterSelection::s_characterList[index].m_component->m_data.m_model);
+    }
+
+    CharacterSelectionDisplay* display = &CCharacterSelection::s_characterList[index];
+
+    if (display->m_characterInfo.m_petDisplayInfoID) {
+        displayRec = g_creatureDisplayInfoDB.GetRecord(display->m_characterInfo.m_petDisplayInfoID);
+
+        if (displayRec) {
+            modelRec = g_creatureModelDataDB.GetRecord(displayRec->m_modelID);
+
+            if (modelRec) {
+                if (display->m_petModel) {
+                    display->m_petModel->Release();
+                }
+
+                CCharacterSelection::s_characterList[index].m_petModel = CCharacterSelection::m_modelFrame->GetScene()->CreateModel(modelRec->m_modelName, 0);
+            }
+        }
+    }
+
+    CharacterSelectionDisplay* current = &CCharacterSelection::s_characterList[index];
+    CM2Model* petModel = current->m_petModel;
+
+    if (petModel) {
+        float scale = modelRec->m_modelScale * displayRec->m_creatureModelScale;
+        CreatureFamilyRec* familyRec = g_creatureFamilyDB.GetRecord(current->m_characterInfo.m_petCreatureFamilyID);
+
+        if (familyRec) {
+            int32_t petLevel = static_cast<int32_t>(current->m_characterInfo.m_petExperienceLevel);
+            int32_t level = petLevel < familyRec->m_minScaleLevel ? 0 : petLevel - familyRec->m_minScaleLevel;
+            int32_t range = familyRec->m_maxScaleLevel - familyRec->m_minScaleLevel;
+
+            if (level > range) {
+                level = range;
+            }
+
+            scale = static_cast<float>(level) / range * (familyRec->m_maxScale - familyRec->m_minScale) + familyRec->m_minScale;
+        }
+
+        petModel->m_lightingCallback = &CCharacterSelection::GenericLightingCallback;
+        petModel->m_lightingArg = CCharacterSelection::m_modelFrame->m_lightArray3;
+
+        CCharacterSelection::s_characterList[index].m_petModel->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+        CCharacterComponent::ReplaceMonsterSkin(CCharacterSelection::s_characterList[index].m_petModel, displayRec, modelRec);
+        C44Matrix matrix(scale);
+        CM2Model* scaledModel = CCharacterSelection::s_characterList[index].m_petModel;
+        scaledModel->m_fFlags |= 0x8000;
+        scaledModel->m_worldTransform = matrix;
+        CCharacterSelection::s_characterList[index].m_petAlpha = displayRec->m_creatureModelAlpha * (1.0f / 255.0f);
+        CCharacterSelection::s_characterList[index].m_petModel->m_fadeAlpha = CCharacterSelection::s_characterList[index].m_petAlpha;
+    }
+
+    CCharacterSelection::s_characterCount++;
+
+    return true;
+}
+
 // VERIFY: 3fe94d69 manual
 // OFFSET: 0x004E3CD0
 void CCharacterSelection::ShowCharacter() {
     if (CCharacterSelection::s_selectionIndex < 0 || CCharacterSelection::s_selectionIndex >= static_cast<int32_t>(CCharacterSelection::s_characterList.Count())) {
         return;
     }
-
-    CreatureDisplayInfoRec* displayRec = nullptr;
-    CreatureModelDataRec* modelRec = nullptr;
-    ComponentData data;
 
     if (CCharacterSelection::m_modelFrame && CCharacterSelection::m_modelFrame->m_model) {
         CCharacterSelection::m_modelFrame->m_model->DetachAllChildrenById(0);
@@ -437,162 +608,9 @@ void CCharacterSelection::ShowCharacter() {
     if (!CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component) {
         newComponent = 1;
 
-        CreatureModelDataRec* playerRec = GetModelDataRec(CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_raceID, CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_sexID);
-
-        if (!playerRec || !playerRec->m_modelName) {
+        if (!CCharacterSelection::BuildCharacter(CCharacterSelection::s_selectionIndex)) {
             return;
         }
-
-        CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component = CCharacterComponent::AllocComponent();
-
-        CHARACTER_INFO& info = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo;
-        data.m_preferences.m_raceID = info.m_raceID;
-        data.m_preferences.m_sexID = info.m_sexID;
-        data.m_preferences.m_classId = info.m_classID;
-        data.m_preferences.m_skinID = info.m_skinColorID;
-        data.m_preferences.m_faceId = info.m_faceID;
-        data.m_preferences.m_hairStyleId = info.m_hairStyleID;
-        data.m_preferences.m_hairColorId = info.m_hairColorID;
-        data.m_preferences.m_facialHairId = info.m_facialHairStyleID;
-        data.m_preferences.m_bodyShape = info.BodyShape();
-        data.m_preferences.m_eyeColor = info.EyeColor();
-        data.m_model = CCharacterSelection::m_modelFrame->GetScene()->CreateModel(playerRec->m_modelName, 0);
-        data.m_flags |= 0x2;
-
-        CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->Init(&data, nullptr);
-
-        CM2Model* characterModel = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->m_data.m_model;
-        characterModel->m_lightingCallback = &CCharacterSelection::GenericLightingCallback;
-        characterModel->m_lightingArg = CCharacterSelection::m_modelFrame->m_lightArray2;
-
-        CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->m_data.m_model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
-
-        for (uint32_t slot = 0; slot < 23; slot++) {
-            int32_t displayID = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_inventoryItemDisplayID[slot];
-            int32_t itemVisual = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_inventoryItemVisualID[slot];
-
-            if (!displayID) {
-                continue;
-            }
-
-            bool hunter = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_classID == 3;
-
-            if (hunter) {
-                if (slot == INVSLOT_MAINHAND || slot == INVSLOT_OFFHAND) {
-                    continue;
-                }
-            } else if (slot == INVSLOT_RANGED) {
-                continue;
-            }
-
-            uint32_t flags = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_flags;
-
-            if ((flags & 0x400) && slot == INVSLOT_HEAD) {
-                continue;
-            }
-
-            if ((flags & 0x800) && slot == INVSLOT_BACK) {
-                continue;
-            }
-
-            ItemDisplayInfoRec itemRec;
-            int32_t found = g_itemDisplayInfoDB.GetRecord(displayID, &itemRec);
-            int32_t visual = found && g_itemVisualsDB.GetRecord(itemRec.m_itemVisual) ? 0 : itemVisual;
-
-            if (slot == INVSLOT_MAINHAND || slot == INVSLOT_OFFHAND || (slot == INVSLOT_RANGED && hunter)) {
-                if (found) {
-                    GEOCOMPONENTLINKS link = CCharacterComponent::AddHandItem(CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->m_data.m_model, &itemRec, static_cast<INVENTORY_SLOTS>(slot), SHEATHE_NONE, false, CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_inventoryItemType[slot] == INVTYPE_SHIELD, false, visual);
-
-                    if (slot == INVSLOT_RANGED) {
-                        if (CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_inventoryItemType[INVSLOT_RANGED] == INVTYPE_RANGED) {
-                            for (CM2Model* attached = data.m_model->m_attachList; attached; attached = attached->m_attachNext) {
-                                if (attached->m_attachmentId == static_cast<uint32_t>(link)) {
-                                    attached->SetLoadedCallback(&CCharacterSelection::ModelLoadedCallback, nullptr);
-                                    break;
-                                }
-                            }
-                        }
-
-                        continue;
-                    }
-                }
-            } else if (static_cast<int32_t>(slot) >= 19 && static_cast<int32_t>(slot) <= 22) {
-                if (*itemRec.m_modelName[0]) {
-                    CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->AddItem(ITEMSLOT_11, &itemRec, 0);
-                }
-            } else {
-                CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->AddItemBySlot(static_cast<INVENTORY_SLOTS>(slot), displayID, visual);
-            }
-
-            if (slot == INVSLOT_TABARD && found && (itemRec.m_flags & 0x1)) {
-                int32_t emblemStyle;
-                int32_t emblemColor;
-                int32_t borderStyle;
-                int32_t borderColor;
-                int32_t background;
-                CHARACTER_INFO& tabardInfo = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo;
-
-                if (GuildGetGuildTabard(tabardInfo.m_guid, tabardInfo.m_guildID, &CCharacterSelection::GuildCallback, nullptr, emblemStyle, emblemColor, borderStyle, borderColor, background)) {
-                    CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->ApplyGuildColor(emblemStyle, emblemColor, borderStyle, borderColor, background);
-                }
-            }
-        }
-
-        if (CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_characterInfo.m_flags & 0x2000) {
-            CGlueMgr::AttachCharacterSelectVisuals(CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component->m_data.m_model);
-        }
-
-        CharacterSelectionDisplay* display = &CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex];
-
-        if (display->m_characterInfo.m_petDisplayInfoID) {
-            displayRec = g_creatureDisplayInfoDB.GetRecord(display->m_characterInfo.m_petDisplayInfoID);
-
-            if (displayRec) {
-                modelRec = g_creatureModelDataDB.GetRecord(displayRec->m_modelID);
-
-                if (modelRec) {
-                    if (display->m_petModel) {
-                        display->m_petModel->Release();
-                    }
-
-                    CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_petModel = CCharacterSelection::m_modelFrame->GetScene()->CreateModel(modelRec->m_modelName, 0);
-                }
-            }
-        }
-
-        CharacterSelectionDisplay* current = &CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex];
-        CM2Model* petModel = current->m_petModel;
-
-        if (petModel) {
-            float scale = modelRec->m_modelScale * displayRec->m_creatureModelScale;
-            CreatureFamilyRec* familyRec = g_creatureFamilyDB.GetRecord(current->m_characterInfo.m_petCreatureFamilyID);
-
-            if (familyRec) {
-                int32_t petLevel = static_cast<int32_t>(current->m_characterInfo.m_petExperienceLevel);
-                int32_t level = petLevel < familyRec->m_minScaleLevel ? 0 : petLevel - familyRec->m_minScaleLevel;
-                int32_t range = familyRec->m_maxScaleLevel - familyRec->m_minScaleLevel;
-
-                if (level > range) {
-                    level = range;
-                }
-
-                scale = static_cast<float>(level) / range * (familyRec->m_maxScale - familyRec->m_minScale) + familyRec->m_minScale;
-            }
-
-            petModel->m_lightingCallback = &CCharacterSelection::GenericLightingCallback;
-            petModel->m_lightingArg = CCharacterSelection::m_modelFrame->m_lightArray3;
-
-            CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_petModel->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
-            CCharacterComponent::ReplaceMonsterSkin(CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_petModel, displayRec, modelRec);
-            C44Matrix matrix(scale);
-            CM2Model* scaledModel = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_petModel;
-            scaledModel->m_fFlags |= 0x8000;
-            scaledModel->m_worldTransform = matrix;
-            CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_petAlpha = displayRec->m_creatureModelAlpha * (1.0f / 255.0f);
-            CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_petModel->m_fadeAlpha = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_petAlpha;
-        }
-
-        CCharacterSelection::s_characterCount++;
     }
 
     DayNight::DNInfo* info = DayNight::GetInfo();
@@ -615,12 +633,14 @@ void CCharacterSelection::ShowCharacter() {
     }
 
     CGlueLoading::StartLoad(CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex].m_component, newComponent);
+    CharacterRoster::OnShowCharacter(CCharacterSelection::s_selectionIndex); // Claude ROSTER: the others stand around it
 }
 
 // VERIFY: eafa3254 manual
 // OFFSET: 0x004E4610
 void CCharacterSelection::UpdateCharacterList() {
     ClearAddOnEnableState(nullptr);
+    CharacterRoster::Reset(); // Claude ROSTER
     CCharacterSelection::s_characterList.SetCount(0);
 
     CCharacterSelection::s_raceRestrictions[0] = 0;
@@ -679,6 +699,7 @@ void CCharacterSelection::UpdateCharacterList() {
 // VERIFY: 83731d6e auto
 // OFFSET: 0x004E47F0
 void CCharacterSelection::ClearCharacterList() {
+    CharacterRoster::Reset(); // Claude ROSTER
     CCharacterSelection::s_characterList.SetCount(0);
 
     if (CCharacterSelection::m_modelFrame && CCharacterSelection::m_modelFrame->m_model) {
