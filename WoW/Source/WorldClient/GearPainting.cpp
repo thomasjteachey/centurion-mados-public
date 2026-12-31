@@ -90,6 +90,9 @@ uint32_t s_burst = 0;
 const CSimpleModel* s_frame = nullptr;
 C44Matrix s_projection;
 bool s_drawn = false;
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+char s_lastStroke[256];                 // for MadosQAGearPaint
+#endif
 
 // ---------------------------------------------------------------- text
 
@@ -536,6 +539,10 @@ int32_t Script_Stroke(lua_State* L) {
         if (Find(body, x1 + (x2 - x1) * part, y1 + (y2 - y1) * part, at, normal, away)) {
             touched = true;
             s_session->changed |= Dab(body, at, normal, size * away / scale, value);
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+            snprintf(s_lastStroke, sizeof(s_lastStroke), "size %.4f away %.3f b1 %.3f c3 %.3f d3 %.3f radius %.4f at %.3f %.3f %.3f, %zu triangles", size, away, s_projection.b1,
+                s_projection.c3, s_projection.d3, size * away / scale, at.x, at.y, at.z, body.corners.size() / 3);
+#endif
         }
     }
     lua_pushboolean(L, touched);
@@ -597,7 +604,7 @@ int32_t Script_Save(lua_State* L) {
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
 // Self-test harness only. MadosQAGearPaint([unit]): is the unit painted, how many cells the open painting has, how many
-// paintings are known.
+// paintings are known, the numbers of the last dab.
 int32_t Script_Qa(lua_State* L) {
     WOWGUID guid = ClntObjMgrGetActivePlayer();
     if (const char* token = lua_tolstring(L, 1, nullptr)) {
@@ -607,7 +614,8 @@ int32_t Script_Qa(lua_State* L) {
     lua_pushboolean(L, player && player->m_characterComponent && player->m_characterComponent->m_paint);
     lua_pushnumber(L, s_session ? static_cast<lua_Number>(s_session->painting.cells.size() - std::count(s_session->painting.cells.begin(), s_session->painting.cells.end(), 0)) : -1);
     lua_pushnumber(L, static_cast<lua_Number>(s_known.size()));
-    return 3;
+    lua_pushstring(L, s_lastStroke);
+    return 4;
 }
 #endif
 
