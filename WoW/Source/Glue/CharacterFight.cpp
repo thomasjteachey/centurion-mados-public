@@ -272,7 +272,9 @@ void PlayRun(Fighter& fighter, float speed) {
     M2SequenceInfo info;
     info.Clear();
     model->GetSequenceInfo(animation, 0, info);
-    const float stride = std::fabs(info.m_moveSpeed) * (fighter.turned ? fighter.shape.scale : fighter.body.scale);
+    // With a place in the world of its own the model has reckoned with its size already.
+    const float scale = model->m_fFlags & 0x8000 ? 1.0f : fighter.turned ? fighter.shape.scale : fighter.body.scale;
+    const float stride = std::fabs(info.m_moveSpeed) * scale;
     Play(fighter, animation, stride > 0.5f ? std::clamp(speed / stride, 0.5f, 2.0f) : 1.0f, false);
 }
 
