@@ -20,6 +20,10 @@ namespace UnitRagdoll {
     void OnBlow(const WOWGUID& victim, const WOWGUID& attacker, int32_t overkill);
     // The unit's health just reached zero.
     void OnDeath(CGUnit_C* unit);
+    // The unit left the client's world. It is kept for a while in case it comes back, out of PreAnimate's sight: what still
+    // moves of it holds still and leaves its place to others, and is as if it had never fallen if the unit returns.
+    void OnDisable(CGUnit_C* unit);
+    void OnReenable(CGUnit_C* unit);
     // Once a frame for every unit, before the scene animates.
     void PreAnimate(CGUnit_C* unit);
     // What the slider leaves of `most` things: 0 only when it is off.

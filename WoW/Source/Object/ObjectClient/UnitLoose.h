@@ -25,6 +25,9 @@ namespace UnitLoose {
     void Step(CM2Model* model, float elapsed, const C3Vector& anchor);
     // Alive again: back in the hands at once.
     void Return(CM2Model* model);
+    // Its unit left the client's world (UnitRagdoll::OnDisable), and whether any of it was still on the move then.
+    void Suspend(CM2Model* model);
+    bool Suspended(const CM2Model* model);
 
     // Self-test builds only: the harness's Lua functions.
     void RegisterScripts();

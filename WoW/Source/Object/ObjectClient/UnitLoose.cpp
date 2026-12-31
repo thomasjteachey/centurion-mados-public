@@ -37,6 +37,7 @@ namespace {
 // On the move at once at full physics (UnitRagdoll::Share). What would be more stays in the hand, or where it lies.
 constexpr uint32_t kMaxActive = 16;         // items
 constexpr uint32_t kMaxBodies = 10;         // bodies: UnitRagdoll's own limit
+constexpr float kSlipSpeed = 0.5f;          // yd/s along with a toppling body, however hard the blow was
 constexpr float kShoveSpeed = 6.5f;         // yd/s at the middle of an explosion, half of it at its edge
 constexpr float kMinRadius = 2.0f;          // yd
 constexpr float kMaxRadius = 15.0f;
@@ -340,13 +341,18 @@ void UnitLoose::Drop(CGUnit_C* unit, CM2Model* model, const C3Vector& push) {
         const float length = sqrtf(out.x * out.x + out.y * out.y);
         out = length > 0.05f ? out * (1.0f / length) : C3Vector(0.0f, 0.0f, 0.0f);
 
-        // It leaves the hand outwards and a little up, with the blow that felled its owner, and turning.
+        // It slips from the hand as the body topples, and falls beside it. All the force it flies off with is the
+        // body's own: where the server throws the unit, the item goes along, the wilder the harder that throw is
+        // (18.7 yd/s for 20 yards). A body that drops where it stood leaves its weapon lying there too.
         M2LooseItemParams params;
         params.ground = &UnitRagdoll::Ground;
         params.wall = &Wall;
         params.reach = std::clamp(1.0f + 0.9f * size, 1.2f, 6.0f);
-        params.velocity = push * Random(0.7f, 1.0f) + out * Random(0.8f, 1.5f) + C3Vector(0.0f, 0.0f, Random(0.8f, 1.8f));
-        params.spin = RandomSpin(5.0f + 1.2f * sqrtf(push.x * push.x + push.y * push.y));
+        const float topple = sqrtf(push.x * push.x + push.y * push.y);
+        params.velocity = C3Vector(push.x, push.y, 0.0f) * (topple > 0.01f ? kSlipSpeed / std::max(topple, kSlipSpeed) : 0.0f) + out * Random(0.1f, 0.3f);
+        params.spin = RandomSpin(1.0f);
+        params.scatter = (out * Random(0.5f, 1.0f) + C3Vector(0.0f, 0.0f, Random(0.3f, 1.0f))) * 0.09f;
+        params.tumble = RandomSpin(0.7f);
         item->SetLoose(CM2LooseItem::Create(item, hand, anchor, params));
     }
 }
@@ -404,6 +410,24 @@ void UnitLoose::Return(CM2Model* model) {
     for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
         item->SetLoose(nullptr);
     }
+}
+
+void UnitLoose::Suspend(CM2Model* model) {
+    for (CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+        if (item->m_loose) {
+            item->m_loose->Suspend();
+        }
+    }
+}
+
+bool UnitLoose::Suspended(const CM2Model* model) {
+    for (const CM2Model* item = model->m_attachList; item; item = item->m_attachNext) {
+        if (item->m_loose && item->m_loose->Suspended()) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool UnitLoose::Dropped(const CGUnit_C* unit) {
