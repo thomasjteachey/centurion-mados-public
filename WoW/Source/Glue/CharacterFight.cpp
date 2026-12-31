@@ -11,6 +11,7 @@
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
+#include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Texture.h"
@@ -39,6 +40,7 @@
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 #include "WoW/Source/Playerbot/PlayerbotFight.h"
+#include "WoW/Source/WorldClient/MapEntity.h"
 #include "WoW/Source/WorldClient/World.h"
 
 namespace {
@@ -183,6 +185,9 @@ struct Tally {
     int32_t spells;
     int32_t heals;
     int32_t leaps;
+    int32_t thrown;         // spells that fly
+    int32_t shots;          // of bows, crossbows and guns, with what the quiver holds
+    int32_t bare;           // of these, those without anything to be seen
     float time;
 };
 
@@ -823,6 +828,10 @@ void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
     missile.at.y += std::sin(fighter.facing) * 0.8f;
     missile.target = target;
     missile.left = seconds;
+
+    s_tally.thrown += spell.missile != nullptr;
+    s_tally.shots += !spell.missile;
+    s_tally.bare += !missile.thing.model;
 
     if (missile.thing.model) {
         s_missiles.push_back(missile);
@@ -1976,6 +1985,21 @@ const char* CharacterFight::Report() {
 
     // Who is there, how it is, and what the bot has thought of last.
     size_t length = std::strlen(text);
+    int32_t loaded = 0;
+    int32_t seen = 0;
+    const char* flying = "nothing";
+
+    for (const Missile& missile : s_missiles) {
+        loaded += missile.thing.model->IsLoaded(0, 0) != 0;
+
+        if (missile.thing.entity && !missile.thing.entity->m_culled) {
+            seen++;
+            flying = missile.thing.model->m_shared ? missile.thing.model->m_shared->m_fileNameWithoutPath : flying;
+        }
+    }
+
+    length += std::snprintf(text + length, sizeof(text) - length, ", thrown %d, shots %d, bare %d, flying %d, loaded %d, seen %d (%s)",
+        s_tally.thrown, s_tally.shots, s_tally.bare, static_cast<int32_t>(s_missiles.size()), loaded, seen, flying);
 
     if (s_watched >= 0 && PlayerbotFight::There(s_watched)) {
         length += std::snprintf(text + length, sizeof(text) - length, ", watched %s %.0f%%: %.80s", PlayerbotFight::TreeOf(s_watched), 100.0f * s_fighters[s_watched].state.health, PlayerbotFight::Thought(s_watched));

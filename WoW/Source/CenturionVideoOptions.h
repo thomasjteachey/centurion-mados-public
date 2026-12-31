@@ -258,7 +258,7 @@ AddSlider(1, 7, "Color grading", "hdGradeStrength",
     {percent = true, max = 200, step = 5}, "Adjusts the strength of each zone's color palette.")
 AddSlider(1, 8, "Particle quality", "hdParticles",
     {levels = {"Classic", "Soft", "Lit", "Full"}},
-    "Soft blends smoke, fire and spells into the world and smooths their animation. Lit lets nearby lights color smoke and dust. Full adds rising heat over fires and in portals. Low and Fair Effects stop at Soft.")
+    "Soft blends smoke, fire and spells into the world and smooths their animation. Lit lets nearby lights color smoke and dust. Full adds rising heat over fire spells. Low and Fair Effects stop at Soft.")
 
 -- Claude RAIDGFX: CenturionGraphicsOptions switches the page between the two sets.
 panel.sliders = sliders
