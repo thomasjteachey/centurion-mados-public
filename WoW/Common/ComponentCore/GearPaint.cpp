@@ -347,30 +347,73 @@ bool Canvas::Covers(const C2iVector& pos, const C2iVector& extent, int32_t size)
     return false;
 }
 
-void Canvas::Blend(MipBits* target, const MipBits* black, const MipBits* white, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels) const {
+// How far a layer hides what is under it, 0 to 255.
+static int32_t Hides(const C4Pixel& dark, const C4Pixel& light) {
+    return 255 - std::max({ light.m_r - dark.m_r, light.m_g - dark.m_g, light.m_b - dark.m_b, 0 });
+}
+
+void Lay(const Canvas* canvas, MipBits* target, const MipBits* black, const MipBits* white, MipBits* open, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels) {
     for (uint32_t level = 0; level < levels; level++) {
         const Part part(pos, extent, size, level);
         for (int32_t y = part.top; y < part.bottom; y++) {
             for (int32_t x = part.left; x < part.right; x++) {
-                const Picture::Texel paint = this->m_picture.Sample(x, y, part.width, part.width);
+                const int32_t at = y * part.width + x;
+                uint8_t& left = open->m_mip[level][at].m_r;
+                const int32_t hides = Hides(black->m_mip[level][at], white->m_mip[level][at]);
+                if (!left || !hides) {
+                    continue;
+                }
+
+                const float armor = static_cast<float>(hides * left) / (255.0f * 255.0f);
+                left = static_cast<uint8_t>((left * (255 - hides) + 127) / 255);
+                if (!canvas) {
+                    continue;
+                }
+
+                const Picture::Texel paint = canvas->m_picture.Sample(x, y, part.width, part.width);
                 if (paint.a < 1.0f) {
                     continue;
                 }
 
-                const C4Pixel& dark = black->m_mip[level][y * part.width + x];
-                const C4Pixel& light = white->m_mip[level][y * part.width + x];
-                const int32_t apart = std::max({ light.m_r - dark.m_r, light.m_g - dark.m_g, light.m_b - dark.m_b, 0 });
-                const float armor = static_cast<float>(255 - apart) / 255.0f;
-                if (armor <= 0.0f) {
-                    continue;
-                }
-
-                C4Pixel& texel = target->m_mip[level][y * part.width + x];
+                C4Pixel& texel = target->m_mip[level][at];
                 const float shade = Shade(texel) * armor;
                 const float keep = 1.0f - paint.a / 255.0f * armor;
                 texel.m_r = Mix(texel.m_r, keep, paint.r * shade);
                 texel.m_g = Mix(texel.m_g, keep, paint.g * shade);
                 texel.m_b = Mix(texel.m_b, keep, paint.b * shade);
+            }
+        }
+    }
+}
+
+void Own(Owners& owners, uint8_t owner, const MipBits* black, const MipBits* white, const C2iVector& pos, const C2iVector& extent, int32_t size) {
+    for (int32_t y = pos.y * kSize / size; y < (pos.y + extent.y) * kSize / size; y++) {
+        for (int32_t x = pos.x * kSize / size; x < (pos.x + extent.x) * kSize / size; x++) {
+            uint8_t& cell = owners[y * kSize + x];
+            const int32_t at = (y * size + size / 2) / kSize * size + (x * size + size / 2) / kSize;
+            if (cell == kNobody && Hides(black->m_mip[0][at], white->m_mip[0][at]) >= 128) {
+                cell = owner;
+            }
+        }
+    }
+}
+
+void Widen(Owners& owners, const C2iVector& pos, const C2iVector& extent, int32_t size) {
+    const int32_t left = pos.x * kSize / size;
+    const int32_t top = pos.y * kSize / size;
+    const int32_t right = (pos.x + extent.x) * kSize / size;
+    const int32_t bottom = (pos.y + extent.y) * kSize / size;
+    for (int32_t step = 0; step < 2; step++) {
+        const Owners before = owners;
+        for (int32_t y = top; y < bottom; y++) {
+            for (int32_t x = left; x < right; x++) {
+                uint8_t& cell = owners[y * kSize + x];
+                const int32_t near[][2] = { { x - 1, y }, { x + 1, y }, { x, y - 1 }, { x, y + 1 } };
+                for (const auto& [nx, ny] : near) {
+                    if (cell == kNobody && nx >= left && nx < right && ny >= top && ny < bottom) {
+                        cell = before[ny * kSize + nx];
+                    }
+                }
             }
         }
     }

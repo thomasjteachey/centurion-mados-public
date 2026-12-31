@@ -9,22 +9,24 @@
 #include "Engine/Source/BLPFile/Types.h"
 #include "Engine/Source/Tempest/C2iVector.h"
 
-// Gear paint: what a player painted on their own gear.
+// Gear paint: what a player painted on their own gear. Each item has a painting of its own.
 //
-// The canvas covers the square texture the client puts together for a character's body and armor (skin,
-// then a layer for each worn piece). Paint goes on top of that, and only as far as armor covers the skin.
-// The left and the right of a body share their part of the texture, so both sides always look the same.
+// Armor on the body: the canvas covers the square texture the client puts together for a character's body and armor
+// (skin, then a layer for each worn piece). An item's paint shows where that item's layer is on top, so what is worn
+// under a glove has its own paint there, or none. The left and the right of a body share their part of the texture,
+// so both sides always look the same.
 //
-// Helm, shoulders, cape and weapons have a texture file each: a piece is a small canvas for one of those files,
-// so its paint shows on that look alone, and on everything that wears it (both shoulders, two like swords).
-// Every cape lies on the body in the same way: there is one piece for all of them.
+// Helm, shoulders, cape and weapons have a texture file each: a piece is a small canvas for one of those files. When
+// the item gets another look its paint waits for the old one, and a new piece may be painted for the new one. Two
+// shoulders may have a file each. Every cape lies on the body in the same way: one piece does for all looks.
 namespace GearPaint {
 constexpr int32_t kSize = 256;              // cells across the whole texture
 constexpr int32_t kPieceSize = 128;         // cells across the texture of a piece
-constexpr size_t kPieces = 12;              // pieces in one painting: what is worn, and some that are not worn now
+constexpr size_t kPieces = 4;               // pieces in one painting: the item's look, and looks it had
 constexpr int32_t kColors = 64;             // different colors in one painting
-constexpr size_t kMaxPacked = 24000;        // bytes a painting may take, packed
-constexpr size_t kMaxPackedOld = 12000;     // on a realm from before the pieces
+constexpr size_t kMaxPacked = 12000;        // bytes a painting may take, packed
+constexpr size_t kLayers = 12;              // the ITEM_SLOTs
+constexpr uint8_t kNobody = 0xFF;           // no item
 constexpr uint32_t kCape = 1;               // the piece for every cape
 
 // Which piece a texture file is: never 0, that is the body.
@@ -82,13 +84,27 @@ class Canvas {
     explicit Canvas(const Painting& painting);
     // Any paint in this part of the texture, given for a texture of the size `size`?
     bool Covers(const C2iVector& pos, const C2iVector& extent, int32_t size) const;
-    // black and white: the same armor layers over a black and over a white ground. Where they are equal the
-    // armor hides the skin; where they are 255 apart there is none.
-    void Blend(MipBits* target, const MipBits* black, const MipBits* white, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels) const;
 
     private:
+    friend void Lay(const Canvas* canvas, MipBits* target, const MipBits* black, const MipBits* white, MipBits* open, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels);
     Picture m_picture;
 };
+
+// The paint of all that a character wears on the body, by ITEM_SLOT.
+struct Outfit {
+    std::array<std::shared_ptr<const Canvas>, kLayers> layers;
+};
+
+// One layer of armor on a finished picture, from the top one down. black and white: that layer alone over a black and
+// over a white ground; where they are equal it hides what is under it, where they are 255 apart it is not there.
+// open: how much the layers above leave to see, 255 at first; this one takes its share. No canvas: no paint.
+void Lay(const Canvas* canvas, MipBits* target, const MipBits* black, const MipBits* white, MipBits* open, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels);
+
+// The cells where a layer of armor hides what is under it and no layer above does. `owners`: kNobody at first.
+using Owners = std::array<uint8_t, kSize * kSize>;
+void Own(Owners& owners, uint8_t owner, const MipBits* black, const MipBits* white, const C2iVector& pos, const C2iVector& extent, int32_t size);
+// Cells next to one that is owned, or paint would end before the edge of a texture's part does.
+void Widen(Owners& owners, const C2iVector& pos, const C2iVector& extent, int32_t size);
 
 // A part of a piece, in cells.
 struct Cells {
