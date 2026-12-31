@@ -21,6 +21,7 @@
 #include "WoW/Source/DB/Rec/SpellItemEnchantmentRec.h"
 #include "WoW/Source/Net/Types.h"
 #include "WoW/Source/Object/ItemStats.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/DB/Rec/DurabilityCostsRec.h"
@@ -724,6 +725,12 @@ char* CGItem_C::BuildItemName(char* buffer, uint32_t size, int32_t itemId, int32
 
     if (!name) {
         return nullptr;
+    }
+
+    // Centurion: rolled gear is named after what it rolled; its random property id is the seed, not a row of the table below
+    if (RolledGear::IsRolled(itemId)) {
+        SStrCopy(buffer, RolledGear::Name(itemId, randomPropertiesId, name).c_str(), size);
+        return buffer;
     }
 
     if (randomPropertiesId > 0) {

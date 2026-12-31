@@ -62,6 +62,7 @@
 #include "WoW/Source/Object/ObjectClient/Item_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/QuestCache.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/MerchantFrame.h"
 #include "WoW/Source/Ui/PaperDollInfoFrame.h"
@@ -1599,7 +1600,7 @@ int32_t CGItemStatsSummary::Create(CGItem_C* item, int32_t level) {
 
     this->AccumulateStats(stats);
 
-    if (item->m_item->m_itemFieldRandomPropertiesId) {
+    if (item->m_item->m_itemFieldRandomPropertiesId && !RolledGear::IsRolled(item->m_obj->m_entryID)) {
         this->FillOutRandomProperties(item->m_item->m_itemFieldRandomPropertiesId, item->m_item->m_itemFieldPropertySeed);
     }
 
@@ -1714,7 +1715,7 @@ lookup:
     } else {
         this->AccumulateStats(stats);
 
-        if (randomPropertiesId) {
+        if (randomPropertiesId && !RolledGear::IsRolled(itemId)) {
             this->FillOutRandomProperties(randomPropertiesId, seed);
         }
     }
@@ -1820,7 +1821,23 @@ int32_t CGTooltip::SetUnit(const WOWGUID& guid, int32_t showHealth, const WOWGUI
             SStrPrintf(title, sizeof(title), unit->GetUnitChosenTitle(line, sizeof(line), 1, nullptr));
         }
 
-        this->AddLine(title, nullptr, titleColor, titleColor, 0);
+        // Centurion: a monster's name in the shade of its rarity, and what its modifiers do
+        uint32_t monster = (unit->m_obj->m_type & TYPEMASK_PLAYER) || unit->m_unit->m_unitFieldPetnumber ? 0 : unit->m_unit->m_unitFieldPetNameTimestamp;
+
+        if (RolledGear::MonsterRarity(monster) != RolledGear::WHITE) {
+            uint32_t shade = RolledGear::Color(RolledGear::MonsterRarity(monster));
+            const CImVector& monsterColor = *reinterpret_cast<const CImVector*>(&shade);
+            this->AddLine(title, nullptr, monsterColor, monsterColor, 0);
+
+            for (uint32_t i = 0; i < 4; i++) {
+                if (uint8_t mod = RolledGear::MonsterModAt(monster, i)) {
+                    SStrPrintf(line, sizeof(line), "%s: %s", RolledGear::MonsterModName(mod), RolledGear::MonsterModText(mod));
+                    this->AddLine(line, nullptr, textColor, textColor, 0);
+                }
+            }
+        } else {
+            this->AddLine(title, nullptr, titleColor, titleColor, 0);
+        }
 
         if (unit->m_obj->m_type & TYPEMASK_PLAYER) {
             uint32_t guildId = static_cast<CGPlayer_C*>(unit)->m_player->m_playerGuildid;
@@ -2303,6 +2320,13 @@ const char* CGTooltip::CreateItemLink(int32_t itemId, uint32_t quality, int32_t 
     }
 
     const char* color = s_itemQualityColorStrings[quality];
+    char rolledColor[16];
+
+    if (RolledGear::IsRolled(itemId)) {
+        SStrPrintf(rolledColor, sizeof(rolledColor), "|c%08x", RolledGear::Color(RolledGear::RarityOf(itemId)));
+        color = rolledColor;
+    }
+
     const char* reset = *color ? "|r" : "";
     char name[256];
     CGItem_C::BuildItemName(name, sizeof(name), itemId, randomPropertiesId);
@@ -4131,7 +4155,13 @@ static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32
         return;
     }
 
-    const CImVector* nameColor = destroyGem ? &grayColor : reinterpret_cast<const CImVector*>(&s_itemQualityColors[stats->m_quality]);
+    uint32_t quality = s_itemQualityColors[stats->m_quality];
+
+    if (RolledGear::IsRolled(itemId)) {
+        quality = RolledGear::Color(RolledGear::RarityOf(itemId));
+    }
+
+    const CImVector* nameColor = destroyGem ? &grayColor : reinterpret_cast<const CImVector*>(&quality);
     tooltip->AddLine(name, nullptr, *nameColor, *nameColor, 0);
     CVar* colorblindMode = CVar::Lookup("colorblindMode");
 
@@ -4145,6 +4175,34 @@ static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32
     } else if (stats->m_flags[0] & 8) {
         tooltip->AddLine(FrameScript_GetText("ITEM_HEROIC", -1, GENDER_NOT_APPLICABLE), nullptr, greenColor, greenColor, 0);
     }
+}
+
+// Centurion: what a piece of rolled gear rolled, and where it does nothing
+static void AddRolledGearLines(CGTooltip* tooltip, int32_t itemId, int32_t seed) {
+    const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
+    uint32_t shade = RolledGear::Color(RolledGear::RarityOf(itemId));
+    const CImVector& rolledColor = *reinterpret_cast<const CImVector*>(&shade);
+
+    if (RolledGear::RarityOf(itemId) == RolledGear::WHITE) {
+        return;
+    }
+
+    if (seed > 0) {
+        RolledGear::Totals totals;
+        RolledGear::AddItem(itemId, seed, totals);
+
+        for (uint8_t stat = 0; stat < RolledGear::STAT_COUNT; stat++) {
+            std::string line = RolledGear::StatLine(stat, totals[stat]);
+
+            if (!line.empty()) {
+                tooltip->AddLine(line.c_str(), nullptr, greenColor, greenColor, 0);
+            }
+        }
+    } else {
+        tooltip->AddLine("<Random bonuses>", nullptr, greenColor, greenColor, 0);
+    }
+
+    tooltip->AddLine("No bonuses in battlegrounds or arenas", nullptr, rolledColor, rolledColor, 0);
 }
 
 // INLINED
@@ -6590,7 +6648,9 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
         if (this->m_itemUseLinkInfo && this->m_itemLinkInfo.m_randomPropertiesId) {
             randomPropertiesId = this->m_itemLinkInfo.m_randomPropertiesId;
 
-            if (randomPropertiesId > 0) {
+            if (RolledGear::IsRolled(itemId)) {
+                // Centurion: a seed, not a row of ItemRandomProperties
+            } else if (randomPropertiesId > 0) {
                 ItemRandomPropertiesRec* properties = g_itemRandomPropertiesDB.GetRecord(randomPropertiesId);
 
                 if (properties) {
@@ -6660,6 +6720,11 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
     if (!nameOnly) {
         averageDamage = AddItemDamageLines(this, stats, values);
         AddItemArmorAndStatLines(this, stats, player, values, distribution);
+
+        if (RolledGear::IsRolled(itemId)) {
+            AddRolledGearLines(this, itemId, randomPropertiesId);
+        }
+
         int32_t numSockets = 0;
 
         if (item) {
@@ -7100,7 +7165,7 @@ int32_t CGItemStatsSummary::CreateFromTooltip(CGTooltip* tooltip) {
         return 0;
     }
 
-    this->Create(stats, &tooltip->m_itemLinkInfo, tooltip->m_itemDisplayedLevel);
+    this->Create(stats, RolledGear::IsRolled(tooltip->m_itemId) ? nullptr : &tooltip->m_itemLinkInfo, tooltip->m_itemDisplayedLevel);
     return 1;
 }
 
