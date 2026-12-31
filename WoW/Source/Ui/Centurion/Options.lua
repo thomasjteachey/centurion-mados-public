@@ -727,11 +727,12 @@ do
 end
 
 -- ------------------------------------------------------------------ PvP
--- killCam: CenturionKillCam.lua. match: whatever a battleground or arena shows (podium, music, replay); it asks for
--- its section on O.home, as the kill cam does on Timers and Meters
+-- killCam: CenturionKillCam.lua, which asks for its section on Timers and Meters. match: CenturionMatchMusic.lua,
+-- CenturionPlayOfTheGame.lua, CenturionVictoryPodium.lua
 local pvp = O.Page("CenturionMatchOptionsPanel", "PvP", 55,
     "When you are killed, and during a battleground or arena.")
 O.Slots(pvp, { "killCam", "match" })
+O.Section(pvp, "match", "In battlegrounds and arenas")
 display.routes = { match = pvp }
 timers.routes = { killCam = pvp }
 
@@ -895,8 +896,11 @@ do
     section = O.Section(effects, "fights", "Fights")
     Amount(section, "CenturionBattleWearSlider", "Battle Wear", "battleWear", -- UnitBattleWear.cpp
         "Blood, mud and snow on characters after a fight, a run over bare ground or a snowfall. Water washes it off.")
+    -- UnitBloodSpray.cpp: works with Battle Wear at 0 too, the drops then leave no stains
+    section:CVarCheck("CenturionBloodSprayCheck", "bloodSpray", "Blood Spray",
+        "Blood flies out of whoever is hit in close combat. With Battle Wear on, it stains the characters it lands on.")
     Amount(section, "CenturionCrunchSlider", "Crunch", "crunch", -- UnitCrunch.cpp
-        "How heavy big hits feel: a critical melee hit stands still for an instant, a big hit you deal or take nudges the camera, and metal on metal sparks.")
+        "How heavy critical hits for more than 1000 feel: a melee hit stands still for an instant, one you deal or take nudges the camera, and metal on metal sparks. The more damage, the heavier.")
     Amount(section, "CenturionDeathPhysicsSlider", "Death Physics", "ragdollDeaths", -- UnitRagdoll.cpp
         "How many bodies may go limp and drop their weapons at the same time. Lower is lighter on your computer; deaths beyond that play the usual animation. A body always ends up in the same place.")
 end

@@ -394,6 +394,18 @@ void SI2::SetOverrideZoneSounds(int32_t soundAmbienceId, int32_t zoneMusicId) {
     SI2::SetZoneMusicID(10, zoneMusicId);
 }
 
+// Centurion: match music (WoW/Source/Ui/MatchMusic.h). Row 9, underwater, only ever has ambience, so its
+// music is free: over the zone's music, its intro and the server's, under a screen effect's (a ghost's).
+// ZoneSoundsUpdate does the rest: the cross-fade, playing on when a track ends, silence with music off.
+void SI2::SetMatchMusic(int32_t soundKitId) {
+    s_zoneSounds[9].m_music[0] = soundKitId > 0 ? soundKitId : -1;
+    s_zoneSounds[9].m_music[1] = s_zoneSounds[9].m_music[0];
+}
+
+int32_t SI2::GetZoneMusicPlaying() {
+    return s_zoneMusic.IsPlaying() ? s_zoneMusic.GetPlayingSoundKitId() : 0;
+}
+
 // VERIFY: 039f2ed0 auto
 // OFFSET: 0x004C8FC0
 int32_t SI2::PlayUISound(int32_t soundKitId) {

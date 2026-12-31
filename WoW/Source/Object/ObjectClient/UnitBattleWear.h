@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "WoW/Source/Object/Types.h"
 
+class C3Vector;
 class CGUnit_C;
 struct WOWGUID;
 
@@ -19,8 +20,13 @@ namespace UnitBattleWear {
     void PreAnimate(CGUnit_C* unit);
     // Leaving the game: the next realm's players have the same guids.
     void Leave();
-    // A blow as the server tells it. Melee swings, and physical abilities when the two stand close.
+    // A blow as the server tells it. Melee swings, and physical abilities when the two stand close. Both get some, all over.
+    // Everything reaches this through UnitBloodSpray, which keeps the blows whose blood flies: those stain by the drop.
     void OnBlow(const WOWGUID& victim, const WOWGUID& attacker, int32_t damage, bool critical, bool swing);
+    // Whether any wear is shown at all.
+    bool Shows();
+    // Blood has landed on a character, at a place in the world. kind: UnitBlood.dbc.
+    void OnDrop(CGUnit_C* unit, const C3Vector& at, float amount, uint32_t kind);
 }
 
 #endif

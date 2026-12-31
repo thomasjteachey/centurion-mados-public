@@ -21,6 +21,7 @@
 #include "WoW/Source/Magic/MagicClient/SpellVisuals.h"
 #include "WoW/Source/Object/ObjectClient/Effect_C.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -258,6 +259,7 @@ bool Refresh(uint32_t previous, uint32_t requested) {
     }
 
     KillCam::Leave(); // Claude KILLCAM: it holds models and records of the old packs
+    PlayOfTheGame::Leave(); // Claude POTG: its stand-ins do
     AsyncFileReadWaitAll();
     ClientApplyGraphicsPackSelection(requested);
 

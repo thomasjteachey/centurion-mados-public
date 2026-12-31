@@ -1004,6 +1004,7 @@ namespace wxlvk::draw
         {
             c.wear = 1u;
             std::memcpy(c.pixelConst[Cmd::kWearRow], g_hdM2Wear, sizeof c.pixelConst[Cmd::kWearRow]);
+            std::memcpy(c.pixelConst[Cmd::kWearMarksRow], g_hdM2Wear + 4, sizeof c.pixelConst[Cmd::kWearMarksRow]);
         }
         c.instanceCount = g_hdM2InstCount;   // Claude INST1
         c.instanceRows  = g_hdM2InstRows;

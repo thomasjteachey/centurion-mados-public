@@ -43,15 +43,18 @@ namespace {
 constexpr uint32_t kMoving = 0x2E0100F;         // the movement flags the attack code calls moving
 constexpr uint32_t kMeleeAbility = 2;           // SpellRec::m_defenseType
 
-// The freeze, ms.
+// Only a critical hit for more than this crunches, and the more it does, the more it crunches: from the first part of the
+// slider's strength to the last one, which a hit for kCrunchFull has. A hit for 3000 is what the slider says.
+constexpr uint32_t kCrunchOver = 1000, kCrunchFull = 5000;
+constexpr float kCrunchLeast = 0.4f, kCrunchMost = 1.6f;
+
+// The freeze, ms, at strength 0 and 1.
 constexpr float kHoldLeast = 15.0f, kHoldMost = 100.0f;
 constexpr float kCatchUp = 2.5f;                // times as long as the hold
 constexpr uint32_t kFlinch = 45;                // the victim's reaction gets going before it is held
 
-// The kick. Yards at full strength for the biggest hit: about 0.6 of it is what the camera really moves.
+// The kick. Yards at strength 1: about 0.6 of it is what the camera really moves.
 constexpr float kKick = 0.42f;
-constexpr float kKickFrom = 0.04f, kKickFull = 0.30f;       // the hit as a part of the victim's full health
-constexpr float kKickLeastHealth = 0.5f;                    // a victim counts as having at least this part of the player's own
 constexpr float kKickHertz = 5.0f, kKickDamping = 12.0f, kKickSeconds = 0.35f;
 constexpr uint32_t kKickApart = 500;                        // ms from one kick's start to the next: they never add up
 
@@ -67,7 +70,6 @@ struct Blow {
     bool melee;
     bool crit;
     bool offhand;
-    bool parried;
     bool blocked;
 };
 
@@ -85,10 +87,10 @@ uint32_t s_crowdSpark;
 struct Tally {
     uint32_t rounds, contacts, holds, kicks, sparks;
     uint32_t holdMs, contactAt;
-    float kick, part;
+    float kick, strength;
     float sparksOff;            // yd, see Script_QaCrunch
     uint32_t sparksThrown;
-    char spark;                 // P(arry), S(hield), A(rmor)
+    char spark;                 // S(hield), A(rmor)
 } s_tally;
 
 float Strength() {
@@ -154,17 +156,9 @@ void Kick(const Blow& blow, CGUnit_C* attacker, CGUnit_C* victim, float strength
     }
 
     CGUnit_C* player = Unit(self);
-
-    if (!player) {
-        return;
-    }
-
-    // A training dummy has 1 health and a rabbit not much more: a tap on one is no big hit.
-    const float health = std::max({ static_cast<float>(victim->m_unit->m_unitFieldMaxhealth), kKickLeastHealth * player->m_unit->m_unitFieldMaxhealth, 1.0f });
-    const float part = static_cast<float>(blow.damage) / health;
     const uint32_t now = FrameTime::s_curTimeMs;
 
-    if (part < kKickFrom || (s_lastKick && now - s_lastKick < kKickApart)) {
+    if (!player || (s_lastKick && now - s_lastKick < kKickApart)) {
         return;
     }
 
@@ -185,15 +179,13 @@ void Kick(const Blow& blow, CGUnit_C* attacker, CGUnit_C* victim, float strength
         }
     }
 
-    const float size = std::min((part - kKickFrom) / (kKickFull - kKickFrom), 1.0f);
-    const float kick = kKick * strength * (0.25f + 0.75f * size);
+    const float kick = kKick * strength;
     Shake(camera, 0, along * kick);
     Shake(camera, 1, aside * kick);
     Shake(camera, 2, -0.45f * kick);
     s_lastKick = now ? now : 1;
     s_tally.kicks++;
     s_tally.kick = kick;
-    s_tally.part = part;
 }
 
 // ------------------------------------------------------------------ the sparks
@@ -327,28 +319,18 @@ void Sparks(const Blow& blow, CGUnit_C* attacker, CGUnit_C* victim, float streng
 
     char kind;
     int32_t attachment;             // on the victim
-    uint32_t size;
+    const uint32_t size = blow.damage >= kCrunchFull ? 2 : blow.damage >= (kCrunchOver + kCrunchFull) / 2 ? 1 : 0;
 
-    if (blow.parried) {
-        if (!victim->m_sheatheState || !Metal(victim->GetParryingItem(false))) {
-            return;
-        }
-
-        kind = 'P';
-        attachment = 1;             // the right hand
-        size = 2;
-    } else if (blow.blocked) {
+    if (blow.blocked) {
         if (!Metal(victim->GetVirtualItem(1, false))) {
             return;
         }
 
         kind = 'S';
         attachment = 0;             // the shield
-        size = 2;
-    } else if (blow.damage && WearsMetal(victim)) {
+    } else if (WearsMetal(victim)) {
         kind = 'A';
         attachment = 15;            // the chest, where blood comes from
-        size = blow.crit ? 2 : blow.damage * 10 >= victim->m_unit->m_unitFieldMaxhealth ? 1 : 0;
     } else {
         return;
     }
@@ -385,7 +367,7 @@ void Sparks(const Blow& blow, CGUnit_C* attacker, CGUnit_C* victim, float streng
 
     if (length > 0.05f) {
         // A little towards the weapon, clear of the armor.
-        const float out = std::min(kind == 'P' ? 0.35f * scale : 0.15f * scale, 0.5f * length);
+        const float out = std::min(0.15f * scale, 0.5f * length);
         place.x += dx / length * out;
         place.y += dy / length * out;
     }
@@ -397,16 +379,20 @@ void Sparks(const Blow& blow, CGUnit_C* attacker, CGUnit_C* victim, float streng
 // ------------------------------------------------------------------
 
 void Land(const Blow& blow) {
-    const float strength = Strength();
+    const float slider = Strength();
 
-    if (strength == 0.0f) {
+    if (slider == 0.0f || !blow.crit || blow.damage <= kCrunchOver) {
         return;
     }
+
+    const float over = static_cast<float>(std::min(blow.damage, kCrunchFull) - kCrunchOver) / (kCrunchFull - kCrunchOver);
+    const float strength = slider * (kCrunchLeast + (kCrunchMost - kCrunchLeast) * over);
+    s_tally.strength = strength;
 
     CGUnit_C* attacker = Unit(blow.attacker);
     CGUnit_C* victim = Unit(blow.victim);
 
-    if (blow.melee && blow.crit && blow.damage && attacker != victim) {
+    if (blow.melee && attacker != victim) {
         Hold(attacker, strength, 0);
 
         if (victim && static_cast<int32_t>(victim->m_unit->m_unitFieldHealth) > 0) {
@@ -414,9 +400,7 @@ void Land(const Blow& blow) {
         }
     }
 
-    if (blow.damage) {
-        Kick(blow, attacker, victim, strength);
-    }
+    Kick(blow, attacker, victim, strength);
 
     if (blow.melee) {
         Sparks(blow, attacker, victim, strength);
@@ -429,7 +413,7 @@ bool IsContact(uint32_t eventId) {
 }
 
 // How long until the attack animation the unit is in lands, in ms; 0 when none is about to.
-uint32_t UntilContact(const CGUnit_C* unit) {
+uint32_t LandsIn(const CGUnit_C* unit) {
     const CM2Model* model = unit ? unit->m_worldModel : nullptr;
 
     if (!model || !(model->m_fFlags & 1) || !model->m_scene || !model->m_bones) {
@@ -475,7 +459,7 @@ void LandLater(const Blow& blow) {
         return;
     }
 
-    const uint32_t left = blow.melee ? UntilContact(Unit(blow.attacker)) : 0;
+    const uint32_t left = blow.melee ? LandsIn(Unit(blow.attacker)) : 0;
 
     if (!left || s_waiting.size() >= 64) {
         Land(blow);
@@ -493,8 +477,8 @@ CGUnit_C* UnitArgument(lua_State* L, int32_t index) {
 }
 
 // Self-test harness only. MadosQACrunch(): the strength, then so far: swings that landed, the moment of the last one (the
-// clock of GetTime, ms), attack animations that landed, poses held, the last hold (ms), kicks, the last one (yd) and the
-// part of full health that caused it, showers of sparks, the last one's cause (P, S or A), the
+// clock of GetTime, ms), attack animations that landed, poses held, the last hold (ms), kicks, the last one (yd), the
+// strength of the last crunch by its damage, showers of sparks, the last one's cause (S or A), the
 // farthest any of them began from its blow (yd) and how many sparks the last one threw.
 int32_t Script_QaCrunch(lua_State* L) {
     lua_pushnumber(L, Strength());
@@ -505,7 +489,7 @@ int32_t Script_QaCrunch(lua_State* L) {
     lua_pushnumber(L, s_tally.holdMs);
     lua_pushnumber(L, s_tally.kicks);
     lua_pushnumber(L, s_tally.kick);
-    lua_pushnumber(L, s_tally.part);
+    lua_pushnumber(L, s_tally.strength);
     lua_pushnumber(L, s_tally.sparks);
     const char kind[2] = { s_tally.spark ? s_tally.spark : '-', 0 };
     lua_pushstring(L, kind);
@@ -535,8 +519,8 @@ int32_t Script_QaCrunchPose(lua_State* L) {
     return 4;
 }
 
-// MadosQACrunchRound(attacker, victim, kind, part, crit): plays an attack round that no server sent, the way a real one
-// is played: kind "hit", "parry" or "block", the damage as a part of the victim's full health. For pictures.
+// MadosQACrunchRound(attacker, victim, kind, damage, crit): plays an attack round that no server sent, the way a real one
+// is played: kind "hit", "parry" or "block", and the damage. For pictures.
 int32_t Script_QaCrunchRound(lua_State* L) {
     CGUnit_C* attacker = UnitArgument(L, 1);
     CGUnit_C* victim = UnitArgument(L, 2);
@@ -555,7 +539,7 @@ int32_t Script_QaCrunchRound(lua_State* L) {
     info.m_blocked = info.m_victimState == 5 ? 10 : 0;
 
     if (info.m_victimState == 1) {
-        info.m_damage = static_cast<int32_t>(lua_tonumber(L, 4) * victim->m_unit->m_unitFieldMaxhealth);
+        info.m_damage = static_cast<int32_t>(lua_tonumber(L, 4));
         info.m_hitInfo = 0x2 | (lua_toboolean(L, 5) ? 0x200 : 0);
     }
 
@@ -574,7 +558,7 @@ int32_t Script_QaCrunchRound(lua_State* L) {
 
 void UnitCrunch::RegisterCVars() {
     if (!s_crunch) {
-        s_crunch = CVar::Register("crunch", "Claude CRUNCH: how heavy big hits feel (a tiny freeze, a kick of the camera, sparks): 0 = off, 1 = the most", 1, "0.4", nullptr, CATEGORY_COMBAT, false, nullptr, false);
+        s_crunch = CVar::Register("crunch", "Claude CRUNCH: how heavy critical hits for more than 1000 feel (a tiny freeze, a kick of the camera, sparks), the more damage the more: 0 = off, 1 = the most", 1, "0.4", nullptr, CATEGORY_COMBAT, false, nullptr, false);
     }
 }
 
@@ -599,7 +583,6 @@ void UnitCrunch::OnRound(CGUnit_C* victim, const ATTACKROUNDINFO& info) {
     blow.melee = true;
     blow.crit = (info.m_hitInfo & 0x200) != 0;
     blow.offhand = (info.m_hitInfo & 0x4) != 0;
-    blow.parried = info.m_victimState == 3;
     blow.blocked = info.m_blocked != 0;
     Land(blow);
 }
@@ -618,20 +601,6 @@ void UnitCrunch::OnSpellDamage(const WOWGUID& victim, const WOWGUID& attacker, u
     blow.melee = spell.m_defenseType == static_cast<int32_t>(kMeleeAbility);
     blow.crit = crit;
     blow.blocked = blocked != 0;
-    LandLater(blow);
-}
-
-void UnitCrunch::OnSpellMiss(CGUnit_C* victim, const WOWGUID& attacker, uint32_t reason) {
-    if (reason != 4 && reason != 5) {
-        return;
-    }
-
-    Blow blow{};
-    blow.attacker = attacker;
-    blow.victim = victim->m_obj->m_guid;
-    blow.melee = true;
-    blow.parried = reason == 4;
-    blow.blocked = reason == 5;
     LandLater(blow);
 }
 
@@ -660,4 +629,8 @@ void UnitCrunch::Update() {
             i++;
         }
     }
+}
+
+uint32_t UnitCrunch::UntilContact(const CGUnit_C* unit) {
+    return LandsIn(unit);
 }

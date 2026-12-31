@@ -23,6 +23,8 @@
 #include "WoW/Source/DB/Rec/CreatureDisplayInfoRec.h"
 #include "WoW/Source/DB/Rec/CreatureModelDataRec.h"
 #include "WoW/Source/Glue/CSimpleModelFFX.h"
+#include "WoW/Source/Glue/CharacterFight.h"
+#include "WoW/Source/Glue/CharacterFightLooks.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 
@@ -125,7 +127,7 @@ CCamera* s_camera;
 
 // What the character screen shows, and where the group stands. Both are options of the game itself (Interface Options);
 // a change there is seen the next time the character screens open.
-enum Screen { SCREEN_CLASSIC, SCREEN_GROUP, SCREEN_COUNT };
+enum Screen { SCREEN_CLASSIC, SCREEN_GROUP, SCREEN_FIGHT, SCREEN_COUNT };
 
 CVar* s_screenOption;
 CVar* s_battlegroundOption;
@@ -182,29 +184,13 @@ constexpr int32_t BATTLEGROUND_COUNT = sizeof(ROOMS) / sizeof(ROOMS[0]);
 
 constexpr char SHADOW_PATH[] = "Interface\\Glues\\Models\\UI_FlagRoomShadow\\UI_FlagRoomShadow.m2";
 
-// Whose home is with the Horde. Our realms' ChrRaces puts all who can be played on one side.
-bool IsHordeRace(int32_t race) {
-    switch (race) {
-        case 2:     // orc
-        case 5:     // undead
-        case 6:     // tauren
-        case 8:     // troll
-        case 9:     // goblin
-        case 10:    // blood elf
-        case 24:    // Windshaper Skyborne
-            return true;
-        default:
-            return false;
-    }
-}
-
 // The side most of the characters are on, the first one's if it is a draw, so the room stays while they change places.
 const RoomFile* FindRoom() {
     int32_t sides[2] = {0, 0};
     int32_t first = -1;
 
     for (int32_t i = 0; i < Count(); i++) {
-        const int32_t side = IsHordeRace(Display(i).m_characterInfo.m_raceID);
+        const int32_t side = CharacterFightLooks::IsHorde(Display(i).m_characterInfo.m_raceID);
         sides[side]++;
         first = first < 0 ? side : first;
     }
@@ -799,21 +785,28 @@ int32_t Script_CharacterGroupAt(lua_State* L) {
 
 void CharacterRoster::Register() {
     FrameScript_RegisterFunction("CharacterGroupAt", &Script_CharacterGroupAt);
+    CharacterFight::Register();
     Choose();
 }
 
 void CharacterRoster::Unregister() {
     FrameScript_UnregisterFunction("CharacterGroupAt");
+    CharacterFight::Unregister();
 }
 
 void CharacterRoster::Choose() {
     if (!s_screenOption) {
-        s_screenOption = CVar::Register("characterGroup", "Claude ROSTER: the character screen shows 0 = the selected character, 1 = all of them at a battleground flag", 1, "1", nullptr, 0, false, nullptr, false);
+        s_screenOption = CVar::Register("characterGroup", "Claude ROSTER: the character screen shows 0 = the selected character, 1 = all of them at a battleground flag, 2 = a battleground fight between them", 1, "1", nullptr, 0, false, nullptr, false);
         s_battlegroundOption = CVar::Register("characterPlace", "Claude ROSTER: where the characters stand together: 0 = random, 1 = Warsong Gulch, 2 = Arathi Basin, 3 = Battle for Gilneas, 4 = Twin Peaks", 1, "0", nullptr, 0, false, nullptr, false);
     }
 
     const int32_t screen = s_screenOption ? s_screenOption->m_intValue : SCREEN_GROUP;
     s_screen = screen >= 0 && screen < SCREEN_COUNT ? screen : SCREEN_GROUP;
+
+    if (!CharacterFight::Choose(s_screen == SCREEN_FIGHT) && s_screen == SCREEN_FIGHT) {
+        s_screen = SCREEN_GROUP;
+    }
+
     const int32_t chosen = s_battlegroundOption ? s_battlegroundOption->m_intValue : 0;
 
     if (chosen >= 1 && chosen <= BATTLEGROUND_COUNT) {
@@ -827,6 +820,10 @@ void CharacterRoster::Choose() {
 }
 
 int CharacterRoster::Standing() {
+    if (s_screen == SCREEN_FIGHT) {
+        return CharacterFight::Standing();
+    }
+
     int32_t standing = 0;
 
     if (Shown()) {
@@ -839,6 +836,8 @@ int CharacterRoster::Standing() {
 }
 
 void CharacterRoster::Reset() {
+    CharacterFight::Changed();
+
     // Leave everybody as they were built: the selected one goes on to the world, or stands here alone.
     if (static_cast<int32_t>(s_actors.size()) == Count()) {
         for (int32_t i = 0; i < Count(); i++) {
@@ -879,6 +878,12 @@ void CharacterRoster::Reset() {
 }
 
 const char* CharacterRoster::Room() {
+    // The fight hides the screen's own background: the same small one for everybody, and nothing to read when another
+    // character is selected.
+    if (s_screen == SCREEN_FIGHT) {
+        return "Human";
+    }
+
     const RoomFile* room = Wanted() ? FindRoom() : nullptr;
     return room ? room->name : nullptr;
 }
@@ -941,6 +946,17 @@ void CharacterRoster::OnShowCharacter(int index) {
 }
 
 void CharacterRoster::Idle() {
+    if (s_screen == SCREEN_FIGHT) {
+        // A fight that cannot be shown, or takes too long to read: they stand together instead.
+        if (!CharacterFight::Idle()) {
+            Reset();
+            Choose();
+            FrameScript_Execute("local chosen = CharacterSelect.selectedIndex or 0 if chosen > 0 and chosen <= GetNumCharacters() then CharacterSelect_SelectCharacter(chosen, 1) end", "CharacterRoster", nullptr);
+        }
+
+        return;
+    }
+
     const uint32_t now = OsGetAsyncTimeMs();
     const float elapsed = std::min(0.1f, (now - s_lastTime) * 0.001f);
     s_lastTime = now;

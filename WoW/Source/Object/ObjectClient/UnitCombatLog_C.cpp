@@ -2,10 +2,11 @@
 #include <cstring>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Storm/H/storm.h"
-#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
@@ -918,6 +919,11 @@ void SendCombatLogEvents() {
 // VERIFY: fbd407d2 auto
 // OFFSET: 0x0074FF20
 void QueueCombatLogEntry(CombatLogEntry* entry, uint32_t timeOffset) {
+    // Centurion: what is shown again is not counted again. An entry that is not queued is still among the free ones.
+    if (MatchEnd::IsStandIn(entry->m_sourceGuid) || MatchEnd::IsStandIn(entry->m_destGuid)) {
+        return;
+    }
+
     entry->m_timestamp = FrameTime::s_curTimeMs - timeOffset;
     s_entries.LinkToTail(entry);
 
@@ -2554,7 +2560,7 @@ int32_t CombatLog::HandleSpellNonMeleeDamageLog(CDataStore* msg, int32_t timeOff
     msg->Get(debug);
     UnitRagdoll::OnBlow(target, caster, static_cast<int32_t>(overkill)); // Claude RAGDOLL
     KillCam::OnBlow(target, caster, static_cast<int32_t>(overkill)); // Claude KILLCAM
-    if (!periodic && (school & 1)) UnitBattleWear::OnBlow(target, caster, static_cast<int32_t>(damage), (hitInfo & 0x2) != 0, false); // Claude WEAR
+    if (!periodic && (school & 1)) UnitBloodSpray::OnAbility(target, caster, static_cast<int32_t>(damage), (hitInfo & 0x2) != 0); // Claude SPRAY, and through it WEAR
     UnitCrunch::OnSpellDamage(target, caster, spellId, damage, blocked, (hitInfo & 0x2) != 0, periodic != 0); // Claude CRUNCH
 
     bool crit = (hitInfo & 0x2) != 0;

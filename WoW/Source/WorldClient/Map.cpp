@@ -57,6 +57,7 @@
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/LiquidMaterialRec.h"
 #include "WoW/Source/DB/Rec/LiquidTypeRec.h"
+#include "WoW/Source/Glue/CharacterFightMap.h"
 #include "WoW/Source/LiquidSystem/Liquid.h"
 #include "WoW/Source/Object/WGUID.h"
 #include "WoW/Source/WorldClient/Barrier.h"
@@ -3067,7 +3068,8 @@ void CMap::Load(const char* mapName, int32_t zoneID) {
     CMap::bDungeon = 0;
     CMap::bPreload = 1;
 
-    int32_t streaming = SFile::IsStreamingMode();
+    // Claude FIGHT: the character screen does not stand still while the battleground behind it is read.
+    int32_t streaming = SFile::IsStreamingMode() | static_cast<int32_t>(CharacterFightMap::Streams());
     CMap::s_isStreamingMode = SFile::IsTrial() | streaming;
     bool wait = CMap::s_isStreamingMode == 0;
 

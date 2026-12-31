@@ -1,5 +1,6 @@
 #include "WorldFrame.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #ifdef WOWDECOMP_FSR
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrPass.h"
 #endif
@@ -61,6 +62,7 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/ObjectClient/VehiclePassenger_C.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
@@ -101,6 +103,7 @@
 #include <cfloat>
 #include <cmath>
 #include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/WorldClient/HD/HdTime.h" // HD: hdTime cvar
 #include "WoW/Source/WorldClient/HD/HdFog.h" // HD: hdFog cvar
@@ -1378,7 +1381,6 @@ void CGWorldFrame::RegisterFrames() {
     FrameXML_RegisterFactory("DressUpModel", CGDressUpModelFrame::Create, false);
     FrameXML_RegisterFactory("TabardModel", CGTabardModelFrame::Create, false);
     FrameXML_RegisterFactory("QuestPOIFrame", CGQuestPOIFrame::Create, false);
-    VictoryPodium::RegisterFrames(); // Centurion: victory podium
 }
 
 // VERIFY: d1740d14 manual
@@ -1776,7 +1778,9 @@ void CGWorldFrame::UpdateObject(CGObject_C* object, uint32_t flags) {
         return;
     }
 
+    visible = VictoryPodium::Pose(object, visible); // Centurion: victory podium
     visible = KillCam::Pose(object, visible); // Claude KILLCAM
+    visible = PlayOfTheGame::Pose(object, visible); // Claude POTG
 
     if ((object->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_CORPSE)) && visible && !(object->m_modelFlags & 0x100000)) {
         CModelRecord* record;
@@ -1959,6 +1963,8 @@ void CGWorldFrame::OnWorldRender() {
         CWorldScene::RenderBarriers(this->m_elapsedSec);
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::M2Alpha); scene->Draw(M2PASS_1); }
     }
+
+    UnitBloodSpray::Render(); // Claude SPRAY
 
     if (s_spellShadowStyle < 2) {
         DrawSpellCursorShadow(0x20000);
@@ -2213,7 +2219,9 @@ void CGWorldFrame::OnWorldUpdate() {
         }
     }
 
+    VictoryPodium::Frame(); // Centurion: victory podium, before the camera moves
     KillCam::Frame(); // Claude KILLCAM: before the camera moves
+    PlayOfTheGame::Frame(); // Claude POTG: the same
     this->UpdateSpectatorFollow(player);
     CGObject_C* target = ClntObjMgrObjectPtr(this->m_camera->m_targetGUID, TYPEMASK_OBJECT, __FILE__, __LINE__);
 
@@ -2242,7 +2250,9 @@ void CGWorldFrame::OnWorldUpdate() {
 
     CVehiclePassenger_C::UpdateAll(FrameTime::s_curTimeMs);
     CGCamera::UpdateCallback(nullptr, this->m_camera);
+    VictoryPodium::PlaceCamera(this->m_camera); // Centurion: victory podium
     KillCam::PlaceCamera(this->m_camera); // Claude KILLCAM
+    PlayOfTheGame::PlaceCamera(this->m_camera); // Claude POTG
 
     CGCamera* camera = this->m_camera;
     C3Vector camPos = camera->m_position;
@@ -2251,7 +2261,7 @@ void CGWorldFrame::OnWorldUpdate() {
     this->m_camera->SetupWorldProjection(this->m_viewportDDC);
     this->UpdateDayNight(elapsedSec);
 
-    if (!this->m_camera->HasModelCamera() && s_listenerAtCharacterVar && s_listenerAtCharacterVar->m_intValue) {
+    if (!this->m_camera->HasModelCamera() && !MatchEnd::Showing() /* Centurion: the ears are with the camera */ && s_listenerAtCharacterVar && s_listenerAtCharacterVar->m_intValue) {
         CGObject_C* focus = CGObject_C::GetFocusObject();
 
         if (focus) {
@@ -2307,6 +2317,7 @@ void CGWorldFrame::OnWorldUpdate() {
     World::SetObjectCollisionCallback(ObjectCollisionProc);
     CEffect::CleanUpStaticLists();
     UnitCrunch::Update(); // Claude CRUNCH
+    UnitBloodSpray::Update(); // Claude SPRAY
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);
     Spell_C_UpdateInTransitList();
@@ -2314,6 +2325,8 @@ void CGWorldFrame::OnWorldUpdate() {
     KillCam::PlaceWorld(); // Claude KILLCAM
 
     C3Vector position = (this->m_camera->m_model || !target) ? camPos : target->GetPosition();
+    VictoryPodium::PlaceWorld(&position); // Centurion: the land around the victory podium
+    PlayOfTheGame::PlaceWorld(&position); // Claude POTG: the land around the play
     CWorld::Update(&camPos, &camTarget, &position);
 
     C44Matrix viewProjection;

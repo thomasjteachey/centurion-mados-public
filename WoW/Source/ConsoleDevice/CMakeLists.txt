@@ -8,3 +8,7 @@ target_include_directories(ConsoleDevice
     PUBLIC
         ${CMAKE_SOURCE_DIR}
 )
+
+if(WIN32 AND MADOS_DEV_CLIENT_AUTOMATION)
+    set_property(SOURCE ConsoleDetect.cpp APPEND PROPERTY COMPILE_DEFINITIONS MADOS_DEV_CLIENT_AUTOMATION)
+endif()
