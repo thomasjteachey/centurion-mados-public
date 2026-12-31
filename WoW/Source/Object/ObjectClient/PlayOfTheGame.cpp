@@ -245,7 +245,7 @@ int32_t OnMessage(void*, NETMESSAGE, uint32_t, CDataStore* msg) {
 }
 
 void Begin(uint32_t now) {
-    KillCam::OnMove();                      // one picture of the past at a time
+    KillCam::Stop();                        // one picture of the past at a time
     s_waiting = false;
     s_why = "playing";
     s_state = State::Card;

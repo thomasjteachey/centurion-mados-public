@@ -168,7 +168,7 @@ CGUnit_C* Winner(uint32_t index) {
 }
 
 void PutUp() {
-    KillCam::OnMove();      // one other picture at a time
+    KillCam::Stop();      // one other picture at a time
     s_up = true;
     s_ready = false;
     s_since = s_putUp = FrameTime::s_curTimeMs;
