@@ -31,6 +31,10 @@
 #include <string>
 #include <vector>
 
+// Claude PARTICLES
+#include "../../../hd/shaders/particles/HdParticle.vert.spv.h"
+#include "../../../hd/shaders/particles/HdParticle.frag.spv.h"
+
 namespace
 {
     namespace context = wxlvk::vk::context;
@@ -188,6 +192,19 @@ namespace
 
 namespace
 {
+    /// Claude PARTICLES: the modules that live in the exe, so that a new exe needs no new files beside it.
+    bool Embedded(const char* key, std::vector<uint8_t>& out)
+    {
+        const uint32_t* words = nullptr;
+        size_t          size  = 0;
+        if (std::strcmp(key, "hd_particle_vert") == 0)      { words = kHdParticleVert; size = sizeof kHdParticleVert; }
+        else if (std::strcmp(key, "hd_particle_frag") == 0) { words = kHdParticleFrag; size = sizeof kHdParticleFrag; }
+        if (!words) return false;
+        const uint8_t* first = reinterpret_cast<const uint8_t*>(words);
+        out.assign(first, first + size);
+        return true;
+    }
+
     /**
      * The shared load: one key, one path under shaders/, the cache, the checks and the create.
      *
@@ -224,7 +241,7 @@ namespace
 
         std::vector<uint8_t> bytes;
         const char* why = "";
-        if (!ReadFile(path, bytes, why))
+        if (!Embedded(key, bytes) && !ReadFile(path, bytes, why))
         {
             wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: shaders: \"%s\": %s (\"%s\")", key, why,
                                 path.c_str());

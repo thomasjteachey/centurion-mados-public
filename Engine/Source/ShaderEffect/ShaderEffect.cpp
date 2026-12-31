@@ -617,7 +617,8 @@ void CShaderEffect::SetLocalLighting(CM2Lighting* lighting, int32_t enabled, con
 // VERIFY: fd00dfa0 manual
 // OFFSET: 0x00873EE0
 void CShaderEffect::SetAlphaRefDefault() {
-    float alphaRef = CGxDevice::s_alphaRef[g_theGxDevicePtr->m_appRenderStates[GxRs_BlendingMode].m_value.m_data.i[0]] * (1.0f / 255.0f);
+    const int32_t blend = g_theGxDevicePtr->m_appRenderStates[GxRs_BlendingMode].m_value.m_data.i[0];
+    float alphaRef = (blend < 12 ? CGxDevice::s_alphaRef[blend] : 0) * (1.0f / 255.0f); // Claude PARTICLES: HD::Particles::kBlendAdd is past the table
     CShaderEffect::SetAlphaRef(alphaRef);
 }
 

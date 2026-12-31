@@ -109,6 +109,7 @@
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/WorldClient/HD/HdTime.h" // HD: hdTime cvar
 #include "WoW/Source/WorldClient/HD/HdFog.h" // HD: hdFog cvar
+#include "WoW/Source/WorldClient/HD/HdParticleWorld.h" // Claude PARTICLES: hdParticles
 #include "WoW/Source/WorldClient/HD/HdBloom.h" // HD: hdBloom / hdRays cvars
 #include "WoW/Source/WorldClient/HD/HdGrade.h" // HD: hdGrade cvar
 #include "WoW/Source/WorldClient/HD/HdGI.h" // HD: hdGI cvar
@@ -1921,6 +1922,7 @@ void CGWorldFrame::OnWorldRender() {
 
     scene->SetFloat18(-CWorld::s_unk_CD7758);
     scene->m_passMask = CWorld::m_M2PassMask;
+    HD::Particles::BeginWorld(); // Claude PARTICLES
     { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::M2Opaque); scene->Draw(M2PASS_0); }
 
     if (s_spellShadowStyle < 2) {
@@ -1959,10 +1961,12 @@ void CGWorldFrame::OnWorldRender() {
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::M2Alpha); scene->Draw(M2PASS_1); }
         CWorldScene::RenderWeather();
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::Liquid); CWorldScene::RenderLiquidPass(); }
+        HD::Particles::AfterLiquids();
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::M2Alpha); scene->Draw(M2PASS_2); }
     } else {
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::M2Alpha); scene->Draw(M2PASS_2); }
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::Liquid); CWorldScene::RenderLiquidPass(); }
+        HD::Particles::AfterLiquids();
         CWorldScene::RenderWeather();
         CWorldScene::RenderBarriers(this->m_elapsedSec);
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::M2Alpha); scene->Draw(M2PASS_1); }
@@ -1999,6 +2003,7 @@ void CGWorldFrame::OnWorldRender() {
         GxuSortDrawList(GxuCat_1, GxuSort_B2F, *World::GetCamPos());
         GxuFlushDrawList(GxuCat_1, *World::GetCamPos());
     }
+    HD::Particles::EndWorld(); // Claude PARTICLES
     DayNight::RenderGlares();
     // The fog of war darkens what lies behind a name, not the name itself. It comes after the upscaler's
     // mask, which would otherwise take the whole darkened ground for something drawn over the world.

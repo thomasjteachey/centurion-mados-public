@@ -56,6 +56,7 @@ const char* const kManaged[] = {
     "hdRays",
     "hdRaysStrength",
     "hdGradeStrength",
+    "hdParticles",
 };
 
 constexpr const char* kPrefix = "RAID";

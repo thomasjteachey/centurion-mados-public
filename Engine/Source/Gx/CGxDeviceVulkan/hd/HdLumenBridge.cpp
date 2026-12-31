@@ -548,6 +548,16 @@ void FillDayCurve(HD::Lumen::NativeFrame& frame) {
     frame.dayAuthoredNear[48]=DayAuthoredNearAt(t);frame.dayFogDistance[48]=DayFogDistanceAt(t);
     frame.dayCurveValid=valid&&(frame.dayAuthoredNear[48]>0.0f||frame.dayFogDistance[48]>0.0f);
 }
+// Claude PARTICLES
+bool MissileLight(unsigned index,float* position,float* colour,float& radius) {
+    for(const auto& l:gameSpellLights) {
+        if((l.id&kNativeLightKind)==kNativeLightId||index--) continue; // the held lights are among the models' own
+        for(int k=0;k<3;++k){position[k]=l.position[k];colour[k]=l.colour[k]*l.intensity;}
+        radius=l.surfaceReach;
+        return true;
+    }
+    return false;
+}
 void Frame() {
     VkFormat format{};VkExtent2D extent{};
     if(!wxlvk::native::present::BackBufferInfo(format,extent)||!extent.width||!extent.height) return; // no world image this frame

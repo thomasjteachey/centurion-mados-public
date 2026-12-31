@@ -2,8 +2,10 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrRigid.h"
 #endif
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <unordered_map> // Claude PERF2
 #include "Engine/Source/Model2/CM2SceneRender.h"
 #include "Engine/Source/Gx/CGxBuf.h"
@@ -17,6 +19,7 @@
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Model2/HdM2Count.h"
 #include "Engine/Source/Model2/HdGpuSceneHooks.h" // Claude B2
+#include "Engine/Source/Services/HdParticles.h" // Claude PARTICLES
 #include "Engine/Source/Services/ParticleSystem2.h"
 #include "Engine/Source/Services/RibbonEmitter.h"
 #include "Engine/Source/Services/Texture.h"
@@ -837,6 +840,78 @@ void CM2SceneRender::DrawRibbon() {
     world.m_mtx[world.m_level] = s_identity;
 }
 
+// Claude PARTICLES: HdParticles.h. The rows a batch hands to its shaders (hd/shaders/particles/HdParticle.glsl names them).
+extern thread_local const float* g_hdParticleRows;
+
+static bool HdSameLayers(const CParticleEmitter2* a, const CParticleEmitter2* b) {
+    const CParticleEmitter2::HdLayers& x = a->m_hdLayers;
+    const CParticleEmitter2::HdLayers& y = b->m_hdLayers;
+    return x.m_texture[0] == y.m_texture[0] && x.m_texture[1] == y.m_texture[1] && x.m_texture[2] == y.m_texture[2] && x.m_threeColors == y.m_threeColors && x.m_blendAdd == y.m_blendAdd && x.m_alphaFactor == y.m_alphaFactor;
+}
+
+static void HdParticleRows(const CParticleEmitter2* emitter, const C3Vector& camera, const CAaBox& bounds, bool layered, bool depth, float (*rows)[4]) {
+    memset(rows, 0, sizeof(float) * 4 * HD::Particles::kRows);
+    const CParticleEmitter2::HdLayers& layers = emitter->m_hdLayers;
+    const uint32_t blend = emitter->m_params.m_materialBlend;
+    const bool lit = (emitter->m_params.m_materialFlags & 1) != 0;
+
+    // How a particle fades out where it meets the world: by alpha, by colour, towards white, towards grey or all of it.
+    uint32_t fade = 0;
+
+    if (layers.m_blendAdd) {
+        fade = 5;
+    } else if (blend == GxBlend_Alpha || blend == GxBlend_Add) {
+        fade = 1;
+    } else if (blend == GxBlend_NoAlphaAdd) {
+        fade = 2;
+    } else if (blend == GxBlend_Mod) {
+        fade = 3;
+    } else if (blend == GxBlend_Mod2x) {
+        fade = 4;
+    }
+
+    rows[0][0] = static_cast<float>((depth && fade ? 1 : 0) | (layered ? 2 : 0) | (layered && layers.m_threeColors ? 4 : 0) | (lit ? 8 | static_cast<int32_t>(CShaderEffect::s_localLightCount) << 4 : 0) | (layered && fade == 1 && blend == GxBlend_Add ? 128 : 0));
+    rows[0][1] = static_cast<float>(fade);
+    rows[0][2] = layers.m_colorFactor;
+    rows[0][3] = layers.m_alphaFactor;
+
+    const CGxMatrixStack& stack = g_theGxDevicePtr->m_xforms[GxXform_View];
+    const C44Matrix& view = stack.m_mtx[stack.m_level];
+    rows[1][0] = view.c0;
+    rows[1][1] = view.c1;
+    rows[1][2] = view.c2;
+
+    if (depth) {
+        float minX, maxX, minY, maxY, minZ, maxZ;
+        GxXformViewport(minX, maxX, minY, maxY, minZ, maxZ);
+        rows[13][0] = minZ;
+        rows[13][1] = maxZ > minZ ? 1.0f / (maxZ - minZ) : 1.0f;
+        rows[13][2] = 0.4f;     // of the particle's size
+        rows[13][3] = 1.0f;     // and never more than this many yards
+    }
+
+    if (!lit || HD::Particles::g_quality < 2 || !HD::Particles::g_world || !HD::Particles::g_pickLights) {
+        return;
+    }
+
+    HD::Particles::Light lights[HD::Particles::kLights];
+    const int32_t count = HD::Particles::g_pickLights(&bounds.b.x, &bounds.t.x, lights);
+
+    for (int32_t i = 0; i < count; i++) {
+        const C3Vector away(lights[i].position[0] - camera.x, lights[i].position[1] - camera.y, lights[i].position[2] - camera.z);
+        const C3Vector seen = away * view;
+        rows[3 + i * 2][0] = seen.x;
+        rows[3 + i * 2][1] = seen.y;
+        rows[3 + i * 2][2] = seen.z;
+        rows[3 + i * 2][3] = lights[i].radius;
+        rows[4 + i * 2][0] = lights[i].colour[0];
+        rows[4 + i * 2][1] = lights[i].colour[1];
+        rows[4 + i * 2][2] = lights[i].colour[2];
+    }
+
+    rows[1][3] = static_cast<float>(count);
+}
+
 // VERIFY: 693b5e5e manual
 // OFFSET: 0x00821040
 void CM2SceneRender::RenderBatchedParticle(CParticleEmitter2* emitter, CGxBuf* buf, EGxVertexBufferFormat format, uint32_t vertexCount, uint32_t indexCount) {
@@ -850,6 +925,70 @@ void CM2SceneRender::RenderBatchedParticle(CParticleEmitter2* emitter, CGxBuf* b
     CParticleEmitter2::RenderParticleVertices(buf, format, vertexCount, indexCount);
 }
 
+// Claude PARTICLES: the same for a batch built with the vertices of HdParticles.h.
+void CM2SceneRender::HdRenderBatchedParticle(CParticleEmitter2* emitter, const CAaBox& bounds, CGxBuf* buf, uint32_t vertexCount, uint32_t indexCount) {
+    static const EGxRenderState s_stages[3] = { GxRs_Texture1, GxRs_Texture2, GxRs_Texture3 };
+    const CParticleEmitter2::HdLayers& layers = emitter->m_hdLayers;
+    CShaderEffect* effect = (emitter->m_params.m_materialFlags & 1) ? this->m_particleEffect : this->m_particleUnlitEffect;
+    CGxTex* base = TextureGetGxTex(emitter->m_texture, 0, nullptr);
+    CGxTex* second = layers.m_texture[0] ? TextureGetGxTex(layers.m_texture[0], 0, nullptr) : nullptr;
+    CGxTex* third = layers.m_texture[1] ? TextureGetGxTex(layers.m_texture[1], 0, nullptr) : nullptr;
+    CGxTex* first = layers.m_texture[2] ? TextureGetGxTex(layers.m_texture[2], 0, nullptr) : nullptr;
+    const bool layered = first && second && third;
+
+    if (layered) {
+        base = first;
+    }
+
+    const bool depth = HD::Particles::g_world && HD::Particles::g_depth && g_gxCataWater.m_ready && g_gxCataWater.m_proxy[2];
+
+    // Every stage the shaders name has a picture; the ones a batch has no use for hold its first.
+    CGxTex* textures[3] = { layered ? second : base, layered ? third : base, depth ? static_cast<CGxTex*>(g_gxCataWater.m_proxy[2]) : base };
+    CGxTex* before[3];
+
+    g_theGxDevicePtr->RsSet(GxRs_Texture0, base);
+
+    for (uint32_t i = 0; i < 3; i++) {
+        before[i] = static_cast<CGxTex*>(g_theGxDevicePtr->m_appRenderStates[s_stages[i]].m_value.m_data.p);
+        g_theGxDevicePtr->RsSet(s_stages[i], textures[i]);
+    }
+
+    effect->SetCurrent();
+    this->SetupLighting();
+    this->SetupMaterial();
+
+    const bool blendAdd = layers.m_blendAdd && !(this->m_curElement->m_flags & 1);
+
+    if (blendAdd) {
+        GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(HD::Particles::kBlendAdd));
+    }
+
+    float rows[HD::Particles::kRows][4];
+    HdParticleRows(emitter, *reinterpret_cast<const C3Vector*>(&this->m_scene->m_viewInv.d0), bounds, layered, depth, rows);
+
+    if (HD::Particles::g_world) {
+        HD::Particles::Drawn& drawn = HD::Particles::g_drawn;
+        const uint32_t bits = static_cast<uint32_t>(rows[0][0]);
+        drawn.batches++;
+        drawn.soft += bits & 1;
+        drawn.layered += bits >> 1 & 1;
+        drawn.sunlit += bits >> 3 & 1;
+        drawn.nearLights += static_cast<uint32_t>(rows[1][3]);
+    }
+
+    g_hdParticleRows = &rows[0][0];
+    CParticleEmitter2::RenderParticleVertices(buf, GxVBF_PNCT2, vertexCount, indexCount);
+    g_hdParticleRows = nullptr;
+
+    if (blendAdd) {
+        GxRsSet(GxRs_BlendingMode, GxBlend_Add);
+    }
+
+    for (uint32_t i = 0; i < 3; i++) {
+        g_theGxDevicePtr->RsSet(s_stages[i], i ? before[i] : nullptr);
+    }
+}
+
 // VERIFY: 1504273d manual
 // OFFSET: 0x00821100
 uint32_t CM2SceneRender::DrawBatchedParticle(uint32_t index, M2Element* elements, uint32_t* indices, uint32_t count) {
@@ -857,6 +996,12 @@ uint32_t CM2SceneRender::DrawBatchedParticle(uint32_t index, M2Element* elements
     M2Element* element = &elements[*first];
     CParticleEmitter2* emitter = element->m_emitter;
     EGxVertexBufferFormat format = (emitter->m_params.m_materialFlags & 1) ? GxVBF_PNCT : GxVBF_PCT;
+    const bool hd = HD::Particles::Active(); // Claude PARTICLES
+
+    if (hd) {
+        format = GxVBF_PNCT2;
+    }
+
     uint32_t vertexSize = GxVertexSize(format);
     uint32_t materialFlags = emitter->m_params.m_materialFlags;
     uint32_t materialBlend = emitter->m_params.m_materialBlend;
@@ -916,6 +1061,10 @@ uint32_t CM2SceneRender::DrawBatchedParticle(uint32_t index, M2Element* elements
             break;
         }
 
+        if (hd && !HdSameLayers(otherEmitter, emitter)) {
+            break;
+        }
+
         if (otherVertices + vertices > maxVertices) {
             break;
         }
@@ -943,10 +1092,23 @@ uint32_t CM2SceneRender::DrawBatchedParticle(uint32_t index, M2Element* elements
     uint8_t* data = reinterpret_cast<uint8_t*>(g_theGxDevicePtr->BufLock(buf));
     uint32_t renderedVertices = 0;
     uint32_t renderedIndices = 0;
+    CAaBox hdBounds;
+    hdBounds.b = C3Vector(3.4028235e38f, 3.4028235e38f, 3.4028235e38f);
+    hdBounds.t = C3Vector(-3.4028235e38f, -3.4028235e38f, -3.4028235e38f);
 
     for (uint32_t i = 0; i < batched; i++) {
         emitter = elements[first[i]].m_emitter;
+        CParticleEmitter2::s_hdBuild = hd;
         emitter->Render(static_cast<const C44Matrix*>(this->m_curModel->m_frameOfReference), data, i == 0);
+        CParticleEmitter2::s_hdBuild = false;
+
+        if (hd && emitter->m_renderedParticles) {
+            const CAaBox& box = emitter->m_worldBounds;
+            hdBounds.b = C3Vector(std::min(hdBounds.b.x, box.b.x), std::min(hdBounds.b.y, box.b.y), std::min(hdBounds.b.z, box.b.z));
+            hdBounds.t = C3Vector(std::max(hdBounds.t.x, box.t.x), std::max(hdBounds.t.y, box.t.y), std::max(hdBounds.t.z, box.t.z));
+            HD::Particles::NoteHeat(emitter, elements[first[i]].m_model);
+        }
+
         renderedVertices += emitter->m_renderedParticles * emitter->m_vertsPerParticle;
         data += vertexSize * emitter->m_renderedParticles * emitter->m_vertsPerParticle;
         renderedIndices += emitter->m_renderedParticles * emitter->m_indicesPerParticle;
@@ -955,7 +1117,9 @@ uint32_t CM2SceneRender::DrawBatchedParticle(uint32_t index, M2Element* elements
     g_theGxDevicePtr->BufUnlock(buf, 0);
     buf->m_hasData = 1;
 
-    if (renderedVertices && renderedIndices) {
+    if (renderedVertices && renderedIndices && hd) {
+        this->HdRenderBatchedParticle(emitter, hdBounds, buf, renderedVertices, renderedIndices);
+    } else if (renderedVertices && renderedIndices) {
         this->RenderBatchedParticle(emitter, buf, format, renderedVertices, renderedIndices);
     }
 
@@ -989,7 +1153,7 @@ uint32_t CM2SceneRender::DrawParticle(uint32_t index, M2Element* elements, uint3
     this->m_curMaterial = &material;
     this->m_prevMaterial = nullptr;
 
-    if (this->m_cache->m_flags & 0x80) {
+    if ((this->m_cache->m_flags & 0x80) || HD::Particles::Active()) {
         return this->DrawBatchedParticle(index, elements, indices, count);
     }
 

@@ -152,6 +152,7 @@ namespace wxlvk::draw
         static constexpr uint32_t kVertexRegs     = 64;
         static constexpr uint32_t kVertexRegsHigh = 256; ///< the whole file: the 256-row slice class
         static constexpr uint32_t kPixelRegs      = 16;
+        static constexpr char     kHdParticle[]   = "HdParticle";   // Claude PARTICLES: the shaders' name (pipelines/Internal.hpp)
         /// The one pixel row the reader writes over the registers, for EVERY draw: (FogColor.rgb /
         /// 255, 1 when the master fog bit and render state 12 are both on, else 0). Safe because no
         /// shipped pixel module reads p[13..15] -- the engine uploads c0..c12 at most and c13/c14 are
