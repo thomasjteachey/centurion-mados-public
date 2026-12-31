@@ -26,6 +26,7 @@
 #include "WoW/Source/Object/CMovementStatus.h"
 #include "WoW/Source/Object/CMoveSpline.h"
 #include "WoW/Source/Object/ObjectClient/GameObject_C.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/Movement_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
@@ -2072,6 +2073,7 @@ void CMovement_C::WriteMovementStatusToPacket(uint32_t msgId, uint32_t time, CDa
 
     CMovementStatus status;
     this->GetMoveStatus(static_cast<NETMESSAGE>(msgId), time, &status);
+    KillCam::Away(this->m_unit->m_obj->m_guid, &status.m_position); // Claude KILLCAM: a released spirit, before this client goes there
     *msg << status;
 }
 
@@ -5196,7 +5198,10 @@ int32_t CMovement_C::UpdatePlayerMovement(uint32_t time) {
                         this->HeartBeat(event);
                     }
 
-                    this->Teleport(event->m_transportGuid, event->m_position, event->m_facing, 1, event->m_needAck, event->m_seat);
+                    if (!KillCam::HoldTeleport(this->m_unit, *event)) { // Claude KILLCAM
+                        this->Teleport(event->m_transportGuid, event->m_position, event->m_facing, 1, event->m_needAck, event->m_seat);
+                    }
+
                     sent = this->m_unit->ProcessLocalMoveEvent(time, MSG_MOVE_TELEPORT_ACK, event->m_needAck, 0.0f, event->m_ackCounter, 0, 255);
                     break;
 
@@ -5929,7 +5934,11 @@ void CMovement_C::FlushMoveEvent(CPlayerMoveEvent* event, int32_t a3) {
             break;
         case MOVEEVENT_TELEPORT:
             this->m_flags2 ^= (this->m_flags2 ^ event->m_moveExtraFlags) & 0x2040;
-            this->Teleport(event->m_transportGuid, event->m_position, event->m_facing, a3, event->m_needAck, event->m_seat);
+
+            if (!KillCam::HoldTeleport(this->m_unit, *event)) { // Claude KILLCAM
+                this->Teleport(event->m_transportGuid, event->m_position, event->m_facing, a3, event->m_needAck, event->m_seat);
+            }
+
             this->m_unit->ProcessLocalMoveEvent(time, MSG_MOVE_TELEPORT_ACK, event->m_needAck, 0.0f, event->m_ackCounter, 0, 0xFF);
             break;
         case MOVEEVENT_SET_CAN_FLY:

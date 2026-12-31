@@ -1067,6 +1067,10 @@ void CGUnit_C::UpdateDisplayInfo(int32_t force) {
         return;
     }
 
+    if (KillCam::KeepsLook(this, force != 0)) { // Claude KILLCAM: no wisp in the picture of the death
+        return;
+    }
+
     int32_t deathAnim = ANIM_COUNT;
     this->m_wheelMask = 0;
 
@@ -13461,6 +13465,7 @@ void CGUnit_C::OnTeleportAck(uint32_t time, uint32_t ackCounter, CDataStore* msg
         CGUnit_C::SetActiveMover(this->m_obj->m_guid.m_guid);
     }
 
+    KillCam::OnSentAway(this); // Claude KILLCAM
     this->OnMovementInitiated(true, false);
     this->m_movementData.OnTeleportLocal(time, ackCounter, status);
 }

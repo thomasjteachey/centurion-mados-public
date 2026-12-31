@@ -444,8 +444,10 @@ void PlaceWorld(C3Vector* position) {
     }
 }
 
-// From the front and a little above, far enough back for all three to fit into the part of the screen that is free. It
-// arrives there from further away and from one side.
+// From the front and a little above, far enough back for all three to fit into the part of the screen that is free, from
+// the ground to what is written above the tallest of them. It arrives there from further away and from one side. Nothing
+// is asked what may be in the way: the realm only takes places with a clear view, and the pedestals themselves would be,
+// their collision is a cone of seven yards.
 void PlaceCamera(CGCamera* camera) {
     CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
 
@@ -458,9 +460,12 @@ void PlaceCamera(CGCamera* camera) {
     }
 
     constexpr float NEAREST = 11.0f;        // yards
+    constexpr float FARTHEST = 14.0f;
+    constexpr float CLEAR = 19.0f;          // SpotOf in the realm's BattlegroundPodium.cpp
     constexpr float HALF_WIDTH = 5.4f;      // what has to be seen of it
-    constexpr float EYE = 2.9f;             // above the ground
-    constexpr float AIM = 2.1f;
+    constexpr float HALF_HEIGHT = 3.9f;
+    constexpr float EYE = 3.1f;             // above the ground
+    constexpr float AIM = 2.6f;
     constexpr float ARRIVAL_MS = 6000.0f;
 
     float part = 1.0f - expf(-4.0f * std::clamp(frame->m_elapsedSec, 0.0f, 0.25f));
@@ -469,21 +474,16 @@ void PlaceCamera(CGCamera* camera) {
 
     const CRect& view = frame->m_viewportDDC;
     float aspect = view.maxY > view.minY ? (view.maxX - view.minX) / (view.maxY - view.minY) : 1.0f;
-    float across = tanf(0.5f * camera->FOV() / sqrtf(1.0f + aspect * aspect)) * aspect;     // the angle is the diagonal's
+    float up = tanf(0.5f * camera->FOV() / sqrtf(1.0f + aspect * aspect));      // the angle is the diagonal's
+    float across = up * aspect;
     float left = 1.0f - std::min((s_ready ? FrameTime::s_curTimeMs - s_since : 0) / ARRIVAL_MS, 1.0f);
     float ahead = left * left * left;
-    float distance = std::max(NEAREST, HALF_WIDTH / (s_half * across)) + 6.0f * ahead;
+    float distance = std::clamp(std::max(HALF_WIDTH / (s_half * across), HALF_HEIGHT / up), NEAREST, FARTHEST);
+    distance += (CLEAR - distance) * ahead;
     float from = s_scene.facing + 0.5f * ahead;
     const C3Vector& spot = s_scene.spot;
     C3Vector eye(spot.x + distance * cosf(from), spot.y + distance * sinf(from), spot.z + EYE + 1.5f * ahead);
     C3Vector middle(spot.x, spot.y, spot.z + AIM);
-    C3Vector hit;
-    float fraction = 1.0f;
-
-    if (World::Intersect(middle, eye, &hit, &fraction, 0x100171, nullptr)) {
-        float reach = std::max(fraction - 0.05f, 0.3f);
-        eye = C3Vector(middle.x + (eye.x - middle.x) * reach, middle.y + (eye.y - middle.y) * reach, middle.z + (eye.z - middle.z) * reach);
-    }
 
     // To see it further right the camera turns left.
     float turn = atanf(s_middle * across);

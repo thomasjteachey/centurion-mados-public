@@ -15,8 +15,12 @@
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
+#include "Engine/Source/Os/TimeManager.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
+#include "WoW/Source/Object/CMovementStatus.h"
+#include "WoW/Source/Object/CPlayerMoveEvent.h"
+#include "WoW/Source/Object/ObjectClient/Corpse_C.h"
 #include "WoW/Source/Object/ObjectClient/Missile_C.h"
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
@@ -25,6 +29,7 @@
 #include "WoW/Source/Object/Unit.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/UIUtil/Camera.h"
+#include "WoW/Source/UIUtil/InputControl.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/WorldClient/Map.h"
@@ -120,8 +125,29 @@ struct Blow {
     uint32_t time;
 };
 
+// The way of a released spirit to the graveyard. The realm hears at once that it is there (or the next resurrection
+// there would go without it); this client goes when the picture is over, with one loading screen instead of one in the
+// middle of the picture, and the land and the light around the picture stay until then.
+struct Journey {
+    bool held = false;                      // the realm has the player there already
+    bool leaving = false;                   // on the way now: the next movement update goes there
+    uint32_t since = 0;                     // when that began
+    C3Vector position = C3Vector(0.0f, 0.0f, 0.0f);
+    float facing = 0.0f;
+    float pitch = 0.0f;
+    uint32_t flags = 0;
+    uint16_t extraFlags = 0;
+};
+
 CVar* s_killCam;
 State s_state = State::Idle;
+Journey s_journey;
+bool s_asked;                               // the player pressed Release Spirit for this death
+bool s_sentAway;                            // the realm's answer is here
+std::vector<WOWGUID> s_locked;              // who the realm may take away, but not before the picture is over
+bool s_lookKept;                            // the player's own unit still looks as it did in life
+bool s_lookForced;
+std::deque<KitEvent> s_lookKits;            // what it would wear by now
 int32_t s_map = -1;
 
 std::vector<Sample> s_ring;                 // a circle: its vectors keep their memory
@@ -164,6 +190,24 @@ void Why(const char* text) {
 
 bool Enabled() {
     return s_killCam && s_killCam->m_intValue != 0;
+}
+
+bool Showing() {
+    return s_state == State::Waiting || s_state == State::Live || s_state == State::Playing;
+}
+
+bool Spirit(const CGPlayer_C* player) {
+    return (player->m_player->m_playerFlags & 0x10) != 0;
+}
+
+bool Released(const CGPlayer_C* player) {
+    return s_sentAway || s_journey.held || (player->m_unit->m_unitFieldHealth > 0 && Spirit(player));
+}
+
+// A step, turn or autorun that is still held down.
+bool Moving() {
+    const CGInputControl* input = CGInputControl::GetActive();
+    return input && ((input->m_flags & 0x73F0) || (input->m_flags & 0x3) == 0x3);
 }
 
 CGUnit_C* Unit(const WOWGUID& guid) {
@@ -551,17 +595,106 @@ void FadeFlying(float alpha) {
     }
 }
 
-void End(const char* why) {
-    if (s_state != State::Playing) {
-        if (s_state == State::Waiting || s_state == State::Live) {
-            Why(why);
-            s_state = State::Done;
-        }
+// Everybody in the picture stays an object of this client until it is over, whatever leaves the realm's view meanwhile:
+// after a release that is everybody.
+void Lock() {
+    const WOWGUID self = ClntObjMgrGetActivePlayer();
 
+    for (size_t i = 0; i < s_count; i++) {
+        for (const UnitSample& unit : At(i).units) {
+            if (unit.guid != self && std::find(s_locked.begin(), s_locked.end(), unit.guid) == s_locked.end() && Unit(unit.guid)) {
+                ClntObjMgrLockObject(unit.guid);
+                s_locked.push_back(unit.guid);
+            }
+        }
+    }
+}
+
+void Unlock() {
+    for (const WOWGUID& guid : s_locked) {
+        CGUnit_C* unit = Unit(guid);
+
+        if (unit && unit->IsObjectLocked()) {
+            ClntObjMgrUnlockObject(guid, __FILE__, __LINE__);
+        }
+    }
+
+    s_locked.clear();
+}
+
+void GiveLookBack() {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    const std::deque<KitEvent> kits = std::move(s_lookKits);
+    const bool forced = s_lookForced;
+    s_lookKits.clear();
+    s_lookKept = s_lookForced = false;
+
+    if (!player) {
         return;
     }
 
-    Why(why);
+    player->UpdateDisplayInfo(forced);
+
+    for (const KitEvent& event : kits) {
+        SpellRec spell;
+
+        if (!event.spellId || !player->HasAuraBySpellId(event.spellId) || !g_spellDB.GetRecord(event.spellId, &spell)) {
+            continue;
+        }
+
+        if (!player->m_worldModel || !player->m_worldModel->IsLoaded(0, 0)) {
+            player->m_pendingModelAuraSpellId = event.spellId;      // the unit puts it on with its new model
+            continue;
+        }
+
+        PlaySpellVisuaKitData data(&spell, event.kit, event.type);
+        data.m_someGUID = event.someGuid;
+        player->PlaySpellVisualKit(data);
+    }
+
+    CGWorldFrame::UpdateScreenEffect();
+}
+
+void Depart() {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+
+    if (!s_journey.held || s_journey.leaving) {
+        return;
+    }
+
+    if (!player) {
+        s_journey = Journey{};
+        return;
+    }
+
+    s_journey.leaving = true;
+    s_journey.since = FrameTime::s_curTimeMs;
+    CMovementStatus status;
+    status.m_position = s_journey.position;
+    status.m_facing = s_journey.facing;
+    status.m_pitch = s_journey.pitch;
+    status.m_moveFlags = s_journey.flags;
+    status.m_moveExtraFlags = s_journey.extraFlags;
+    // No answer to the realm this time: it had one.
+    player->m_movementData.AddPlayerTeleportEvent(OsGetAsyncTimeMs(), false, 0, status);
+}
+
+void Finish(const char* why) {
+    if (!Showing()) {
+        return;
+    }
+
+    if (why) {
+        Why(why);
+    }
+
+    s_asked = s_sentAway = false;
+
+    if (s_state != State::Playing) {
+        s_state = State::Done;
+        return;
+    }
+
     s_state = State::Done;          // first: PutBack's units are no longer held
     CM2Model::s_poseEpoch = 0;
     DropShots();
@@ -569,6 +702,24 @@ void End(const char* why) {
     FadeFlying(1.0f);
     ClntObjMgrEnumVisibleObjects(&PutBack, nullptr);
     Forget();
+}
+
+// Over. With a spirit still to go to the graveyard, the last picture stands until it is there (a frame).
+void End(const char* why) {
+    if (s_journey.held) {
+        if (!s_journey.leaving) {
+            Why(why);
+            Depart();
+        }
+
+        if (s_state == State::Playing && s_journey.held) {
+            return;
+        }
+
+        why = nullptr;
+    }
+
+    Finish(why);
 }
 
 const Blow* KillingBlow() {
@@ -627,6 +778,11 @@ bool OnRecord(const WOWGUID& killer) {
     return false;
 }
 
+bool CanPlay() {
+    const Blow* blow = KillingBlow();
+    return blow && blow->attacker != ClntObjMgrGetActivePlayer() && Unit(blow->attacker) && s_count >= 2 && OnRecord(blow->attacker);
+}
+
 // Half a second after the death. No killer yet: it asks again in the next frame, and Begin says why there is none.
 void BeginLive() {
     const Blow* blow = KillingBlow();
@@ -665,6 +821,7 @@ void Begin(uint32_t now) {
     }
 
     NameKiller(killer);
+    Lock();
     Why("playing");
     s_state = State::Playing;
     s_start = now;
@@ -687,8 +844,16 @@ void Begin(uint32_t now) {
 // The moment the picture shows. False: it is over.
 bool Moment(uint32_t* time) {
     const uint32_t from = std::max(s_death - kBeforeMs, At(0).time);
-    *time = from + (FrameTime::s_curTimeMs - s_start);
-    return static_cast<int32_t>(*time - (s_death + kAfterMs)) < 0 && static_cast<int32_t>(*time - At(s_count - 1).time) < 0;
+    const uint32_t newest = At(s_count - 1).time;
+    const uint32_t end = static_cast<int32_t>(newest - (s_death + kAfterMs)) < 0 ? newest : s_death + kAfterMs;
+    *time = from + ((s_journey.leaving ? s_journey.since : FrameTime::s_curTimeMs) - s_start);
+
+    if (static_cast<int32_t>(*time - end) < 0) {
+        return true;
+    }
+
+    *time = end - 1;
+    return s_journey.leaving;
 }
 
 bool Bracket(uint32_t time, const Sample** from, const Sample** to, float* t) {
@@ -748,6 +913,11 @@ int32_t Script_KillCam(lua_State* L) {
 
     if (!Enabled()) {
         lua_pushstring(L, "off");
+        return 1;
+    }
+
+    if (s_journey.leaving) {
+        lua_pushstring(L, "done");
         return 1;
     }
 
@@ -859,7 +1029,9 @@ void KillCam::OnDeath(CGUnit_C* unit) {
         return;
     }
 
-    End("died again");
+    Depart();
+    Finish("died again");
+    s_asked = s_sentAway = false;
     s_state = State::Waiting;
     s_death = FrameTime::s_curTimeMs;
     Why("waiting");
@@ -867,10 +1039,36 @@ void KillCam::OnDeath(CGUnit_C* unit) {
 
 void KillCam::Leave() {
     GiveCameraBack();
-    End("left the world");
+    s_journey = Journey{};
+    Finish("left the world");
+    Unlock();
+    s_lookKits.clear();
+    s_lookKept = s_lookForced = false;
     s_state = State::Idle;
     s_map = -1;
     Free();
+}
+
+void KillCam::Idle() {
+    // A lost step would leave the spirit in the wrong place: ask again.
+    if (s_journey.leaving && FrameTime::s_curTimeMs - s_journey.since > 3000) {
+        s_journey.leaving = false;
+        Depart();
+    }
+
+    if (Showing()) {
+        return;
+    }
+
+    Depart();
+
+    if (!s_locked.empty()) {
+        Unlock();
+    }
+
+    if (s_lookKept) {
+        GiveLookBack();
+    }
 }
 
 void KillCam::Frame() {
@@ -878,27 +1076,61 @@ void KillCam::Frame() {
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     const int32_t map = World::QueryMapId();
 
-    if (!Enabled() || !player || map != s_map) {
-        End("off, or another world");
+    if (!player || map != s_map) {
+        s_journey = Journey{};
+        Finish("another world");
         s_state = State::Idle;
         s_map = map;
         Free();
         return;
     }
 
+    if (!Enabled()) {
+        End("off");
+
+        if (s_state != State::Playing) {
+            s_state = State::Idle;
+            Free();
+        }
+
+        return;
+    }
+
     const uint32_t now = FrameTime::s_curTimeMs;
+    const bool raised = player->m_unit->m_unitFieldHealth > 0 && !Spirit(player);
 
     if (s_state == State::Playing) {
         uint32_t time;
 
-        // A released spirit has 1 health, one who was raised more.
-        if (player->m_unit->m_unitFieldHealth > 0) {
-            End("released or raised");
+        if (s_journey.leaving) {
+            return;
+        }
+
+        if (raised) {
+            End("raised");
+        } else if (Released(player) && Moving()) {
+            End("moved");
         } else if (!Moment(&time)) {
             End("over");
         }
 
         return;
+    }
+
+    if (Showing()) {
+        if (raised) {
+            End("raised");
+        } else if (Released(player)) {
+            // Released within the first second: what comes from now on is no longer the death. The picture has what
+            // was taken until here.
+            if (Moving()) {
+                End("moved");
+            } else if (now - s_death >= kLiveMs) {
+                Begin(now);
+            }
+
+            return;
+        }
     }
 
     if (player->m_unit->m_unitFieldHealth > 0) {
@@ -1077,11 +1309,26 @@ void KillCam::PlaceWorld() {
 }
 
 int32_t KillCam::Pose(CGObject_C* object, int32_t visible) {
-    if ((s_state != State::Playing && s_state != State::Live) || !(object->m_obj->m_type & TYPEMASK_UNIT)) {
+    if (!Showing()) {
+        return visible;
+    }
+
+    // What a released spirit leaves behind lies where the picture has its body still falling.
+    if (object->m_obj->m_type & TYPEMASK_CORPSE) {
+        const CGCorpse_C* corpse = static_cast<CGCorpse_C*>(object);
+        return s_state != State::Waiting && corpse->m_corpse->m_corpseFieldOwner == ClntObjMgrGetActivePlayer() ? 0 : visible;
+    }
+
+    if (!(object->m_obj->m_type & TYPEMASK_UNIT)) {
         return visible;
     }
 
     CGUnit_C* unit = static_cast<CGUnit_C*>(object);
+
+    if (s_state == State::Waiting) {
+        // The spirit has got up already, and is not to be seen beside its corpse.
+        return unit->m_unit->m_unitFieldHealth > 0 && unit->m_obj->m_guid == ClntObjMgrGetActivePlayer() ? 0 : visible;
+    }
 
     if (s_state == State::Live) {
         // The player's own camera may be inside their head, where their body is not drawn: from over there it is.
@@ -1157,6 +1404,17 @@ bool KillCam::OnVisualKit(CGObject_C* object, const PlaySpellVisuaKitData& data)
         return false;
     }
 
+    // The spirit's glow: not on the body in the picture.
+    if (data.m_kitType == 2 && data.m_spellRec && KeepsLook(object, false)) {
+        KitEvent glow{};
+        glow.spellId = static_cast<int32_t>(data.m_spellRec->m_id);
+        glow.kit = data.m_impactVisualKit;
+        glow.type = data.m_kitType;
+        glow.someGuid = data.m_someGUID;
+        s_lookKits.push_back(glow);
+        return true;
+    }
+
     // Casts, impacts and what lands on the ground. What stays until it is taken away again (auras, 2; hands that glow
     // through a cast, 4; loops, 7) is neither held back nor started a second time.
     const bool once = data.m_kitType != 2 && data.m_kitType != 4 && data.m_kitType != 7;
@@ -1198,13 +1456,84 @@ bool KillCam::OnVisualKit(CGObject_C* object, const PlaySpellVisuaKitData& data)
     return false;
 }
 
+bool KillCam::KeepsLook(const CGObject_C* object, bool forced) {
+    if (!Showing() || object->m_obj->m_guid != ClntObjMgrGetActivePlayer() || !Released(static_cast<const CGPlayer_C*>(object))) {
+        return false;
+    }
+
+    s_lookKept = true;
+    s_lookForced = s_lookForced || forced;
+    return true;
+}
+
 void KillCam::Stop() {
-    End("something else is shown");
+    Depart();
+    Finish("something else is shown");
+}
+
+void KillCam::OnRelease() {
+    s_asked = Showing();
 }
 
 void KillCam::OnMove() {
-    // Not before it is on screen: the last presses of the fight are no answer to it.
-    if (s_state == State::Playing || s_state == State::Live) {
+    const CGPlayer_C* player = Showing() ? ClntObjMgrGetActivePlayerObj() : nullptr;
+
+    // The dead cannot move: only a spirit's step is an answer to the picture.
+    if (player && (s_asked || Released(player))) {
         End("moved");
     }
+}
+
+void KillCam::OnSentAway(const CGUnit_C* unit) {
+    if (Showing() && unit->m_obj->m_guid == ClntObjMgrGetActivePlayer()) {
+        s_sentAway = true;
+    }
+}
+
+bool KillCam::HoldTeleport(const CGUnit_C* unit, const CPlayerMoveEvent& event) {
+    if (unit->m_obj->m_guid != ClntObjMgrGetActivePlayer()) {
+        return false;
+    }
+
+    if (s_journey.held) {
+        // Its own, or the realm has sent the player elsewhere in the meantime. Off they go.
+        const bool own = s_journey.leaving;
+        s_journey = Journey{};
+
+        if (!own || s_state == State::Playing) {
+            Finish(own ? nullptr : "sent elsewhere");
+        }
+
+        return false;
+    }
+
+    if (!Showing()) {
+        return false;
+    }
+
+    const CGPlayer_C* player = static_cast<const CGPlayer_C*>(unit);
+    const bool raised = player->m_unit->m_unitFieldHealth > 0 && !Spirit(player);
+
+    if (raised || event.m_transportGuid || Moving() || (s_state != State::Playing && !CanPlay())) {
+        Finish(raised ? "raised" : Moving() ? "moved" : "nothing to show");
+        return false;
+    }
+
+    s_journey.held = true;
+    s_journey.position = event.m_position;
+    s_journey.facing = event.m_facing;
+    s_journey.pitch = event.m_pitch;
+    s_journey.flags = event.m_moveFlags;
+    s_journey.extraFlags = event.m_moveExtraFlags;
+    Lock();
+    return true;
+}
+
+bool KillCam::Away(const WOWGUID& guid, C3Vector* position) {
+    if (!s_journey.held || guid != ClntObjMgrGetActivePlayer()) {
+        return false;
+    }
+
+    *position = s_journey.position;
+    return true;
 }
