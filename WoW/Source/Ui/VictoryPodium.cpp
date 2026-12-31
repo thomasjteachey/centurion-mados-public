@@ -47,6 +47,8 @@ struct Place {
     uint8_t classId;
     uint8_t reason;
     uint32_t value;
+    uint8_t title;      // 0: none, or a server that knows of none
+    float head;         // above their feet, the highest it has been: a bow does not take what is written there along
 };
 
 struct Packet {
@@ -148,6 +150,12 @@ bool ReadScene(CDataStore* msg, Scene& scene) {
         scene.packets.push_back(std::move(packet));
     }
 
+    for (Place& place : scene.places) {
+        if (msg->m_read < msg->m_size) {
+            msg->Get(place.title);
+        }
+    }
+
     return msg->m_read <= msg->m_size && !scene.places.empty() && scene.places.size() <= MAX_PLACES && scene.places.size() == count && scene.packets.size() == packets;
 }
 
@@ -246,7 +254,8 @@ int32_t Script_GetPlace(lua_State* L) {
     lua_pushstring(L, chrClass ? chrClass->m_filename : "");
     lua_pushnumber(L, place.reason);
     lua_pushnumber(L, place.value);
-    return 4;
+    lua_pushnumber(L, place.title);
+    return 5;
 }
 
 int32_t Script_Show(lua_State* L) {
@@ -267,12 +276,25 @@ int32_t Script_SetView(lua_State* L) {
     return 0;
 }
 
-int32_t Script_GetAnchor(lua_State* L) {
-    CGUnit_C* winner = Winner(PlaceArgument(L));
+// Where that is on the screen, 0 to 1. Nothing when it is not there.
+int32_t PushOnScreen(lua_State* L, const C3Vector& position) {
     CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
     CRect rect = {};
+    C3Vector screen;
 
-    if (!winner || !frame || !frame->GetRect(&rect) || rect.maxX <= rect.minX || rect.maxY <= rect.minY) {
+    if (!frame || !frame->GetRect(&rect) || rect.maxX <= rect.minX || rect.maxY <= rect.minY || !frame->GetScreenCoordinates(position, &screen, nullptr, true)) {
+        return 0;
+    }
+
+    lua_pushnumber(L, screen.x / (rect.maxX - rect.minX));
+    lua_pushnumber(L, screen.y / (rect.maxY - rect.minY));
+    return 2;
+}
+
+int32_t Script_GetAnchor(lua_State* L) {
+    CGUnit_C* winner = Winner(PlaceArgument(L));
+
+    if (!winner) {
         return 0;
     }
 
@@ -281,15 +303,30 @@ int32_t Script_GetAnchor(lua_State* L) {
     C3Vector edge = winner->GetPosition();
     edge.x += FRONT * cosf(s_scene.facing);
     edge.y += FRONT * sinf(s_scene.facing);
-    C3Vector screen;
+    return PushOnScreen(L, edge);
+}
 
-    if (!frame->GetScreenCoordinates(edge, &screen, nullptr, true)) {
+int32_t Script_GetHead(lua_State* L) {
+    int32_t index = PlaceArgument(L);
+    CGUnit_C* winner = Winner(index);
+
+    if (!winner) {
         return 0;
     }
 
-    lua_pushnumber(L, screen.x / (rect.maxX - rect.minX));
-    lua_pushnumber(L, screen.y / (rect.maxY - rect.minY));
-    return 2;
+    constexpr float ABOVE = 0.25f;
+    C3Vector head = winner->GetPosition();
+
+    if (winner->m_worldModel && winner->m_worldModel->IsLoaded(0, 0)) {
+        s_scene.places[index].head = std::max(s_scene.places[index].head, winner->GetNamePosition().z - head.z);
+    }
+
+    if (s_scene.places[index].head <= 0.0f) {
+        return 0;
+    }
+
+    head.z += s_scene.places[index].head + ABOVE;
+    return PushOnScreen(L, head);
 }
 
 int32_t Script_Emote(lua_State* L) {
@@ -478,6 +515,7 @@ void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("CenturionPodium_IsReady", &Script_IsReady);
     FrameScript_RegisterFunction("CenturionPodium_SetView", &Script_SetView);
     FrameScript_RegisterFunction("CenturionPodium_GetAnchor", &Script_GetAnchor);
+    FrameScript_RegisterFunction("CenturionPodium_GetHead", &Script_GetHead);
     FrameScript_RegisterFunction("CenturionPodium_Emote", &Script_Emote);
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQAVictoryPodium", &Script_QaVictoryPodium);
@@ -491,6 +529,7 @@ void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("CenturionPodium_IsReady");
     FrameScript_UnregisterFunction("CenturionPodium_SetView");
     FrameScript_UnregisterFunction("CenturionPodium_GetAnchor");
+    FrameScript_UnregisterFunction("CenturionPodium_GetHead");
     FrameScript_UnregisterFunction("CenturionPodium_Emote");
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_UnregisterFunction("MadosQAVictoryPodium");
