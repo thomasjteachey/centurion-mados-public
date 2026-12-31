@@ -37,6 +37,7 @@
 #include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
 #include "WoW/Source/Game/ViolenceLevels.h"
 #include "WoW/Source/DB/Rec/SpellMissileRec.h"
+#include "WoW/Source/Object/ObjectClient/MissilePath.h"
 #include "WoW/Source/Object/ObjectClient/UnitCombat_C.h"
 #include "WoW/Source/Object/WGUID.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
@@ -2079,6 +2080,8 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
         points.SetCount(valid);
     }
 
+    MissilePath::Data missilePath; // Centurion: the way the missile takes over the ground
+    bool hasMissilePath = missilePath.Read(msg);
     SpellRec spell;
 
     if (!g_spellDB.GetRecord(this->m_data.m_spellId, &spell)) {
@@ -2359,6 +2362,8 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
                     CMissile::AdjustAllMissileTrajectoryDurations(this->m_data.m_castCount, delay);
                 }
             } else {
+                this->m_data.m_missilePath = hasMissilePath ? &missilePath : nullptr;
+
                 if (spell.m_attributesExD & 0x40000) {
                     LaunchMissileVisual(hits, misses, unit, &spell, visual, ammoDisplayId, ammoInventoryType, &this->m_data, missReasons, reflectResults, delay);
 
@@ -2374,6 +2379,8 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
 
                     CreateMissilesForTargetPoints(points, unit, &spell, visual, ammoDisplayId, ammoInventoryType, &this->m_data, delay);
                 }
+
+                this->m_data.m_missilePath = nullptr;
 
                 if (visual->m_hasMissile && (!castKit || castKit->m_animID <= 0)) {
                     unit->ReleaseMissiles();

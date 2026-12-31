@@ -18,6 +18,10 @@ class CMissileCollision;
 class CM2Model;
 struct SimpleScriptIO;
 
+namespace MissilePath {
+    struct Data;
+}
+
 struct MissileCollisionData {
     /* 0000 */ WOWGUID m_casterGuid;
     /* 0008 */ uint8_t m_castID;
@@ -52,6 +56,7 @@ class CMissile {
     static void ScriptManagerCallback(uint32_t event);
     static void StartFizzling(WOWGUID caster, uint8_t castID, uint32_t spellID);
     static void UpdateAttachments(WOWGUID guid);
+    static void RegisterScripts();
 
     /* 0000 */ WOWGUID m_casterGuid;
     /* 0008 */ WOWGUID m_targetGuid;
@@ -121,6 +126,8 @@ class CMissile {
     /* 01A0 */ C3Vector m_lastTransportPos;
     /* 01AC */ ChaserState m_transportOffset;
     /* 01C4 */ uint32_t unused_01C4;
+    TSGrowableArray<float> m_pathHeights; // Centurion: see MissilePath.h; empty: it flies the stock way
+    float m_pathStep;
 
     void AdjustTrajectoryDuration(uint32_t duration);
     void ApplyMotionScriptFunctionRotationAndScale(const SimpleScriptIO& io, C44Matrix& matrix);
@@ -160,6 +167,7 @@ class CMissile {
     void InstallMotionScriptFunction(int32_t motionId);
     void CalcPosition(int32_t advance);
     void DeleteSelf();
+    void SetPath(const MissilePath::Data& path);
 };
 
 #endif
