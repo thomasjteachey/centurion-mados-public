@@ -117,6 +117,10 @@ bool CharacterFightGround::Look(uint32_t milliseconds) {
     return true;
 }
 
+int32_t CharacterFightGround::Size() {
+    return static_cast<int32_t>(s_open.size());
+}
+
 bool CharacterFightGround::Enough() {
     return s_open.size() > 300;
 }

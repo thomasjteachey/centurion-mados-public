@@ -19,7 +19,7 @@
 --   * Edit Mode is Centurion's (CenturionEditMode.lua);
 --   * the art and the two sounds are drawn by tc-lplus clientedits/mados/build_button_visuals_art.py.
 --
--- Options: Interface > Game > Action Bars "Show Numbers for Cooldowns"; Interface > Game > Combat
+-- Options: Interface > Action Bars "Show Numbers for Cooldowns"; Interface > Combat
 -- "Loss of Control Alerts" and "Spell Alert Opacity".
 
 local Art = CenturionButtonVisualsArt;

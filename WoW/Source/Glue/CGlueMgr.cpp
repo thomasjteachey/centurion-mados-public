@@ -1151,6 +1151,11 @@ int32_t CGlueMgr::Idle(const void* data, void* param) {
 
     CKBPage::UpdateLoadingQueue();
 
+    // Claude FIGHT: while the player types the password.
+    if (!CGlueMgr::m_suspended && !SStrCmpI(CGlueMgr::m_currentScreen, "login", STORM_MAX_STR)) {
+        CharacterFight::Ahead();
+    }
+
     if (CGlueMgr::m_idleState == IDLE_NONE) {
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
         if (!std::strcmp(CGlueMgr::m_currentScreen, "login") && CGlueMgr::m_scandllOkayToLogIn

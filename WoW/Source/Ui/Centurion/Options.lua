@@ -667,8 +667,9 @@ O.Section(names, "tags"):CVarCheck("CenturionNameTagsCheck", "centurionNameTags"
 
 -- ------------------------------------------------------------------ Display
 local display = UseStock(InterfaceOptionsDisplayPanel, "Which windows, frames and effects you see.")
--- character: ExpandedCharacterPane.lua adds the WoW Forever window. sprays: CenturionSprays.lua, on a realm that has them
-O.Slots(display, { { "editMode", 0 }, { "character", 1 }, { "bags", 2 }, { "screen", 2 }, { "sprays", 0 } })
+-- character: ExpandedCharacterPane.lua adds the WoW Forever window. paint: CenturionGearPaint.lua. sprays: CenturionSprays.lua, on a
+-- realm that has them
+O.Slots(display, { { "editMode", 0 }, { "character", 1 }, { "bags", 2 }, { "screen", 2 }, { "paint", 0 }, { "sprays", 0 } })
 O.home = display -- where a module puts a setting that has no better page
 do
     local section = O.Section(display, "editMode")

@@ -1,0 +1,68 @@
+#version 450
+// Centurion: Balin's Tomb's fog of war (hd/VulkanWarFog.cpp). The mask is a map seen from above, one texel
+// a grid cell: 1 where the party sees now, 0.5 where somebody has been, 0 where nobody ever was. Every
+// pixel looks up the cell its surface stands in.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rgba8, set = 0, binding = 0) uniform image2D frame;
+layout(set = 0, binding = 1) uniform sampler2D depthTex;
+layout(set = 0, binding = 2) uniform sampler2D mask;
+layout(push_constant) uniform Params {
+    vec4 rot0;        // the camera's axes in the world; rot0.w, rot1.w: the camera's x and y
+    vec4 rot1;
+    vec4 rot2;        // rot2.w: how much light the explored ground keeps
+    vec4 projection;  // xx, yy, and the two centre shifts
+    vec4 depth;       // zz, wz, and the depth range the world was drawn with
+    vec4 viewport;    // the world's place on the frame: origin and scale, both in frame widths/heights
+    vec4 grid;        // the mask's corner (x of its first row, y of its first column), 1 / its size in yards
+} params;
+
+float cubicMask(vec2 uv) {
+    // A cubic B-spline in four bilinear taps: the cells' corners do not show.
+    vec2 size = vec2(textureSize(mask, 0));
+    vec2 at = uv * size - 0.5;
+    vec2 base = floor(at);
+    vec2 f = at - base;
+    vec2 g = 1.0 - f;
+    vec2 w0 = g * g * g / 6.0;
+    vec2 w1 = 2.0 / 3.0 - 0.5 * f * f * (2.0 - f);
+    vec2 w2 = 2.0 / 3.0 - 0.5 * g * g * (2.0 - g);
+    vec2 w3 = f * f * f / 6.0;
+    vec2 s0 = w0 + w1;
+    vec2 s1 = w2 + w3;
+    vec2 t0 = (base - 0.5 + w1 / s0) / size;
+    vec2 t1 = (base + 1.5 + w3 / s1) / size;
+    return s0.y * (s0.x * textureLod(mask, t0, 0.0).r + s1.x * textureLod(mask, vec2(t1.x, t0.y), 0.0).r)
+         + s1.y * (s0.x * textureLod(mask, vec2(t0.x, t1.y), 0.0).r + s1.x * textureLod(mask, t1, 0.0).r);
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 extent = imageSize(frame);
+    if (any(greaterThanEqual(pixel, extent))) return;
+
+    vec2 full = (vec2(pixel) + 0.5) / vec2(extent);
+    vec2 uv = (full - params.viewport.xy) * params.viewport.zw;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
+
+    float raw = textureLod(depthTex, full, 0.0).r;
+    float light = 0.0;
+    if (raw < 0.99999) {
+        float z = clamp((raw - params.depth.z) / max(params.depth.w - params.depth.z, 1e-4), 0.0, 1.0);
+        float below = z - params.depth.x;
+        float distance = abs(params.depth.y / (abs(below) < 1e-7 ? 1e-7 : below));
+        vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+        vec3 ray = vec3((ndc - params.projection.zw) / params.projection.xy, 1.0) * distance;
+        vec2 world = vec2(params.rot0.w, params.rot1.w)
+            + ray.x * params.rot0.xy + ray.y * params.rot1.xy + ray.z * params.rot2.xy;
+        // Rows run north (x grows), columns run east (y shrinks).
+        vec2 at = vec2(params.grid.y - world.y, world.x - params.grid.x) * params.grid.zw;
+        if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) {
+            float seen = cubicMask(at);
+            light = seen < 0.5 ? smoothstep(0.0, 1.0, seen * 2.0) * params.rot2.w
+                               : mix(params.rot2.w, 1.0, smoothstep(0.0, 1.0, seen * 2.0 - 1.0));
+        }
+    }
+    if (light >= 1.0) return;
+    vec4 scene = imageLoad(frame, pixel);
+    imageStore(frame, pixel, vec4(scene.rgb * light, scene.a));
+}

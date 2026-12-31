@@ -3,9 +3,11 @@
 
 #include <cstdint>
 
+class C3Vector;
 class CGCamera;
 class CGObject_C;
 class CGUnit_C;
+class CPlayerMoveEvent;
 class PlaySpellVisuaKitData;
 struct WOWGUID;
 
@@ -13,14 +15,17 @@ struct WOWGUID;
 // 0 = off).
 //
 // While it is on, the client keeps about five seconds of how every unit near the player was drawn: one matrix per
-// bone, the place, the missiles in flight and the spell effects that started. At the death the camera goes behind
-// the killer at once, shows the body fall for a second, and then draws the same units with those poses again. Only what this client had already been
-// told is in there, so nobody who was hidden from it can show up.
+// bone, the place, the missiles in flight and the spell effects that started. Half a second after the death the camera
+// goes behind the killer, shows the body fall, and then draws the same units with those poses again. Only what this
+// client had already been told is in there, so nobody who was hidden from it can show up.
 //
 // Nothing of the game itself stops or changes: units keep their real places (GetPosition), packets are handled as
-// ever, and it ends at once when the player releases, presses Escape, is raised or offered a resurrection. Moving
-// does not end it. The button and the
-// words on screen are CenturionKillCam.lua.
+// ever, and the usual death popup is up as it always is. Releasing does not end it, moving after that does; so do Escape,
+// being raised and an offer to resurrect. The words on screen are CenturionKillCam.lua.
+//
+// A release sends the player to the graveyard, away from the picture. The realm is told at once that the player is
+// there, but this client goes only when the picture is over (HoldTeleport); until then whoever is in the picture stays an
+// object of the client, and the player's own unit keeps the look it died with.
 namespace KillCam {
     void RegisterCVars();
     void RegisterScripts();
@@ -29,6 +34,9 @@ namespace KillCam {
     void OnBlow(const WOWGUID& victim, const WOWGUID& attacker, int32_t overkill);
     void OnDeath(CGUnit_C* unit);
 
+    // Every idle tick, not while drawing: units and looks that were kept for a picture go.
+    void Idle();
+
     // CGWorldFrame::OnWorldUpdate, in this order. Frame: before the camera moves; takes the last frame's poses.
     void Frame();
     void PlaceCamera(CGCamera* camera);
@@ -36,6 +44,19 @@ namespace KillCam {
 
     // Something else takes the screen (Play of the Game): it is over, or does not begin any more for this death.
     void Stop();
+    // Release Spirit was pressed.
+    void OnRelease();
+    // A movement key, both mouse buttons or the stick went down: it is over if the player has released.
+    void OnMove();
+
+    // The realm sends a unit somewhere else on this map: the packet is here, then its turn in the movement queue. True:
+    // answer the realm, but stay; the same event comes again when the picture is over.
+    void OnSentAway(const CGUnit_C* unit);
+    bool HoldTeleport(const CGUnit_C* unit, const CPlayerMoveEvent& event);
+    // Where the player is to the realm, while this client has not gone there. False: where its unit is.
+    bool Away(const WOWGUID& guid, C3Vector* position);
+    // True while the player's unit must not turn into a spirit (glow, wisp, grey world): it does once the picture is over.
+    bool KeepsLook(const CGObject_C* object, bool forced);
 
     // Before the map and its units go: another map, back to the character list, or graphics packs switched in the world.
     void Leave();

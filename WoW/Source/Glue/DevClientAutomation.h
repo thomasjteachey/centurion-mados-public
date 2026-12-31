@@ -60,6 +60,20 @@ namespace DevClientAutomation {
 
     inline void StartLogin() {
         if (s_loginRequested) return;
+        // MADOS_DEV_LOGIN_AFTER: the seconds somebody takes to type a password. Two pictures of the login screen are taken
+        // meanwhile, after a third and after two thirds.
+        static const uint32_t s_seen = OsGetAsyncTimeMs();
+        static uint32_t s_pictures = 0;
+        const char* after = std::getenv("MADOS_DEV_LOGIN_AFTER");
+        const uint32_t wait = after ? static_cast<uint32_t>(std::atoi(after)) * 1000u : 0;
+        const uint32_t seen = OsGetAsyncTimeMs() - s_seen;
+        if (seen < wait) {
+            if (s_pictures < 2 && seen > wait * (s_pictures + 1) / 3) {
+                s_pictures++;
+                FrameScript_Execute("Screenshot()", "DevLogin", nullptr);
+            }
+            return;
+        }
         s_loginRequested = true;
         const char* account = std::getenv("MADOS_DEV_BENCHMARK_ACCOUNT");
         if (!account || std::strncmp(account, "MADOSQA", 7) || std::strlen(account) > 16) return;
@@ -138,12 +152,13 @@ namespace DevClientAutomation {
         return 0;
     }
 
-    // DevCharacterScreen([screen, battleground]): sets the character screen's options (see CharacterRoster::Choose) and
+    // DevCharacterScreen([screen, battleground, field of the fight]): sets the character screen's options (see CharacterRoster::Choose) and
     // shows them at once. Returns how many of the group stand there.
     inline int32_t Script_DevCharacterScreen(lua_State* L) {
         if (lua_isnumber(L, 1)) {
             CVar::Lookup("characterGroup")->Set(lua_tolstring(L, 1, nullptr), true, false, false, true);
             CVar::Lookup("characterPlace")->Set(lua_isnumber(L, 2) ? lua_tolstring(L, 2, nullptr) : "0", true, false, false, true);
+            if (lua_isnumber(L, 3)) CVar::Lookup("characterFight")->Set(lua_tolstring(L, 3, nullptr), true, false, false, true);
             CharacterRoster::Reset();
             CharacterRoster::Choose();
             FrameScript_Execute("CharacterSelect_SelectCharacter(CharacterSelect.selectedIndex, 1)", "DevCharacterScreen", nullptr);
@@ -152,13 +167,19 @@ namespace DevClientAutomation {
         return 1;
     }
 
-    // DevCharacterFight(): what has happened in the fight behind the character screen (CharacterFight::Report).
+    // DevCharacterFight(): what has happened in the fight behind the character screen (CharacterFight::Report). With an away,
+    // an angle and a height the camera looks at the whole field from there (CharacterFight::Overlook), with 0 no longer.
     inline int32_t Script_DevCharacterFight(lua_State* L) {
+        if (lua_gettop(L) > 0) {
+            CharacterFight::Overlook(static_cast<float>(lua_tonumber(L, 1)), static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)));
+        }
+
         lua_pushstring(L, CharacterFight::Report());
         return 1;
     }
 
-    // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out.
+    // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out,
+    // with 2 every time it has.
     inline bool s_backRequested = false;
     inline bool GlueScriptWaits() {
         return std::getenv("MADOS_DEV_GLUE_SCRIPT") && std::getenv("MADOS_DEV_GLUE_AFTER_WORLD") && !s_backRequested;
@@ -174,7 +195,7 @@ namespace DevClientAutomation {
 
     inline void OnCharacterList() {
         if (s_loginStarted && s_worldRequested && GlueScriptWaits()) {
-            s_backRequested = true;
+            s_backRequested = std::strcmp(std::getenv("MADOS_DEV_GLUE_AFTER_WORLD"), "2") != 0;
             StartGlueScript();
             return;
         }

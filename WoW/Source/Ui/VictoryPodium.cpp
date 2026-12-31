@@ -47,6 +47,8 @@ struct Place {
     uint8_t classId;
     uint8_t reason;
     uint32_t value;
+    uint8_t title;      // 0: none, or a server that knows of none
+    float head;         // above their feet, the highest it has been: a bow does not take what is written there along
 };
 
 struct Packet {
@@ -148,6 +150,12 @@ bool ReadScene(CDataStore* msg, Scene& scene) {
         scene.packets.push_back(std::move(packet));
     }
 
+    for (Place& place : scene.places) {
+        if (msg->m_read < msg->m_size) {
+            msg->Get(place.title);
+        }
+    }
+
     return msg->m_read <= msg->m_size && !scene.places.empty() && scene.places.size() <= MAX_PLACES && scene.places.size() == count && scene.packets.size() == packets;
 }
 
@@ -246,7 +254,8 @@ int32_t Script_GetPlace(lua_State* L) {
     lua_pushstring(L, chrClass ? chrClass->m_filename : "");
     lua_pushnumber(L, place.reason);
     lua_pushnumber(L, place.value);
-    return 4;
+    lua_pushnumber(L, place.title);
+    return 5;
 }
 
 int32_t Script_Show(lua_State* L) {
@@ -267,12 +276,25 @@ int32_t Script_SetView(lua_State* L) {
     return 0;
 }
 
-int32_t Script_GetAnchor(lua_State* L) {
-    CGUnit_C* winner = Winner(PlaceArgument(L));
+// Where that is on the screen, 0 to 1. Nothing when it is not there.
+int32_t PushOnScreen(lua_State* L, const C3Vector& position) {
     CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
     CRect rect = {};
+    C3Vector screen;
 
-    if (!winner || !frame || !frame->GetRect(&rect) || rect.maxX <= rect.minX || rect.maxY <= rect.minY) {
+    if (!frame || !frame->GetRect(&rect) || rect.maxX <= rect.minX || rect.maxY <= rect.minY || !frame->GetScreenCoordinates(position, &screen, nullptr, true)) {
+        return 0;
+    }
+
+    lua_pushnumber(L, screen.x / (rect.maxX - rect.minX));
+    lua_pushnumber(L, screen.y / (rect.maxY - rect.minY));
+    return 2;
+}
+
+int32_t Script_GetAnchor(lua_State* L) {
+    CGUnit_C* winner = Winner(PlaceArgument(L));
+
+    if (!winner) {
         return 0;
     }
 
@@ -281,15 +303,30 @@ int32_t Script_GetAnchor(lua_State* L) {
     C3Vector edge = winner->GetPosition();
     edge.x += FRONT * cosf(s_scene.facing);
     edge.y += FRONT * sinf(s_scene.facing);
-    C3Vector screen;
+    return PushOnScreen(L, edge);
+}
 
-    if (!frame->GetScreenCoordinates(edge, &screen, nullptr, true)) {
+int32_t Script_GetHead(lua_State* L) {
+    int32_t index = PlaceArgument(L);
+    CGUnit_C* winner = Winner(index);
+
+    if (!winner) {
         return 0;
     }
 
-    lua_pushnumber(L, screen.x / (rect.maxX - rect.minX));
-    lua_pushnumber(L, screen.y / (rect.maxY - rect.minY));
-    return 2;
+    constexpr float ABOVE = 0.25f;
+    C3Vector head = winner->GetPosition();
+
+    if (winner->m_worldModel && winner->m_worldModel->IsLoaded(0, 0)) {
+        s_scene.places[index].head = std::max(s_scene.places[index].head, winner->GetNamePosition().z - head.z);
+    }
+
+    if (s_scene.places[index].head <= 0.0f) {
+        return 0;
+    }
+
+    head.z += s_scene.places[index].head + ABOVE;
+    return PushOnScreen(L, head);
 }
 
 int32_t Script_Emote(lua_State* L) {
@@ -407,8 +444,10 @@ void PlaceWorld(C3Vector* position) {
     }
 }
 
-// From the front and a little above, far enough back for all three to fit into the part of the screen that is free. It
-// arrives there from further away and from one side.
+// From the front and a little above, far enough back for all three to fit into the part of the screen that is free, from
+// the ground to what is written above the tallest of them. It arrives there from further away and from one side. Nothing
+// is asked what may be in the way: the realm only takes places with a clear view, and the pedestals themselves would be,
+// their collision is a cone of seven yards.
 void PlaceCamera(CGCamera* camera) {
     CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
 
@@ -421,9 +460,12 @@ void PlaceCamera(CGCamera* camera) {
     }
 
     constexpr float NEAREST = 11.0f;        // yards
+    constexpr float FARTHEST = 14.0f;
+    constexpr float CLEAR = 19.0f;          // SpotOf in the realm's BattlegroundPodium.cpp
     constexpr float HALF_WIDTH = 5.4f;      // what has to be seen of it
-    constexpr float EYE = 2.9f;             // above the ground
-    constexpr float AIM = 2.1f;
+    constexpr float HALF_HEIGHT = 3.9f;
+    constexpr float EYE = 3.1f;             // above the ground
+    constexpr float AIM = 2.6f;
     constexpr float ARRIVAL_MS = 6000.0f;
 
     float part = 1.0f - expf(-4.0f * std::clamp(frame->m_elapsedSec, 0.0f, 0.25f));
@@ -432,21 +474,16 @@ void PlaceCamera(CGCamera* camera) {
 
     const CRect& view = frame->m_viewportDDC;
     float aspect = view.maxY > view.minY ? (view.maxX - view.minX) / (view.maxY - view.minY) : 1.0f;
-    float across = tanf(0.5f * camera->FOV() / sqrtf(1.0f + aspect * aspect)) * aspect;     // the angle is the diagonal's
+    float up = tanf(0.5f * camera->FOV() / sqrtf(1.0f + aspect * aspect));      // the angle is the diagonal's
+    float across = up * aspect;
     float left = 1.0f - std::min((s_ready ? FrameTime::s_curTimeMs - s_since : 0) / ARRIVAL_MS, 1.0f);
     float ahead = left * left * left;
-    float distance = std::max(NEAREST, HALF_WIDTH / (s_half * across)) + 6.0f * ahead;
+    float distance = std::clamp(std::max(HALF_WIDTH / (s_half * across), HALF_HEIGHT / up), NEAREST, FARTHEST);
+    distance += (CLEAR - distance) * ahead;
     float from = s_scene.facing + 0.5f * ahead;
     const C3Vector& spot = s_scene.spot;
     C3Vector eye(spot.x + distance * cosf(from), spot.y + distance * sinf(from), spot.z + EYE + 1.5f * ahead);
     C3Vector middle(spot.x, spot.y, spot.z + AIM);
-    C3Vector hit;
-    float fraction = 1.0f;
-
-    if (World::Intersect(middle, eye, &hit, &fraction, 0x100171, nullptr)) {
-        float reach = std::max(fraction - 0.05f, 0.3f);
-        eye = C3Vector(middle.x + (eye.x - middle.x) * reach, middle.y + (eye.y - middle.y) * reach, middle.z + (eye.z - middle.z) * reach);
-    }
 
     // To see it further right the camera turns left.
     float turn = atanf(s_middle * across);
@@ -478,6 +515,7 @@ void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("CenturionPodium_IsReady", &Script_IsReady);
     FrameScript_RegisterFunction("CenturionPodium_SetView", &Script_SetView);
     FrameScript_RegisterFunction("CenturionPodium_GetAnchor", &Script_GetAnchor);
+    FrameScript_RegisterFunction("CenturionPodium_GetHead", &Script_GetHead);
     FrameScript_RegisterFunction("CenturionPodium_Emote", &Script_Emote);
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQAVictoryPodium", &Script_QaVictoryPodium);
@@ -491,6 +529,7 @@ void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("CenturionPodium_IsReady");
     FrameScript_UnregisterFunction("CenturionPodium_SetView");
     FrameScript_UnregisterFunction("CenturionPodium_GetAnchor");
+    FrameScript_UnregisterFunction("CenturionPodium_GetHead");
     FrameScript_UnregisterFunction("CenturionPodium_Emote");
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_UnregisterFunction("MadosQAVictoryPodium");

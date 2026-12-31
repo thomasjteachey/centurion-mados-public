@@ -1,4 +1,5 @@
 #include <cmath>
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include <cstdint>
 #include <new>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -650,6 +651,12 @@ void CGInputControl::OnUpdate(float elapsed) {
     if (mover->m_movement->m_flags & 0xC0) {
         CGInputControl::SendUIVehicleAngleUpdate(mover->GetPitch());
     }
+
+    // A knockdown animation can outlast the stun that came with it. The end of the stun then moves nobody, and the
+    // stock client looks at the keys again only when one is pressed: whoever held a key all along stood still.
+    if (this->m_heldByAnimation && !mover->AnimSuppressesMovement()) {
+        this->UpdatePlayer(OsGetAsyncTimeMs(), 1);
+    }
 }
 
 // VERIFY: 1ec103a0 manual
@@ -864,6 +871,11 @@ int32_t CGInputControl::SetControlBit(uint32_t bit, uint32_t time) {
     int32_t wasMouseTurn = (flags & 0x2000001) && (flags & 0x300);
 
     this->m_flags = flags | bit;
+
+    // Claude KILLCAM: any new step, turn, jump or autorun ends it for a released spirit.
+    if ((bit & 0x73F0) || (!wasBothButtons && (this->m_flags & 0x3) == 0x3)) {
+        KillCam::OnMove();
+    }
 
     if (!wasLooking && (this->m_flags & 0x6000003)) {
         this->m_dragAccumX = 0.0f;
@@ -1262,6 +1274,7 @@ void CGInputControl::UpdatePlayer(uint32_t time, int32_t a2) {
 
     bool canMove = a2 && CGInputControl::CanMove(mover);
     bool canTurn = a2 && CGInputControl::CanTurn(mover);
+    this->m_heldByAnimation = a2 && mover->AnimSuppressesMovement();
 
     if (canMove) {
         this->MovePlayer(time, mover);

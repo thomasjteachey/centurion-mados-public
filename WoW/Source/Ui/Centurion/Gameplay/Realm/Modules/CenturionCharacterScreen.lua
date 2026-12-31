@@ -4,7 +4,7 @@ local page = CenturionOptions.Page("CenturionCharacterScreenOptionsPanel", "Char
 	"What you see while you choose a character. A change shows the next time you are at the character screen.", 2);
 
 local TOOLTIP = "Takes effect the next time you are at the character screen.";
-local place;
+local place, field;
 
 local function DropDown(section, name, cvar, default, choices, note)
 	local function Get()
@@ -25,12 +25,12 @@ local function DropDown(section, name, cvar, default, choices, note)
 				end
 			end
 		end
-		if ( place ) then
-			-- only the group stands at a place of the player's choosing
-			if ( GetCVar("characterGroup") == "1" ) then
-				UIDropDownMenu_EnableDropDown(place);
+		-- each only for the screen it belongs to
+		for screen, other in pairs({ ["1"] = place, ["2"] = field }) do
+			if ( GetCVar("characterGroup") == screen ) then
+				UIDropDownMenu_EnableDropDown(other);
 			else
-				UIDropDownMenu_DisableDropDown(place);
+				UIDropDownMenu_DisableDropDown(other);
 			end
 		end
 	end
@@ -55,10 +55,10 @@ local function DropDown(section, name, cvar, default, choices, note)
 	return drop;
 end
 
-DropDown(CenturionOptions.Section(page, "screen", "Show"), "CenturionCharacterScreenDropDown", "characterGroup", "1", {
+DropDown(CenturionOptions.Section(page, "screen", "Show"), "CenturionCharacterScreenDropDown", "characterGroup", "2", {
 	{ "0", "Classic", "The selected character alone, in the homeland of its race." },
 	{ "1", "Battleground", "All your characters together at a battleground flag, the selected one in front." },
-	{ "2", "Battleground fight", "Your characters fight over a flag, with others filling the teams. The one selected in the list is followed." },
+	{ "2", "Battleground fight", "Your characters fight in a battleground or an arena, with others filling the teams. The one selected in the list is followed." },
 }, true);
 
 place = DropDown(CenturionOptions.Section(page, "battleground", "Battleground"), "CenturionCharacterPlaceDropDown", "characterPlace", "0", {
@@ -67,4 +67,11 @@ place = DropDown(CenturionOptions.Section(page, "battleground", "Battleground"),
 	{ "2", "Arathi Basin" },
 	{ "3", "Battle for Gilneas" },
 	{ "4", "Twin Peaks" },
+});
+
+field = DropDown(CenturionOptions.Section(page, "fight", "Battleground fight"), "CenturionCharacterFightDropDown", "characterFight", "0", {
+	{ "0", "Random" },
+	{ "1", "Arathi Basin" },
+	{ "2", "Warsong Gulch" },
+	{ "3", "Arenas" },
 });

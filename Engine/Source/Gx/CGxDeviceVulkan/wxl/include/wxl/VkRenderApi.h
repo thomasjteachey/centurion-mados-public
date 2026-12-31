@@ -157,6 +157,8 @@ typedef enum WXL_VkRenderPoint
     WXL_VK_POINT_AFTER_WORLD_BLOOM = 7,
     // Stages only, after any world upscale and before world text and interface rendering.
     WXL_VK_POINT_AFTER_WORLD_UPSCALE = 8,
+    // Stages only, fired by WorldFrame: the spells, particles and glares are drawn, the units' names are not.
+    WXL_VK_POINT_AFTER_WORLD_SPELLS = 9,
 
     WXL_VK_POINT_COUNT
 } WXL_VkRenderPoint;

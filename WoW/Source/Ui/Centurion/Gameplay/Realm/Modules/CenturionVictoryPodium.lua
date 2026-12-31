@@ -51,6 +51,17 @@ local REASONS = {
 	[7] = { "Objectives", HERO },
 	[8] = { "Honorable Kills", FIGHTER },
 	[9] = { "seconds of Hard CC", FIGHTER },
+	[10] = { "Clutch Heals", HEALER },
+	[11] = { "Interrupts", FIGHTER },
+	[12] = { "Kills in a Row", FIGHTER },
+	[13] = { "Teammates Avenged", HERO },
+	[14] = { nil, HERO, "Never Died" },
+};
+
+-- PodiumTitle there: what stands above their heads, as Heroes of the Storm calls it.
+local TITLES = {
+	"Painbringer", "Main Healer", "Finisher", "Dominator", "Stunner", "Clutch Healer", "Silencer", "Avenger",
+	"Sole Survivor", "Flag Runner", "Point Guard", "Siege Master", "Team Player", "Scrapper", "Guardian", "Protector",
 };
 
 local frame, black, words;
@@ -243,6 +254,13 @@ local function OnUpdate(self, elapsed)
 			place.name:Hide();
 			place.value:Hide();
 		end
+		x, y = CenturionPodium_GetHead(index);
+		if ( x and place.emotes ) then
+			place.title:SetPoint("BOTTOM", frame, "BOTTOMLEFT", x * frame:GetWidth(), y * frame:GetHeight());
+			place.title:Show();
+		else
+			place.title:Hide();
+		end
 	end
 end
 
@@ -263,9 +281,10 @@ local function Build()
 	frame.title = Line(34);
 	frame.title:SetPoint("TOP", frame, "TOP", 0, -48);
 	for index, rank in ipairs(RANKS) do
-		local place = { name = Line(17), value = Line(15) };
+		local place = { name = Line(17), value = Line(15), title = Line(20) };
 		place.value:SetPoint("TOP", place.name, "BOTTOM", 0, -2);
 		place.value:SetTextColor(1, 1, 1);
+		place.title:SetTextColor(rank[2], rank[3], rank[4]);
 		place.rank = format("|cff%02x%02x%02x%s|r  ", rank[2] * 255, rank[3] * 255, rank[4] * 255, rank[1]);
 		places[index] = place;
 	end
@@ -306,15 +325,17 @@ function Begin(from, unasked)
 	frame.title:SetText(WorldStateScoreWinnerFrameText and WorldStateScoreWinnerFrameText:GetText() or "");
 	frame.title:SetTextColor(Colour());
 	for index, place in ipairs(places) do
-		local name, class, reason, value = CenturionPodium_GetPlace(index);
+		local name, class, reason, value, title = CenturionPodium_GetPlace(index);
 		place.emotes = nil;
 		if ( name ) then
-			local why = REASONS[reason] or REASONS[7];
+			local why = REASONS[reason];     -- nil from a newer server: only the name then
 			local colour = RAID_CLASS_COLORS[class] or NORMAL_FONT_COLOR;
 			place.name:SetText(place.rank .. name);
 			place.name:SetTextColor(colour.r, colour.g, colour.b);
-			place.value:SetText(Number(value) .. " " .. why[1]);
-			place.emotes = why[2];
+			place.value:SetText(why and (why[3] or Number(value) .. " " .. why[1]) or "");
+			title = TITLES[title] or "";
+			place.title:SetText(index == 1 and (title == "" and "MVP" or "MVP\n" .. title) or title);
+			place.emotes = why and why[2] or HERO;
 		end
 	end
 	frame:SetScale(UIParent:GetScale());

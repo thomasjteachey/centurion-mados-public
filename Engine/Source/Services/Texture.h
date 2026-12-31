@@ -177,6 +177,7 @@ void TextureReportLoadError(const char* type, const char* fileName, CStatus* sta
 void TextureSetCacheSize(int32_t size);
 void TextureSetFilterMode(EGxTexFilter filter);
 void TextureSetMaxAnisotropy(uint32_t maxAnisotropy);
+void TextureSetReadAhead(uint32_t bytes);
 void TextureSetTextureSubstitutions(const char* from, const char* to);
 void TextureSetUserData(CTexture* texture, GxTexUserFunc userFunc, void* userArg);
 int32_t TextureUnloadBlob(const char* fileName);
