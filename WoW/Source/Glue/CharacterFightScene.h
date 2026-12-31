@@ -57,6 +57,9 @@ namespace CharacterFightScene {
     // How many states have gone from their beginning into their hold so far, for the self-test.
     int32_t Held();
 
+    // For the self-test too: the first light on it that draws a trail (a ribbon) behind it, by its model's file name, or null.
+    const char* Trail(const CM2Model* on);
+
     // Takes everything off it that is on it now.
     void Hide(CM2Model* on);
     void Idle(float elapsed);
