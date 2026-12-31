@@ -49,7 +49,8 @@ namespace
     constexpr size_t kNameChars = 48;
 
     const char* const kPointNames[kPoints] = { "AfterOpaqueWorld", "BeforeUi", "AfterLiquids", "BeforeLiquids",
-                                               "AfterWorldBeforeSpells", "AfterWorldGrade", "AfterWorldBloom", "AfterWorldUpscale" };
+                                               "AfterWorldBeforeSpells", "AfterWorldGrade", "AfterWorldBloom", "AfterWorldUpscale",
+                                               "AfterWorldSpells" };
 
     /// The public point of a stage point, and back (an unknown public point is taken as AfterOpaqueWorld,
     /// as before AfterLiquids existed; Register refuses the others).
@@ -61,6 +62,7 @@ namespace
              : p == Point::AfterWorldBeforeSpells ? WXL_VK_POINT_AFTER_WORLD_BEFORE_SPELLS
              : p == Point::AfterWorldGrade ? WXL_VK_POINT_AFTER_WORLD_GRADE
              : p == Point::AfterWorldUpscale ? WXL_VK_POINT_AFTER_WORLD_UPSCALE
+             : p == Point::AfterWorldSpells ? WXL_VK_POINT_AFTER_WORLD_SPELLS
              : p == Point::AfterWorldBloom ? WXL_VK_POINT_AFTER_WORLD_BLOOM
                                         : WXL_VK_POINT_AFTER_OPAQUE_WORLD;
     }
@@ -73,6 +75,7 @@ namespace
              : point == WXL_VK_POINT_AFTER_WORLD_BEFORE_SPELLS ? Point::AfterWorldBeforeSpells
              : point == WXL_VK_POINT_AFTER_WORLD_GRADE ? Point::AfterWorldGrade
              : point == WXL_VK_POINT_AFTER_WORLD_UPSCALE ? Point::AfterWorldUpscale
+             : point == WXL_VK_POINT_AFTER_WORLD_SPELLS ? Point::AfterWorldSpells
              : point == WXL_VK_POINT_AFTER_WORLD_BLOOM ? Point::AfterWorldBloom
                                                    : Point::AfterOpaqueWorld;
     }
@@ -186,7 +189,7 @@ namespace
         // that pass.
         if ((p == Point::AfterOpaqueWorld || p == Point::AfterLiquids || p == Point::BeforeLiquids ||
              p == Point::AfterWorldBeforeSpells || p == Point::AfterWorldGrade || p == Point::AfterWorldBloom ||
-             p == Point::AfterWorldUpscale) &&
+             p == Point::AfterWorldUpscale || p == Point::AfterWorldSpells) &&
             !present::OnBackBuffer()) return Outcome::OffBack;
         VkFormat format = VK_FORMAT_UNDEFINED;
         if (!present::BackBufferInfo(format, io.extent)) return Outcome::NoBack;

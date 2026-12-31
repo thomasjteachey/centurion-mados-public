@@ -76,6 +76,7 @@
 #include "WoW/Source/Ui/CGCooldown.h"
 #include "WoW/Source/Ui/CGQuestPOIFrame.h"
 #include "WoW/Source/Ui/CGWorldStateInfo.h"
+#include "WoW/Source/Ui/CenturionWarFog.h"
 #include "WoW/Source/Ui/CharacterModelBase.h"
 #include "WoW/Source/Ui/ChatBubbleFrame.h"
 #include "WoW/Source/Ui/CommentatorFrame.h"
@@ -94,6 +95,7 @@
 #include "WoW/Source/WorldClient/DayNight.h"
 #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
+#include "WoW/Source/WorldClient/GearPainting.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapEntity.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
@@ -1458,6 +1460,7 @@ int32_t CGWorldFrame::Update(const void* data, void* param) {
         player->UpdateActiveMoverDisplay(OsGetAsyncTimeMs());
     }
 
+    KillCam::Idle(); // Claude KILLCAM
     return 1;
 }
 
@@ -1484,7 +1487,7 @@ void CGWorldFrame::UpdateScreenEffect() {
             }
         }
 
-        if ((player->m_player->m_playerFlags & 0x10) && CGBattlefieldInfo::m_instanceType != 4) {
+        if ((player->m_player->m_playerFlags & 0x10) && CGBattlefieldInfo::m_instanceType != 4 && !KillCam::KeepsLook(player, false) /* Claude KILLCAM */) {
             CGWorldFrame::SetScreenEffect(1);
             return;
         }
@@ -1895,6 +1898,7 @@ void CGWorldFrame::OnWorldRender() {
     }
 
     CShaderEffect::UpdateProjMatrix();
+    GearPainting::Update(); // Gear paint: what players painted on their armor
     CWorld::Render(this->m_camera->m_position, this->m_elapsedSec);
     CMap::RenderFootprints();
     Sprays::Render(); // Sprays: the emblems players stamp on walls and ground
@@ -1996,10 +2000,19 @@ void CGWorldFrame::OnWorldRender() {
         GxuFlushDrawList(GxuCat_1, *World::GetCamPos());
     }
     DayNight::RenderGlares();
-    PlayerNameUpdateLate();
+    // The fog of war darkens what lies behind a name, not the name itself. It comes after the upscaler's
+    // mask, which would otherwise take the whole darkened ground for something drawn over the world.
+    const bool warFog = CenturionWarFog::IsActive();
+    if (!warFog) {
+        PlayerNameUpdateLate();
+    }
 #ifdef WOWDECOMP_FSR
     HD::Fsr::Pass::MaskBoundary(3);
 #endif
+    if (warFog) {
+        CenturionWarFog::Render();
+        PlayerNameUpdateLate();
+    }
 #ifdef WOWDECOMP_VULKAN
     { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::PostFx); HD::VulkanBloom::World(); } // HD: hdBloom / hdRays (D3D9: BloomWorld; Vulkan: AfterWorldBloom point)
     { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::PostFx); HD::VulkanGrade::World(); } // HD: hdGrade (D3D9: GradeWorld; Vulkan: AfterWorldGrade point)

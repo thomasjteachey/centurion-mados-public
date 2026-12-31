@@ -2,9 +2,10 @@
 -- (server: Battlegrounds/Zones/BattlegroundBLTHero.h, which documents the protocol).
 --   in  (CHAT_MSG_ADDON, prefix CCGAME):  BLTHERO:STATE:... NONE INFO:<code> PICKER:<codes> LEARN LEVELUP:<n> DEATH
 --                                         INV:<gold>:<6 slots> SHOP:<shop code> ERR:<text>
+--                                         FOG:... (the fog of war, for the client's CenturionWarFog)
 --                                         BOARD:<cp>:<of>:<side>:<of>:<death %>:<boss %>:<boss> BROW:<i>:<n>:<name>:<tries>:<row>
 --   out (SendAddonMessage CCGAMEREQ):     BLT:LEARN:<slot> BLT:PICK:<code|RANDOM> BLT:SAME BLT:NEW BLT:REPICK BLT:STATE
---                                         BLT:USE:<slot> BLT:SELL:<slot> BLT:DROP:<slot> BLT:SWAP:<a>:<b> BLT:BUY:<code> BLT:INV
+--                                         BLT:USE:<slot> BLT:SELL:<slot> BLT:DROP:<slot> BLT:SWAP:<a>:<b> BLT:BUY:<code> BLT:INV BLT:FOG
 -- Hero data (names, icons, tooltips, per-level numbers) is HeroData.lua, items and shops ItemData.lua,
 -- both generated with the server's.
 
@@ -489,7 +490,7 @@ console:HookScript("OnShow", function()
 	console.portrait.icon:SetAlpha(ShowUnit(console.model, "player") and 0 or 1)
 end)
 
--- "<Name>: ..." from the run (Aragorn, Legolas, Glarug...): that unit's portraits talk.
+-- Somebody yells (Aragorn, Legolas, Glarug... or the player playing the hero): that unit's portraits talk.
 local function Speak(text)
 	local speaker = string.match(text or "", "^([^:]+):")
 	if ( not speaker ) then
@@ -510,14 +511,15 @@ local UNIT_EVENT_UNITS = { UNIT_MODEL_CHANGED = true, UNIT_PORTRAIT_UPDATE = tru
 local portraitEvents = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_TARGET_CHANGED",
 		"PLAYER_FOCUS_CHANGED", "PARTY_MEMBERS_CHANGED", "UNIT_PET", "UNIT_TARGET", "UNIT_MODEL_CHANGED",
-		"UNIT_PORTRAIT_UPDATE", "CHAT_MSG_RAID_BOSS_EMOTE", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_MONSTER_SAY" }) do
+		"UNIT_PORTRAIT_UPDATE", "CHAT_MSG_RAID_BOSS_EMOTE", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_MONSTER_SAY",
+		"CHAT_MSG_YELL" }) do
 	portraitEvents:RegisterEvent(event)
 end
 portraitEvents:SetScript("OnEvent", function(self, event, arg1, arg2)
 	if ( event == "CHAT_MSG_RAID_BOSS_EMOTE" ) then
 		Speak(arg1)
 		return
-	elseif ( event == "CHAT_MSG_MONSTER_YELL" or event == "CHAT_MSG_MONSTER_SAY" ) then
+	elseif ( event == "CHAT_MSG_MONSTER_YELL" or event == "CHAT_MSG_MONSTER_SAY" or event == "CHAT_MSG_YELL" ) then
 		Speak((arg2 or "") .. ": " .. (arg1 or ""))   -- (message, speaker)
 		return
 	end
@@ -764,7 +766,7 @@ end
 -- leaderboard bar for the Balrog / Urzul. The server sends BOARD and one BROW per player every few seconds.
 
 local scores = CreateFrame("Frame", "CENTURION_BalinScores", UIParent)
-scores:SetWidth(300)
+scores:SetWidth(326)
 scores:SetHeight(60)
 scores:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -200, -200)
 Backdrop(scores)
@@ -788,7 +790,7 @@ scores.title:SetScript("OnClick", function()
 end)
 
 local COLUMNS = { { "Player", 86, "LEFT" }, { "Hero", 62, "LEFT" }, { "Lv", 22, "RIGHT" }, { "Kills", 38, "RIGHT" },
-	{ "Tries", 34, "RIGHT" }, { "Gold", 38, "RIGHT" } }
+	{ "Tries", 34, "RIGHT" }, { "Gold", 60, "RIGHT" } }
 scores.lines = {}
 local function ScoreLine(index)
 	local line = scores.lines[index]
@@ -932,7 +934,14 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_ALIVE")
+events:RegisterEvent("PLAYER_UNGHOST")
 events:SetScript("OnEvent", function(self, event, prefix, message)
+	if ( event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" ) then
+		-- Back up at the checkpoint: the question is settled, answered or not.
+		StaticPopup_Hide("CENTURION_BALIN_DEATH")
+		return
+	end
 	if ( event == "PLAYER_ENTERING_WORLD" ) then
 		-- Into the run (or a relog in it): ask for the hero; anywhere else, nothing shows.
 		state = nil
@@ -945,8 +954,11 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		scores:Hide()
 		bossBar:Hide()
 		WowXpBar(nil)
+		StaticPopup_Hide("CENTURION_BALIN_DEATH")
+		CenturionWarFog("X")
 		if ( GetRealZoneText() == "Balin's Tomb" or select(2, IsInInstance()) == "pvp" ) then
 			Send("STATE")
+			Send("FOG")
 		end
 		return
 	end
@@ -962,6 +974,8 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		console:Hide()
 		learn:Hide()
 		WowXpBar(nil)
+	elseif ( verb == "FOG" ) then
+		CenturionWarFog(rest)
 	elseif ( verb == "INFO" ) then
 		ShowInfo(rest)
 	elseif ( verb == "PICKER" ) then

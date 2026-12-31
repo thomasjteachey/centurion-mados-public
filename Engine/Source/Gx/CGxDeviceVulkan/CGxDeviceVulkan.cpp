@@ -34,6 +34,7 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanBloom.h" // HD: hdBloom / hdRays
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/HdVulkanGrade.h" // HD: hdGrade
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/VulkanOutline.h"
+#include "Engine/Source/Gx/CGxDeviceVulkan/hd/VulkanWarFog.h"
 #ifdef WOWDECOMP_LUMEN
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lumen/LvClient.h" // Claude 2026-11-02: kit R1 lot L0 (Lumenveil R2)
 #include "wxl/Script.hpp"
@@ -140,6 +141,7 @@ CGxDeviceVulkan::~CGxDeviceVulkan() {
     HD::VulkanBloom::Shutdown(); // HD: idempotent
     HD::VulkanGrade::Shutdown(); // HD: idempotent
     HD::VulkanOutline::Shutdown();
+    HD::VulkanWarFog::Shutdown();
     HD::VulkanModelLights::Shutdown(); HD::Lamp::Owner::Shutdown(); HD::Lamp::Native::Shutdown(); // HD: idempotent
     HD::CataWater::Service::Shutdown(); // HD: a no-op once DeviceDestroy ran
     wxlcompat::SeamsEnable(false);
@@ -556,6 +558,10 @@ void CGxDeviceVulkan::DeviceDestroy() {
     }
     if (!HD::VulkanOutline::Shutdown()) {
         CGxDevice::Log("Centurion outline: outstanding serial; retry before device destruction");
+        return;
+    }
+    if (!HD::VulkanWarFog::Shutdown()) {
+        CGxDevice::Log("Centurion fog of war: outstanding serial; retry before device destruction");
         return;
     }
     if (!HD::VulkanGrade::Shutdown()) { // HD

@@ -33,6 +33,8 @@
 // STATIC: 0x00B2CB0C
 const char* CSimpleModel::s_objectTypeName = "Model";
 
+void (*CSimpleModel::s_drawnCallback)(const CSimpleModel* frame, const C44Matrix& projection) = nullptr;
+
 // STATIC: 0x00DCE428
 int32_t CSimpleModel::s_objectType;
 
@@ -483,6 +485,10 @@ void CSimpleModel::RenderModel(void* arg) {
         simpleModel->GetScene()->Animate(cameraPos);
         simpleModel->GetScene()->Draw(M2PASS_0);
         simpleModel->GetScene()->Draw(M2PASS_1);
+
+        if (CSimpleModel::s_drawnCallback) {
+            CSimpleModel::s_drawnCallback(simpleModel, g_theGxDevicePtr->m_projection);
+        }
     }
 
     g_theGxDevicePtr->XformSetProjection(projection);

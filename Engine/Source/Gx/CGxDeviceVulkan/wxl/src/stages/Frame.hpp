@@ -44,6 +44,7 @@ namespace wxlvk::stages
         AfterWorldGrade,        // private 5
         AfterWorldBloom,        // private 6, runs before AfterWorldGrade
         AfterWorldUpscale,
+        AfterWorldSpells,       // Centurion: the fog of war (hd/VulkanWarFog)
         Count,
     };
 

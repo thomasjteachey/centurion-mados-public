@@ -33,7 +33,8 @@ namespace CharacterFightLooks {
     // same one again.
     void Invent(CHARACTER_INFO& info, bool horde, int32_t classID, uint32_t seed);
 
-    bool Build(Body& body, const CHARACTER_INFO& info, bool invented);
+    // Without a server a guild's colours cannot be asked for yet: Refresh does it later.
+    bool Build(Body& body, const CHARACTER_INFO& info, bool invented, bool server);
 
     // True once it can be shown; it is put together by the component thread.
     bool Complete(Body& body);
@@ -41,6 +42,18 @@ namespace CharacterFightLooks {
     // Every frame: the guild's colours as soon as they are there, and whatever has changed is painted on the body.
     void Refresh(Body& body, const CHARACTER_INFO& info);
     void Free(Body& body);
+
+    // The beast somebody has turned into.
+    struct Shape {
+        int32_t display;        // 0 = none
+        CharacterFightScene::Thing thing;
+        float scale;
+    };
+
+    void Turn(Shape& shape, int32_t display);
+
+    // Its files have been read, so that it can take the body's place.
+    bool Seen(const Shape& shape);
 }
 
 #endif

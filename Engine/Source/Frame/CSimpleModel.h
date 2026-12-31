@@ -25,6 +25,8 @@ class CSimpleModel : public CSimpleFrame {
     static int32_t s_metatable;
     static int32_t s_objectType;
     static const char* s_objectTypeName;
+    // Gear paint: told after each frame is drawn, with the projection it was drawn with; or null.
+    static void (*s_drawnCallback)(const CSimpleModel* frame, const C44Matrix& projection);
 
     static void operator delete(void* ptr);
     static void CreateScriptMetaTable();

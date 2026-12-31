@@ -78,7 +78,7 @@ bool There(int32_t slot);
 // Where it is now, whether it runs, and which way it looks.
 void Place(int32_t slot, float x, float y, float z, float facing, bool runs);
 
-// What a team has done before the doors open: its blessings, armors, stealth.
+// What a team does for whoever has come in since the last time, before the doors open: blessings, armors, stances.
 void Prepare();
 
 // It takes a flag or the like, and does nothing else until this is said again with false.

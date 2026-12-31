@@ -20,8 +20,10 @@ struct Field {
 };
 
 // The middles and sides of the arenas are those of the realm's start places (battleground_template).
+// Only arenas that are switched on there (battleground_random_pool, pool 6), so not Baradin Hold, the Obelisk of the Stars,
+// Inventor's Library and the Amphitheater of Anguish.
 // Looked at and left out: Ruins of Lordaeron (its slime is a flat green slab here), the Nerubian Arena (the camera ends up
-// at a wall), Blade's Edge Remastered and the Twisting Nether (no ground to speak of), Inventor's Library (all white).
+// at a wall), Blade's Edge Remastered and the Twisting Nether (no ground to speak of).
 inline const Field FIELDS[] = {
     // The blacksmith's flag. The first team comes from the north, the second from the south.
     {"Arathi Basin", KIND_ARATHI, 529, C3Vector(977.0156f, 1046.616f, -44.809f), {0.0f, 3.49f}, 38.0f, true},
@@ -37,11 +39,8 @@ inline const Field FIELDS[] = {
     {"Nagrand Arena Remastered", KIND_ARENA, 985, C3Vector(-2043.5f, 6654.0f, 12.2f), {2.06f, 5.2f}, 34.0f, false},
     {"Guardian's Hall", KIND_ARENA, 1007, C3Vector(536.5f, 805.9f, 0.5f), {4.71f, 1.57f}, 36.0f, false},
     {"Spark of the Creator", KIND_ARENA, 1008, C3Vector(497.9f, 802.0f, 0.9f), {1.57f, 4.71f}, 34.0f, false},
-    {"Baradin Hold", KIND_ARENA, 1401, C3Vector(-1232.3f, 984.8f, 121.0f), {0.81f, 3.95f}, 38.0f, false},
-    {"Obelisk of the Stars", KIND_ARENA, 1402, C3Vector(-9259.3f, -1550.1f, 68.0f), {1.51f, 4.65f}, 38.0f, false},
     {"Black Rook Hold", KIND_ARENA, 1504, C3Vector(1422.4f, 1261.2f, 32.6f), {3.41f, 0.27f}, 34.0f, false},
     {"Ashamane's Fall", KIND_ARENA, 1552, C3Vector(3543.7f, 5536.9f, 327.0f), {1.5f, 4.64f}, 38.0f, false},
-    {"Amphitheater of Anguish", KIND_ARENA, 1684, C3Vector(5780.3f, -2992.5f, 274.0f), {0.43f, 3.57f}, 28.0f, false},
     {"Eye of Eternity", KIND_ARENA, 1616, C3Vector(754.3f, 1300.9f, 268.0f), {0.79f, 3.93f}, 38.0f, false},
     {"Gamesman's Hall", KIND_ARENA, 1532, C3Vector(-11080.7f, -1876.2f, 229.6f), {2.24f, 5.39f}, 32.0f, false},
 };

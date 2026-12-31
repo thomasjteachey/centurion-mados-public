@@ -35,6 +35,7 @@ struct Fighter {
     float pace[3] = {2.0f, 2.0f, 2.8f};
     int32 tree = 0;
     bool busy = false;
+    bool prepared = false;
     PlayerbotFight::Shot shotKind = PlayerbotFight::SHOT_NONE;
 };
 
@@ -2377,10 +2378,14 @@ void Prepare() {
             const bool own = spell->GetSpellSpecific() != SPELL_SPECIFIC_NORMAL || first == 588;
 
             for (auto const& other : s_players) {
-                if (other && other->team == player->team && (!own || other == player || spell->GetSpellSpecific() == SPELL_SPECIFIC_AURA) && !other->HasAura(spell->Id)) {
+                if (other && !Of(other.get()).prepared && other->team == player->team && (!own || other == player || spell->GetSpellSpecific() == SPELL_SPECIFIC_AURA) && !other->HasAura(spell->Id)) {
                     AddAura(player.get(), spell, mask, other.get(), 0, true);
                 }
             }
+        }
+
+        if (Of(player.get()).prepared) {
+            continue;
         }
 
         if (player->GetClass() == CLASS_WARRIOR) {
@@ -2388,6 +2393,12 @@ void Prepare() {
         }
 
         player->health = player->healthMost;
+    }
+
+    for (auto const& player : s_players) {
+        if (player) {
+            Of(player.get()).prepared = true;
+        }
     }
 }
 

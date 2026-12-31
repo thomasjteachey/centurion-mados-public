@@ -11,6 +11,7 @@
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
+#include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Tempest/C4Vector.h"
@@ -40,17 +41,23 @@ constexpr float FAR_CLIP = 450.0f;
 constexpr float NEAR_CLIP = 0.2f;
 // Late morning, whatever the hour on the realm: the character screen is never dark.
 constexpr float TIME_OF_DAY = 0.44f;
-// Files come in waves (a building names its groups, they name their pictures), so quiet has to last a little.
-constexpr uint32_t QUIET = 300;
+// Files come in waves (a building names its groups, they name their pictures), and only what is looked at is asked for: it is
+// all there when the camera has turned round once (CharacterFight's LOOK_STEP) without anything being read.
+constexpr int32_t QUIET = 7;
 constexpr uint32_t PATIENCE = 20000;
+constexpr uint32_t HURRY = 24;              // milliseconds of every frame
+constexpr uint32_t READ_AHEAD = 0x2000000;  // pictures on their way, in bytes
 constexpr uint32_t GROUND_FLAGS = 0x100111;
 
 CGWorldFrame* s_frame;
 bool s_streams;
 bool s_looking;
 bool s_ready;
+bool s_behind;
+bool s_turn;
 uint32_t s_waited;           // milliseconds spent reading, without the time nothing was drawn (a minimized window)
-uint32_t s_busy;            // when something was last being read
+int32_t s_quiet;            // frames since something was being read
+int32_t s_frames;           // drawn since the map was opened
 uint32_t s_drawn;           // when the last frame was drawn
 C44Matrix s_viewProjection;
 C3Vector s_eye;
@@ -67,6 +74,65 @@ void FarClip() {
     // Both, or the world would think the player has just raised it and show a loading screen.
     World::s_farClip = std::min(World::s_farClip, FAR_CLIP);
     World::s_prevFarClip = World::s_farClip;
+}
+
+void Draw() {
+    CImVector black;
+    black.b = 0x00;
+    black.g = 0x00;
+    black.r = 0x00;
+    black.a = 0xFF;
+    GxSceneClear(3, black);
+
+    if (!s_looking) {
+        return;
+    }
+
+    const uint32_t now = OsGetAsyncTimeMs();
+    const float elapsed = std::min(0.25f, (now - s_drawn) * 0.001f);
+    s_waited += std::min(now - s_drawn, 1000u);
+    s_drawn = now;
+
+    // Other screens (a new character's) put their own effect back when they open.
+    if (FFX::s_effect != CGWorldFrame::ffxEffectGlow) {
+        FFX::SetEffect(CGWorldFrame::ffxEffectGlow);
+    }
+
+    FarClip();
+    s_frame->m_viewportDDC = {0.0f, 0.0f, NDCToDDCHeight(1.0f), NDCToDDCWidth(1.0f)};
+    s_frame->m_viewportNDC = {0.0f, 0.0f, 1.0f, 1.0f};
+    s_frame->m_elapsedSec = elapsed;
+
+    C44Matrix projection;
+    C44Matrix view;
+    GxXformProjection(projection);
+    GxXformView(view);
+
+    // What CGWorldFrame::RenderWorld does for a player, without one.
+    CGCamera* camera = s_frame->m_camera;
+    camera->m_nearZ = NEAR_CLIP;
+    camera->m_farZ = World::s_farClip;
+    C3Vector eye = camera->m_position;
+    C3Vector target = eye + camera->Forward();
+    camera->SetupWorldProjection(s_frame->m_viewportDDC);
+    GxXformViewProj(s_viewProjection);
+    s_frame->UpdateDayNight(elapsed);
+    DayNight::DNInfo* light = DayNight::GetInfo();
+    light->m_dayProgression = TIME_OF_DAY;
+    light->m_timeOfDay = static_cast<uint32_t>(TIME_OF_DAY * 1440.0f);
+    CWorld::Update(&eye, &target, &eye);
+    s_frame->OnWorldRender();
+
+    GxXformSetProjection(projection);
+    GxXformSetView(view);
+    CShaderEffect::UpdateProjMatrix();
+
+    s_frames++;
+
+    if (!s_ready) {
+        s_quiet = AsyncFileReadIsReading() ? 0 : s_quiet + 1;
+        s_ready = s_quiet > QUIET;
+    }
 }
 
 }
@@ -122,8 +188,9 @@ bool CharacterFightMap::Start(int32_t mapID, const C3Vector& at) {
     FarClip();
 
     s_waited = 0;
-    s_busy = OsGetAsyncTimeMs();
-    s_drawn = s_busy;
+    s_quiet = 0;
+    s_frames = 0;
+    s_drawn = OsGetAsyncTimeMs();
     s_ready = false;
     s_looking = false;
     return true;
@@ -134,6 +201,8 @@ void CharacterFightMap::Stop() {
         return;
     }
 
+    Hasten(false);
+
     // As when a character leaves the world.
     CGWorldFrame::SetScreenEffect(0);
     World::UnloadMap();
@@ -143,6 +212,7 @@ void CharacterFightMap::Stop() {
     s_frame = nullptr;
     s_ready = false;
     s_looking = false;
+    s_behind = false;
     CenturionGraphicsProfile::OnLeaveWorld();
 
     // The world frame took the screen effects with it.
@@ -162,6 +232,10 @@ bool CharacterFightMap::Streams() {
 
 bool CharacterFightMap::Ready() {
     return s_ready;
+}
+
+int32_t CharacterFightMap::Frames() {
+    return s_frames;
 }
 
 bool CharacterFightMap::TooLong() {
@@ -228,65 +302,47 @@ float CharacterFightMap::Reach(const C3Vector& from, const C3Vector& to, uint32_
     return World::Intersect(from, to, &hit, &distance, flags, nullptr) ? std::clamp(distance, 0.0f, 1.0f) : 1.0f;
 }
 
+void CharacterFightMap::Hasten(bool wanted) {
+    TextureSetReadAhead(wanted ? READ_AHEAD : 0);
+}
+
+void CharacterFightMap::Hurry() {
+    const uint32_t started = OsGetAsyncTimeMs();
+
+    while (AsyncFileReadIsReading() && OsGetAsyncTimeMs() - started < HURRY) {
+        AsyncFileReadPollHandler(nullptr, nullptr);
+        OsSleep(1);
+    }
+}
+
+void CharacterFightMap::WorkBehind(bool wanted) {
+    s_behind = wanted;
+}
+
 bool CharacterFightMap::Render(CSimpleModelFFX* frame) {
-    if (!s_frame || frame != CCharacterSelection::m_modelFrame) {
+    if (!s_frame) {
         return false;
     }
 
-    CImVector black;
-    black.b = 0x00;
-    black.g = 0x00;
-    black.r = 0x00;
-    black.a = 0xFF;
-    GxSceneClear(3, black);
-
-    if (!s_looking) {
+    if (frame == CCharacterSelection::m_modelFrame) {
+        Draw();
         return true;
     }
 
-    const uint32_t now = OsGetAsyncTimeMs();
-    const float elapsed = std::min(0.25f, (now - s_drawn) * 0.001f);
-    s_waited += std::min(now - s_drawn, 1000u);
-    s_drawn = now;
+    // Every other frame has to do: that screen should not become slow.
+    s_turn = !s_turn;
 
-    // Other screens (a new character's) put their own effect back when they open.
-    if (FFX::s_effect != CGWorldFrame::ffxEffectGlow) {
-        FFX::SetEffect(CGWorldFrame::ffxEffectGlow);
+    if (s_behind && s_turn) {
+        float viewport[6];
+        GxXformViewport(viewport[0], viewport[1], viewport[2], viewport[3], viewport[4], viewport[5]);
+        Draw();
+        GxXformSetViewport(viewport[0], viewport[1], viewport[2], viewport[3], viewport[4], viewport[5]);
     }
 
-    FarClip();
-    s_frame->m_viewportDDC = {0.0f, 0.0f, NDCToDDCHeight(1.0f), NDCToDDCWidth(1.0f)};
-    s_frame->m_viewportNDC = {0.0f, 0.0f, 1.0f, 1.0f};
-    s_frame->m_elapsedSec = elapsed;
-
-    C44Matrix projection;
-    C44Matrix view;
-    GxXformProjection(projection);
-    GxXformView(view);
-
-    // What CGWorldFrame::RenderWorld does for a player, without one.
-    CGCamera* camera = s_frame->m_camera;
-    camera->m_nearZ = NEAR_CLIP;
-    camera->m_farZ = World::s_farClip;
-    C3Vector eye = camera->m_position;
-    C3Vector target = eye + camera->Forward();
-    camera->SetupWorldProjection(s_frame->m_viewportDDC);
-    GxXformViewProj(s_viewProjection);
-    s_frame->UpdateDayNight(elapsed);
-    DayNight::DNInfo* light = DayNight::GetInfo();
-    light->m_dayProgression = TIME_OF_DAY;
-    light->m_timeOfDay = static_cast<uint32_t>(TIME_OF_DAY * 1440.0f);
-    CWorld::Update(&eye, &target, &eye);
-    s_frame->OnWorldRender();
-
-    GxXformSetProjection(projection);
-    GxXformSetView(view);
-    CShaderEffect::UpdateProjMatrix();
-
-    if (!s_ready) {
-        s_busy = AsyncFileReadIsReading() ? now : s_busy;
-        s_ready = now - s_busy > QUIET;
+    // The map's screen effect is not that screen's.
+    if (CGlueMgr::m_glowEffect && FFX::s_effect != CGlueMgr::m_glowEffect) {
+        FFX::SetEffect(CGlueMgr::m_glowEffect);
     }
 
-    return true;
+    return false;
 }
