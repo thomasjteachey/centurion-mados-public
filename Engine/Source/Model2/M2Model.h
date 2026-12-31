@@ -42,6 +42,7 @@ class CM2Cloth;
 class CM2Soft;
 class CM2Ragdoll;
 class CM2Gesture;
+class CM2Silly;
 class CM2LooseItem;
 class CM2Scene;
 class CM2Shared;
@@ -282,6 +283,8 @@ class CM2Model {
 
     // Claude GESTURE: an emote posed on top of the animation (M2Gesture.h). Owned by the model, and kept once it had one.
     CM2Gesture* m_gesture = nullptr;
+    // Claude SILLY: moves like a clown (M2Silly.h). Owned by the model.
+    CM2Silly* m_silly = nullptr;
 
     static void (*s_transformVertices[5])(CM2Model*, M2SkinSection*, uint8_t*, int32_t);
     static TSGrowableArray<M2ModelCallback> s_sequenceCallbacks;
@@ -322,6 +325,8 @@ class CM2Model {
     // Claude GESTURE: main thread only, never while the scene animates. nullptr: not loaded, or no body for it.
     CM2Gesture* Gesture();
     bool Gesturing() const;
+    // Claude SILLY: main thread only, never while the scene animates. nullptr: as the animation has it.
+    void SetSilly(CM2Silly* silly);
     bool Posed() const { return CM2Model::s_poseEpoch && this->m_pose && this->m_poseEpoch == CM2Model::s_poseEpoch; }
     // Claude LOOSE: main thread only, never while the scene animates. nullptr: back in the hand.
     void SetLoose(CM2LooseItem* loose);

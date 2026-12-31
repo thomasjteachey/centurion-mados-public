@@ -8,6 +8,7 @@
 #include "WoW/Source/Object/ObjectClient/Missile_C.h"
 #include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitSilly.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #include "WoW/Source/CenturionVideoOptions.h"
@@ -1732,6 +1733,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitCrunch::RegisterCVars(); // Claude CRUNCH
     BodyShape::RegisterCVars(); // Claude SOFT
     SillyGraphics::RegisterCVars();
+    UnitSilly::RegisterCVars(); // Claude SILLY
 
     CRect windowRect = { 0.0f, 0.0f, 0.0f, 0.0f };
 
@@ -1776,6 +1778,7 @@ void CGGameUI::InitializeFrameXML() {
     LoadScriptFunctions();
     UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     UnitCloth::RegisterScripts(); // Claude CLOTH
+    UnitSilly::RegisterScripts(); // Claude SILLY
     KillCam::RegisterScripts(); // Claude KILLCAM
     PlayOfTheGame::RegisterScripts(); // Claude POTG
     UnitBattleWear::RegisterScripts(); // Claude WEAR

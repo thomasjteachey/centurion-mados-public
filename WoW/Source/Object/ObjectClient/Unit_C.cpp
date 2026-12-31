@@ -4,6 +4,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitSilly.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include "WoW/Source/Object/ObjectClient/UnitMountFlip.h"
@@ -20,6 +21,7 @@
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
+#include "Engine/Source/Model2/M2Silly.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Os/TimeManager.h"
@@ -1427,6 +1429,7 @@ void CGUnit_C::ModelLoaded(CM2Model* model) {
 void CGUnit_C::PreAnimate(CGWorldFrame* frame) {
     uint32_t time = FrameTime::s_curTimeMs;
     UnitRagdoll::PreAnimate(this); // Claude RAGDOLL
+    UnitSilly::PreAnimate(this); // Claude SILLY
     UnitCloth::PreAnimate(this); // Claude CLOTH
     UnitBattleWear::PreAnimate(this); // Claude WEAR
 
@@ -8332,6 +8335,11 @@ C3Vector CGUnit_C::GetNamePosition() const {
     C3Vector steady;
     if (UnitMountFlip::NamePosition(*this, steady)) {
         return steady;
+    }
+
+    // Claude SILLY: the name stays where it is, whatever the body under it does.
+    if (this->m_worldModel->m_silly && !this->m_mountModel && !this->m_worldModel->m_attachParent && !this->m_worldModel->Posed() && this->m_worldModel->m_silly->Label(steady)) {
+        return steady * this->m_worldModel->m_worldTransform;
     }
 
     if (this->m_worldModel->IsLoaded(0, 0)) {

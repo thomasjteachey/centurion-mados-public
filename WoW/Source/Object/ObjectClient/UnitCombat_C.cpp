@@ -6,6 +6,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitSilly.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
@@ -141,6 +142,7 @@ void CGUnit_C::StopAttack() {
 // OFFSET: 0x00755E40
 void CGUnit_C::PlayVictimRound(const ATTACKROUNDINFO& info) {
     UnitCrunch::OnRound(this, info); // Claude CRUNCH
+    UnitSilly::OnRound(this, info); // Claude SILLY
 
     if (this->m_unit->m_unitDynamicFlags & 0x1) {
         return;
@@ -815,6 +817,7 @@ int32_t Packet_Group_29(void* param, NETMESSAGE msgId, uint32_t time, CDataStore
             KillCam::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude KILLCAM
             UnitRagdoll::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude RAGDOLL
             UnitBloodSpray::OnSwing(info); // Claude SPRAY, and through it WEAR
+            UnitSilly::OnSwing(info.m_attacker); // Claude SILLY
             CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(info.m_attacker, TYPEMASK_UNIT, __FILE__, __LINE__));
 
             if (attacker) {

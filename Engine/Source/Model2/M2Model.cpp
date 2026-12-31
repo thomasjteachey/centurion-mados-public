@@ -40,6 +40,7 @@
 #include "Engine/Source/Model2/M2FacePose.h"
 #include "Engine/Source/Model2/M2ModelLight.h"
 #include "Engine/Source/Model2/M2Gesture.h"
+#include "Engine/Source/Model2/M2Silly.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
 #include "Engine/Source/Model2/M2LooseItem.h"
 #include "Engine/Source/Model2/M2Scene.h"
@@ -2055,7 +2056,17 @@ CM2Gesture* CM2Model::Gesture() {
 }
 
 bool CM2Model::Gesturing() const {
-    return this->m_gesture && this->m_gesture->Busy(this->m_scene->m_time);
+    return this->m_silly || (this->m_gesture && this->m_gesture->Busy(this->m_scene->m_time));      // or silly: posed bones all the same
+}
+
+// Claude SILLY: see M2Silly.h.
+void CM2Model::SetSilly(CM2Silly* silly) {
+    if (this->m_silly == silly) {
+        return;
+    }
+
+    delete this->m_silly;
+    this->m_silly = silly;
 }
 
 // Claude KILLCAM: see M2Model.h.
@@ -6021,8 +6032,27 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
     }
 
     // Claude GESTURE: on the animated bones, before all that hangs on them or takes their place.
-    if (this->Gesturing()) {
+    if (this->m_gesture && this->m_gesture->Busy(this->m_scene->m_time)) {
         this->m_gesture->Apply(this->m_boneMatrices, this->m_matrixF4, this->m_scene->m_time);
+    }
+
+    // Claude SILLY: the same. Where the root is in the world goes by numbers that do not change while the camera turns (as CM2Soft).
+    if (this->m_silly) {
+        const CM2Model* top = this;
+
+        while (top->m_attachParent) {
+            top = top->m_attachParent;
+        }
+
+        C3Vector place(top->m_worldTransform.d0, top->m_worldTransform.d1, top->m_worldTransform.d2);
+
+        if (top != this) {
+            const C44Matrix& back = this->m_scene->m_viewInv;
+            const C3Vector way(this->m_matrixF4.d0 - top->m_matrixF4.d0, this->m_matrixF4.d1 - top->m_matrixF4.d1, this->m_matrixF4.d2 - top->m_matrixF4.d2);
+            place = place + C3Vector(way.x * back.a0 + way.y * back.b0 + way.z * back.c0, way.x * back.a1 + way.y * back.b1 + way.z * back.c1, way.x * back.a2 + way.y * back.b2 + way.z * back.c2);
+        }
+
+        this->m_silly->Apply(this->m_boneMatrices, this->m_matrixF4, *view, this->m_scene->m_viewInv, place, this->m_scene->m_time);
     }
 
     // Claude RAGDOLL: a limp body takes every bone over (its matrices are bind pose -> world).
@@ -7229,6 +7259,8 @@ CM2Model::~CM2Model() {
     this->SetLoose(nullptr); // Claude LOOSE
     delete this->m_gesture; // Claude GESTURE
     this->m_gesture = nullptr;
+    delete this->m_silly; // Claude SILLY
+    this->m_silly = nullptr;
     delete this->m_cloth;
     this->m_cloth = nullptr;
     delete this->m_soft;

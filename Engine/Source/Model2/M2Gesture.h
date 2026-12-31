@@ -41,6 +41,8 @@ class CM2Gesture {
     uint16_t Bone(uint32_t joint) const { return this->m_bone[joint]; }     // 0xFFFF: it has none (only a neck and a tail)
 
     private:
+    friend class CM2Silly;                          // borrows the joints
+
     CM2Gesture() = default;
 
     uint16_t m_bone[Joints];
