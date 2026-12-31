@@ -301,7 +301,7 @@ void CharacterFightLooks::Invent(CHARACTER_INFO& info, bool horde, int32_t class
     }
 }
 
-bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool invented) {
+bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool invented, bool server) {
     body = Body{};
     const CreatureModelDataRec* race = info.m_sexID < 3 ? GetModelDataRec(info.m_raceID, info.m_sexID) : nullptr;
 
@@ -353,7 +353,7 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     body.bullets = LoadsBullets(info);
     body.tabard = !invented && WearsGuildTabard(info);
 
-    if (body.tabard) {
+    if (body.tabard && server) {
         ColorTabard(body, info);
     }
 
@@ -390,4 +390,34 @@ void CharacterFightLooks::Free(Body& body) {
     }
 
     body = Body{};
+}
+
+void CharacterFightLooks::Turn(Shape& shape, int32_t display) {
+    if (shape.display == display) {
+        return;
+    }
+
+    CharacterFightScene::Remove(shape.thing);
+    shape = {display, {nullptr, nullptr}, 1.0f};
+    const CreatureDisplayInfoRec* looks = display ? g_creatureDisplayInfoDB.GetRecord(display) : nullptr;
+    const CreatureModelDataRec* data = looks ? g_creatureModelDataDB.GetRecord(looks->m_modelID) : nullptr;
+
+    if (!data || !data->m_modelName || !*data->m_modelName) {
+        return;
+    }
+
+    shape.thing = CharacterFightScene::Add(data->m_modelName);
+
+    if (!shape.thing.model) {
+        return;
+    }
+
+    const float scale = looks->m_creatureModelScale * data->m_modelScale;
+    shape.scale = scale > 0.0f ? scale : 1.0f;
+    CCharacterComponent::ReplaceMonsterSkin(shape.thing.model, looks, data);
+    shape.thing.model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+}
+
+bool CharacterFightLooks::Seen(const Shape& shape) {
+    return shape.thing.model && shape.thing.model->IsDrawable(0, 1);
 }
