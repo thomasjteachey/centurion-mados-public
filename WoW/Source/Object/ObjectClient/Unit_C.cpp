@@ -5,6 +5,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/UnitLoose.h"
+#include "WoW/Source/Object/ObjectClient/UnitMountFlip.h"
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -4442,60 +4443,6 @@ bool CGUnit_C::IsMoonkinFlapping() const {
         this->GetObjectModel()->GetSequenceVariationCount(ANIM_FLY);
 }
 
-// The Acrobatics shirt enchant flips a jump as often as a night elf's own jump does.
-bool CGUnit_C::RollsAcrobatics() const {
-    return rand() % 100 < (this->m_unit->m_unitFieldBytes0[2] == 1 ? 50 : 25);
-}
-
-// Mounts have no flip of their own, so the whole mount is turned over with its rider, once, in mid-jump.
-// A jump on level ground lasts 830 ms.
-static constexpr uint32_t mountFlipMs = 700;
-
-bool CGUnit_C::IsMountFlipping() const {
-    return this->m_mountFlipStart && this->m_mountModel && OsGetAsyncTimeMs() - this->m_mountFlipStart < mountFlipMs;
-}
-
-void CGUnit_C::StartMountFlip() {
-    CM2Model* mount = this->m_mountModel;
-    if (this->IsMountFlipping() || mount->m_attachParent || !mount->IsLoaded(0, 0) || !mount->HasAttachment(0) || !this->IsLeaping()) {
-        return;
-    }
-
-    const C3Vector name = this->GetNamePosition();
-    const C3Vector position = this->GetPosition();
-    this->m_mountFlipName = C3Vector(name.x - position.x, name.y - position.y, name.z - position.z);
-    this->m_mountFlipStart = OsGetAsyncTimeMs();
-}
-
-// How far round the mount is, 0 to 1.
-float CGUnit_C::MountFlipTurn() const {
-    if (!this->IsMountFlipping()) {
-        return 0.0f;
-    }
-
-    const float done = std::min(static_cast<float>(OsGetAsyncTimeMs() - this->m_mountFlipStart) / mountFlipMs, 1.0f);
-    return done * done * (3.0f - 2.0f * done);
-}
-
-void CGUnit_C::FlipMount(CM2Model& mount, float elapsed) {
-    // Landed early, on higher ground: finish quickly.
-    if (this->IsMountFlipping() && !this->IsLeaping()) {
-        this->m_mountFlipStart -= static_cast<uint32_t>(elapsed * 3000.0f);
-    }
-
-    const float turn = this->MountFlipTurn();
-    if (turn <= 0.0f) {
-        return;
-    }
-
-    const C3Vector saddle = mount.GetAttachmentPivot(0);
-    C44Matrix transform = mount.m_worldTransform;
-    transform.Translate(saddle);
-    transform.RotateAroundY(turn * 6.2831855f);
-    transform.Translate(C3Vector(-saddle.x, -saddle.y, -saddle.z));
-    mount.SetWorldTransform(transform);
-}
-
 // VERIFY: 4d39ab41 manual
 // OFFSET: 0x007385C0
 void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
@@ -4618,7 +4565,7 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
             const uint32_t flip = JumpFlipVariation(*this->GetObjectModel());
             if (flip != 0xFFFFFFFF) {
                 constexpr uint32_t nightElf = 4;
-                if (wyvern || this->RollsAcrobatics()) {
+                if (wyvern || UnitMountFlip::Roll(*this)) {
                     variation = flip;
                 } else if (this->m_unit->m_unitFieldBytes0[0] == nightElf) {
                     variation = 0;
@@ -4626,8 +4573,8 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
             }
         }
     } else if (animId == ANIM_JUMP_START && this->m_mountModel && this->HasAuraBySpellId(CenturionMovement::AcrobaticsAura) &&
-        this->RollsAcrobatics()) {
-        this->StartMountFlip();
+        UnitMountFlip::Roll(*this)) {
+        UnitMountFlip::Start(*this);
     }
 
     M2SequenceInfo info;
@@ -8380,8 +8327,9 @@ C3Vector CGUnit_C::GetNamePosition() const {
         return this->m_worldModel->m_ragdoll->Label();
     }
 
-    if (this->IsMountFlipping()) {
-        return this->GetPosition() + this->m_mountFlipName;
+    C3Vector steady;
+    if (UnitMountFlip::NamePosition(*this, steady)) {
+        return steady;
     }
 
     if (this->m_worldModel->IsLoaded(0, 0)) {
@@ -9418,7 +9366,7 @@ void CGUnit_C::UpdateWorldTransform(float elapsed) {
         float scale = this->GetTrueScale();
         float facing = this->GetRenderFacing();
         model->SetWorldTransform(this->GetPosition(), facing, scale, this->m_groundNormal, 0xFFFFFFFF);
-        this->FlipMount(*model, elapsed);
+        UnitMountFlip::Apply(*this, elapsed);
     }
 }
 

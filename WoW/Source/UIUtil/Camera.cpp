@@ -25,6 +25,7 @@
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/VehicleRec.h"
 #include "WoW/Source/Object/CMoveSpline.h"
+#include "WoW/Source/Object/ObjectClient/UnitMountFlip.h"
 #include "WoW/Source/Object/Movement.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
@@ -2176,7 +2177,7 @@ void CGCamera::UpdateBobbingState(int32_t moving) {
 // OFFSET: 0x00600A10
 void CGCamera::UpdateMountHeightOrOffset(CGUnit_C* unit) {
     // A flipping mount (Acrobatics) does not take the camera around with it.
-    if (unit->IsMountFlipping()) {
+    if (UnitMountFlip::Active(*unit)) {
         return;
     }
 
