@@ -11,7 +11,9 @@ local CLASS_COLOURS = {
 }
 local cover = CharacterSelect:CreateTexture("CharacterFightCover", "OVERLAY")
 cover:SetTexture(0, 0, 0)
-cover:SetAllPoints(CharacterSelect)
+-- The battleground fills the whole window, the character screen on a very wide one only its middle.
+cover:SetPoint("TOPLEFT", CharacterSelect, "TOPLEFT", -4000, 0)
+cover:SetPoint("BOTTOMRIGHT", CharacterSelect, "BOTTOMRIGHT", 4000, 0)
 cover:Hide()
 local reading = CharacterSelect:CreateFontString("CharacterFightLoading", "OVERLAY", "GlueFontNormalLarge")
 reading:SetPoint("CENTER", CharacterSelect, "CENTER", -120, 0)

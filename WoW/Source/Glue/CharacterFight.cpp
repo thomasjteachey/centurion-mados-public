@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include "Engine/Source/Base/Coordinate.h"
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
@@ -24,6 +25,7 @@
 #include "WoW/Source/Glue/CharacterFightScene.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
+#include "WoW/Source/WorldClient/World.h"
 
 namespace {
 
@@ -1185,10 +1187,7 @@ void Step(float elapsed) {
     for (Fighter& fighter : s_fighters) {
         if (fighter.used && (fighter.place == PLACE_FIELD || fighter.place == PLACE_DOWN)) {
             PutThere(fighter);
-
-            if (fighter.body.tabard && fighter.think <= 0.0f) {
-                CharacterFightLooks::ColorTabard(fighter.body, fighter.info);
-            }
+            CharacterFightLooks::Refresh(fighter.body, fighter.info);
         }
     }
 
@@ -1361,8 +1360,25 @@ bool GiveUp() {
     return false;
 }
 
+// Where a fighter's name goes, 0 to 1 from the bottom left corner of the character screen; on a very wide window that is
+// only the middle of the picture. False if it is not in the picture.
+bool NamePlace(const Fighter& fighter, float& x, float& y) {
+    CRect rect = {0.0f, 0.0f, 0.0f, 0.0f};
+    const C3Vector head(fighter.at.x, fighter.at.y, fighter.z + fighter.body.height + 0.25f);
+
+    if (!CharacterFightMap::Project(head, x, y) || x <= 0.0f || x >= 1.0f || y <= 0.0f || y >= 1.0f) {
+        return false;
+    }
+
+    if (CCharacterSelection::m_modelFrame->GetRect(&rect) && rect.maxX > rect.minX) {
+        x = (NDCToDDCWidth(x) - rect.minX) / (rect.maxX - rect.minX);
+    }
+
+    return true;
+}
+
 // CharacterFight(): how black the picture is, 0 to 1, and then for every character of the account in the picture its
-// number in the list, its class, and where its head is, 0 to 1 from the bottom left corner. Nothing if there is no fight.
+// number in the list, its class, and where its name goes (NamePlace). Nothing if there is no fight.
 int32_t Script_CharacterFight(lua_State* L) {
     if (!s_chosen) {
         return 0;
@@ -1376,11 +1392,10 @@ int32_t Script_CharacterFight(lua_State* L) {
             continue;
         }
 
-        const C3Vector head(fighter.at.x, fighter.at.y, fighter.z + fighter.body.height + 0.25f);
         float x;
         float y;
 
-        if (CharacterFightMap::Project(head, x, y) && x > 0.0f && x < 1.0f && y > 0.0f && y < 1.0f && lua_checkstack(L, 4)) {
+        if (NamePlace(fighter, x, y) && lua_checkstack(L, 4)) {
             lua_pushnumber(L, fighter.entry + 1);
             lua_pushnumber(L, fighter.info.m_classID);
             lua_pushnumber(L, x);
@@ -1429,10 +1444,23 @@ int CharacterFight::Standing() {
 }
 
 const char* CharacterFight::Report() {
-    static char text[256];
-    SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, flag %d, camera on %d (%d in the list) zoom %.2f",
+    static char text[384];
+    int32_t tabards = 0;
+    int32_t unpainted = 0;
+
+    for (const Fighter& fighter : s_fighters) {
+        tabards += fighter.used && fighter.body.tabard;
+        unpainted += fighter.used && fighter.body.complete && fighter.body.component && fighter.body.component->m_dirtySections;
+    }
+
+    float x = -1.0f;
+    float y = -1.0f;
+    const bool named = s_watched >= 0 && InPicture(s_watched) && NamePlace(s_fighters[s_watched], x, y);
+    SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, flag %d, camera on %d (%d in the list) zoom %.2f, "
+        "tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f",
         s_tally.time, Standing(), CountOf(0, true) + CountOf(1, true), s_tally.falls, s_tally.captures, s_tally.blows, s_tally.spells, s_tally.heals,
-        s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom);
+        s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom,
+        tabards, unpainted, CWorldScene::camTargetEntity != nullptr, named, x, y);
     return text;
 }
 

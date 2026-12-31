@@ -20,6 +20,7 @@
 namespace {
 
 constexpr uint32_t PATIENCE = 5000;
+constexpr uint32_t ASK_AGAIN = 250;     // milliseconds
 
 // The three gear sets a made-up fighter of a class may wear: a dungeon one and the first two raid ones.
 struct Wardrobe {
@@ -166,7 +167,9 @@ void Dress(CCharacterComponent* component, const CHARACTER_INFO& info) {
 
         if (slot == INVSLOT_MAINHAND || slot == INVSLOT_OFFHAND || slot == INVSLOT_RANGED) {
             if ((slot == INVSLOT_RANGED) == shoots) {
-                CCharacterComponent::AddHandItem(model, &display, static_cast<INVENTORY_SLOTS>(slot), SHEATHE_NONE, false, info.m_inventoryItemType[slot] == INVTYPE_SHIELD, false, visual);
+                // A bow is held in the left hand, a gun and a crossbow in the right one.
+                const bool right = slot == INVSLOT_RANGED && info.m_inventoryItemType[slot] == INVTYPE_RANGEDRIGHT;
+                CCharacterComponent::AddHandItem(model, &display, static_cast<INVENTORY_SLOTS>(slot), SHEATHE_NONE, false, info.m_inventoryItemType[slot] == INVTYPE_SHIELD, right, visual);
             }
 
             continue;
@@ -180,6 +183,23 @@ bool WearsGuildTabard(const CHARACTER_INFO& info) {
     ItemDisplayInfoRec display;
     const int32_t displayID = info.m_inventoryItemDisplayID[INVSLOT_TABARD];
     return info.m_guildID && displayID && g_itemDisplayInfoDB.GetRecord(displayID, &display) && (display.m_flags & 0x1);
+}
+
+void ColorTabard(CharacterFightLooks::Body& body, const CHARACTER_INFO& info) {
+    int32_t emblem;
+    int32_t emblemColor;
+    int32_t border;
+    int32_t borderColor;
+    int32_t background;
+
+    // The server is asked the first time; the character screen's own answer to that does no harm.
+    const auto answer = body.asked ? nullptr : &CCharacterSelection::GuildCallback;
+    body.asked = std::max(1u, static_cast<uint32_t>(OsGetAsyncTimeMs()));
+
+    if (GuildGetGuildTabard(info.m_guid, info.m_guildID, answer, nullptr, emblem, emblemColor, border, borderColor, background)) {
+        body.component->ApplyGuildColor(emblem, emblemColor, border, borderColor, background);
+        body.tabard = false;
+    }
 }
 
 void Measure(CharacterFightLooks::Body& body, const CHARACTER_INFO& info) {
@@ -323,7 +343,11 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     Measure(body, info);
     body.hold = HoldOf(info);
     body.tabard = !invented && WearsGuildTabard(info);
-    ColorTabard(body, info);
+
+    if (body.tabard) {
+        ColorTabard(body, info);
+    }
+
     body.component->RenderPrep(0);
     body.started = OsGetAsyncTimeMs();
     return true;
@@ -338,17 +362,14 @@ bool CharacterFightLooks::Complete(Body& body) {
     return body.complete;
 }
 
-void CharacterFightLooks::ColorTabard(Body& body, const CHARACTER_INFO& info) {
-    int32_t emblem;
-    int32_t emblemColor;
-    int32_t border;
-    int32_t borderColor;
-    int32_t background;
+void CharacterFightLooks::Refresh(Body& body, const CHARACTER_INFO& info) {
+    if (body.tabard && OsGetAsyncTimeMs() - body.asked > ASK_AGAIN) {
+        ColorTabard(body, info);
+    }
 
-    // The server is asked the first time; the character screen's own answer to that does no harm.
-    if (body.tabard && GuildGetGuildTabard(info.m_guid, info.m_guildID, &CCharacterSelection::GuildCallback, nullptr, emblem, emblemColor, border, borderColor, background)) {
-        body.component->ApplyGuildColor(emblem, emblemColor, border, borderColor, background);
-        body.tabard = false;
+    // New colours are only noted down until the body is painted again, which nobody else does here.
+    if (body.component->m_dirtySections || (body.component->m_flags & 0x1)) {
+        body.component->RenderPrep(0);
     }
 }
 

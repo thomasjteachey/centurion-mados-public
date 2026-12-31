@@ -22,6 +22,7 @@ namespace CharacterFightLooks {
         float height;
         bool complete;          // nothing of it is missing any more
         bool tabard;            // its guild's colours have not come from the server yet
+        uint32_t asked;         // when they were last looked for
         uint32_t started;
     };
 
@@ -36,8 +37,8 @@ namespace CharacterFightLooks {
     // True once it can be shown; it is put together by the component thread.
     bool Complete(Body& body);
 
-    // Once in a while as long as body.tabard is set.
-    void ColorTabard(Body& body, const CHARACTER_INFO& info);
+    // Every frame: the guild's colours as soon as they are there, and whatever has changed is painted on the body.
+    void Refresh(Body& body, const CHARACTER_INFO& info);
     void Free(Body& body);
 }
 
