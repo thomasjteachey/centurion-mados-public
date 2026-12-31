@@ -13,7 +13,7 @@ struct WOWGUID;
 // attacker, some down the victim's own body; more and faster for a big hit or a critical one. Each falls by itself. One
 // that meets a body is gone there and leaves its stain at that place (UnitBattleWear::OnDrop, as long as battle wear is
 // shown); one that meets the ground is gone. The victim's own kind of blood decides the colour, UnitBlood.dbc as for the
-// game's own spurt, which this takes the place of. Only drawn: nothing is sent, and nothing in the game waits for it.
+// game's own spurt, which this takes the place of; what has none here keeps that spurt. Only drawn: nothing is sent, and nothing in the game waits for it.
 //
 // Off, every blow goes straight to battle wear as it did before, and nothing is made, loaded or looked up here.
 namespace UnitBloodSpray {
@@ -21,6 +21,9 @@ namespace UnitBloodSpray {
     // Self-test builds only: the harness's Lua functions. Call once the Lua state exists.
     void RegisterScripts();
     bool On();
+    // The kind of blood this unit has, UnitBlood.dbc, 0 for none. The game gives everybody some, red when it knows no better:
+    // here elementals, machines, totems, bones and ghosts have none.
+    uint32_t KindOf(CGUnit_C* unit);
     // The server tells of a swing: its blood waits until the swing lands. With no blood that flies, battle wear has it now.
     void OnSwing(const ATTACKROUNDINFO& info);
     // A swing landed. True: its blood is seen to, the game's own spurt is not wanted.

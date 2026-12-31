@@ -22,11 +22,13 @@
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/ShaderEffect/ShaderEffectManager.h"
+#include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C2Vector.h"
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Tempest/CImVector.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
+#include "WoW/Source/DB/Rec/CreatureModelDataRec.h"
 #include "WoW/Source/DB/Rec/UnitBloodRec.h"
 #include "WoW/Source/Object/Movement.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
@@ -243,9 +245,9 @@ bool Throw(CGUnit_C* attacker, CGUnit_C* victim, int32_t damage, bool crit, bool
         return false;
     }
 
-    const UnitBloodRec* record = victim->GetBloodRecord();
+    const uint32_t blood = UnitBloodSpray::KindOf(victim);
 
-    if (!record || record->m_id < 1 || record->m_id > 4) {
+    if (!blood) {
         return false;
     }
 
@@ -346,10 +348,10 @@ bool Throw(CGUnit_C* attacker, CGUnit_C* victim, int32_t damage, bool crit, bool
         drop->life = 1.6f;
         drop->stain = onOthers;
         drop->turn = Between(0.0f, 6.2832f);
-        drop->color = Lit(record->m_id, light, Between(0.78f, 1.15f));
+        drop->color = Lit(blood, light, Between(0.78f, 1.15f));
         drop->kind = FLYING;
         drop->picture = static_cast<uint8_t>(r * 3.0f);
-        drop->blood = static_cast<uint8_t>(record->m_id);
+        drop->blood = static_cast<uint8_t>(blood);
         drop->own = own;
         drop->out = false;
         thrown++;
@@ -401,7 +403,7 @@ bool Throw(CGUnit_C* attacker, CGUnit_C* victim, int32_t damage, bool crit, bool
 
     // The wound itself.
     if (shows && attacker != victim) {
-        UnitBattleWear::OnDrop(victim, wound, 0.45f * onVictim, record->m_id);
+        UnitBattleWear::OnDrop(victim, wound, 0.45f * onVictim, blood);
     }
 
     s_tally.sprays++;
@@ -409,7 +411,7 @@ bool Throw(CGUnit_C* attacker, CGUnit_C* victim, int32_t damage, bool crit, bool
     s_tally.crits += crit;
     s_tally.thrown += thrown;
     s_tally.last = thrown;
-    s_tally.blood = record->m_id;
+    s_tally.blood = blood;
     s_tally.most = std::max(s_tally.most, s_count);
     return true;
 }
@@ -748,7 +750,7 @@ int32_t NearProc(WOWGUID guid, void* param) {
     CGUnit_C* unit = Unit(guid);
     const C3Vector* camera = World::GetCamPos();
 
-    if (unit && camera && Drawn(unit) && unit->m_unit->m_unitFieldHealth > 0 && unit->GetBloodRecord()) {
+    if (unit && camera && Drawn(unit) && unit->m_unit->m_unitFieldHealth > 0 && UnitBloodSpray::KindOf(unit)) {
         const C3Vector at = unit->GetPosition();
         const float x = at.x - camera->x, y = at.y - camera->y, z = at.z - camera->z;
         static_cast<std::vector<Nearby>*>(param)->push_back(Nearby{guid, sqrtf(x * x + y * y + z * z)});
@@ -874,6 +876,36 @@ void UnitBloodSpray::RegisterScripts() {
 
 bool UnitBloodSpray::On() {
     return s_bloodSpray && s_bloodSpray->m_intValue != 0;
+}
+
+uint32_t UnitBloodSpray::KindOf(CGUnit_C* unit) {
+    const UnitBloodRec* record = unit->GetBloodRecord();
+
+    if (!record || record->m_id < 1 || record->m_id > 4) {
+        return 0;
+    }
+
+    if (unit->m_obj->m_type & TYPEMASK_PLAYER) {
+        return record->m_id;
+    }
+
+    const int32_t type = unit->GetCreatureType();
+
+    if (type == 4 || type == 9 || type == 11 || type == 13) {   // elementals, machines, totems, gas clouds
+        return 0;
+    }
+
+    const char* model = unit->m_modelData ? unit->m_modelData->m_modelName : nullptr;
+
+    if (model) {
+        for (const char* dry : {"skelet", "bone", "ghost", "wraith", "banshee", "\\lich.", "babylich.", "\\shade.", "\\wisp."}) {
+            if (SStrStrI(model, dry)) {
+                return 0;
+            }
+        }
+    }
+
+    return record->m_id;
 }
 
 void UnitBloodSpray::OnSwing(const ATTACKROUNDINFO& info) {

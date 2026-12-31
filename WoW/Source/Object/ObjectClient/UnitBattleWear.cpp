@@ -130,7 +130,7 @@ bool Dead(const CGUnit_C* unit) {
         || (Player(unit) && (static_cast<const CGPlayer_C*>(unit)->m_player->m_playerFlags & kGhost) != 0);
 }
 
-// The stain a kind of blood leaves, when it is not red. UnitBlood.dbc: 1 red, 2 green, 3 the dark one of the undead, 4 blue.
+// The stain a kind of blood leaves, when it is not red. UnitBlood.dbc: 1 red, 2 green (the undead, spiders), 3 dark (demons, much else), 4 blue (draenei).
 bool TintOf(uint32_t kind, C3Vector& tint) {
     switch (kind) {
         case 2:
@@ -173,16 +173,15 @@ void Wear::Mix(float amount, uint32_t kind) {
     this->share = other / (mass + amount);
 }
 
-// Without blood that flies, all of it is red and that of the undead counts as such; green blood, the kind low violence
+// Without blood that flies, all of it is red and the dark kind counts as such; green blood, the kind low violence
 // settings show, stains nobody then. With it every kind keeps its colour. 0: this one does not bleed.
 uint32_t BloodOf(CGUnit_C* unit) {
-    const UnitBloodRec* blood = unit->GetBloodRecord();
-
-    if (!blood || blood->m_id < 1 || blood->m_id > 4) {
-        return 0;
+    if (UnitBloodSpray::On()) {
+        return UnitBloodSpray::KindOf(unit);
     }
 
-    return UnitBloodSpray::On() ? blood->m_id : (blood->m_id & 1);
+    const UnitBloodRec* blood = unit->GetBloodRecord();
+    return blood && (blood->m_id == 1 || blood->m_id == 3) ? 1 : 0;
 }
 
 // How strong the weather of one kind is, 0 to 1.
