@@ -1268,6 +1268,10 @@ static void SetupTextureHandles(const int32_t* tile, int32_t reset, MINIMAPTILE*
                         tiles[i].m_x = x;
                         tiles[i].m_y = y;
                         tiles[j].m_texture = nullptr;
+                        // Centurion: nothing is left here. A slot that kept its place would count as loaded when the player comes back,
+                        // and a map whose neighbours have no picture (they never overwrite the slot) lost its minimap for good.
+                        tiles[j].m_x = -1;
+                        tiles[j].m_y = -1;
                     }
 
                     tiles[i].m_flags |= 2;
