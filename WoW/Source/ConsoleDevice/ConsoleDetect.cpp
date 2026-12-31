@@ -181,6 +181,15 @@ void ConsoleDetectDetectHardware(Hardware& hardware, bool& changed) {
             SetVideoIdx(hardware);
         }
 
+#if defined(MADOS_DEV_CLIENT_AUTOMATION)
+        // D3D9 knows no card on a desktop that is not on the screen, where the test clients on the laptop run. Vulkan does:
+        // the stock answer for any card with shader model 2 will do.
+        if (!hardware.m_videoID) {
+            hardware.m_videoDevice.m_deviceID = 3;
+            SetVideoIdx(hardware);
+        }
+#endif
+
         if (!hardware.m_videoID) {
             ShowFatalMessageBox(11, "Failed to find a suitable display device.  Exiting program.");
         }
