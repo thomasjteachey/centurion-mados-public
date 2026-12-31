@@ -333,7 +333,7 @@ int32_t __stdcall CGInputControl::CanControl(CGUnit_C* unit) {
         return 0;
     }
 
-    if (unit->IsActivePlayer() && UnitFlop::Down(unit)) { // only the jump key gets them up again
+    if (unit->IsActivePlayer() && UnitFlop::Down(unit)) { // a new press of a movement key gets them up, see SetControlBit
         return 0;
     }
 
@@ -885,6 +885,11 @@ int32_t CGInputControl::SetControlBit(uint32_t bit, uint32_t time) {
     // Claude KILLCAM: any new step, turn, jump or autorun ends it for a released spirit.
     if ((bit & 0x73F0) || (!wasBothButtons && (this->m_flags & 0x3) == 0x3)) {
         KillCam::OnMove();
+    }
+
+    // It ends a flop too (jump has done so already, in JumpOrAscendStart). A key held since before the fall is no new press.
+    if ((bit & 0x13F0) || (!wasBothButtons && (this->m_flags & 0x3) == 0x3)) {
+        UnitFlop::GetUp();
     }
 
     if (!wasLooking && (this->m_flags & 0x6000003)) {
