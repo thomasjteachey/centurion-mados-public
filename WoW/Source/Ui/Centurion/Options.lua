@@ -7,6 +7,7 @@
 --                      (the Cooldown Manager and Damage Meter switches belong here too)
 --     Unit Frames      what is drawn on unit frames: combo points, diminishing returns icons
 --     Graphics         the HD packs and the HD interface switches
+--     Sprays           CenturionSprays.lua, on a realm that has them (it joins the list after login)
 --     Gamepad          GamePadOptions.lua
 --     Gamepad Bindings GamePadOptions.lua
 --     Auction House    CENTURION_Options.lua
@@ -122,7 +123,26 @@ function O.Register(panel, order)
     table.insert(children, panel)
     panel:HookScript("OnShow", Expand)
     if listed then
-        InterfaceOptions_AddCategory(panel)
+        -- The stock list puts a page straight under the one it names as its parent. To land in its
+        -- place it names the page before it for that moment.
+        local before
+        for _, page in ipairs(children) do
+            if page ~= panel and page.centurionOrder <= panel.centurionOrder
+                and (not before or page.centurionOrder > before.centurionOrder) then
+                before = page
+            end
+        end
+        if before then
+            local name = before.name
+            before.name, panel.parent = "CenturionPageBefore", "CenturionPageBefore"
+            InterfaceOptions_AddCategory(panel)
+            before.name, panel.parent = name, home.name
+            before.hasChildren, before.collapsed = nil, nil
+            panel.hidden = home.collapsed
+            InterfaceCategoryList_Update()
+        else
+            InterfaceOptions_AddCategory(panel)
+        end
     end
     return panel
 end
