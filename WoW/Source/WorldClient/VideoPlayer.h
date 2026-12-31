@@ -13,8 +13,8 @@
 // Windows 10 1809 or later with the WebView2 runtime; anywhere else (Wine, old Windows) the state is Unavailable.
 // Knows nothing of the game: tc-lplus clientedits/mados/test_video_player.py builds it on its own.
 namespace VideoPlayer {
-    constexpr uint32_t WIDTH = 960;
-    constexpr uint32_t HEIGHT = 540;
+    constexpr uint32_t WIDTH = 1024;
+    constexpr uint32_t HEIGHT = 576;
 
     enum class State : uint8_t {
         Off,            // no browser
