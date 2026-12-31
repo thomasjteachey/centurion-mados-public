@@ -153,8 +153,13 @@ namespace DevClientAutomation {
         return 1;
     }
 
-    // DevCharacterFight(): what has happened in the fight behind the character screen (CharacterFight::Report).
+    // DevCharacterFight(): what has happened in the fight behind the character screen (CharacterFight::Report). With an away,
+    // an angle and a height the camera looks at the whole field from there (CharacterFight::Overlook), with 0 no longer.
     inline int32_t Script_DevCharacterFight(lua_State* L) {
+        if (lua_gettop(L) > 0) {
+            CharacterFight::Overlook(static_cast<float>(lua_tonumber(L, 1)), static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)));
+        }
+
         lua_pushstring(L, CharacterFight::Report());
         return 1;
     }

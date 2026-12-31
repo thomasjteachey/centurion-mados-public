@@ -25,6 +25,9 @@ namespace CharacterFight {
     // How many stand on the field, and for the self-test what has happened there.
     int Standing();
     const char* Report();
+
+    // The self-test looks at the whole field from outside: how far from the middle, from where and how high. 0 ends it.
+    void Overlook(float away, float from, float up);
 }
 
 #endif

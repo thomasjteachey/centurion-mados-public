@@ -26,6 +26,7 @@
 #include "WoW/Source/Glue/CharacterFightGround.h"
 #include "WoW/Source/Glue/CharacterFightLooks.h"
 #include "WoW/Source/Glue/CharacterFightMap.h"
+#include "WoW/Source/Glue/CharacterFightObjects.h"
 #include "WoW/Source/Glue/CharacterFightScene.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
@@ -133,6 +134,7 @@ Fighter s_fighters[FIGHTERS];
 std::vector<Missile> s_missiles;
 CharacterFightScene::Thing s_banner;
 CVar* s_fieldOption;                        // 0 = any, 1 to 3 = one kind, from 10 on a certain field (for the self-test)
+C3Vector s_overlook;                         // for the self-test: how far, from where (off the first team's side) and how high
 int32_t s_field = -1;                       // in FIELDS
 int32_t s_attempt;                          // in ELSEWHERE
 C3Vector s_middle;                          // of the fight: the flag, where there is one
@@ -1417,6 +1419,14 @@ void Follow(float elapsed) {
         eye.z = std::max(eye.z, ground + 0.7f);
     }
 
+    if (s_overlook.x > 0.0f) {
+        const C3Vector middle(s_middle.x, s_middle.y, s_middle.z + 2.0f);
+        const float from = Here().sides[0] + s_overlook.y;
+        eye = C3Vector(middle.x + std::cos(from) * s_overlook.x, middle.y + std::sin(from) * s_overlook.x, s_middle.z + s_overlook.z);
+        CharacterFightMap::Look(eye, middle, FOV);
+        return;
+    }
+
     CharacterFightMap::Look(eye, eye + forward, FOV);
 }
 
@@ -1451,6 +1461,8 @@ void Start() {
     if (!s_running) {
         return;
     }
+
+    CharacterFightObjects::Start(Here().map);
 
     for (int32_t slot = 0; slot < FIGHTERS; slot++) {
         Dismiss(slot);
@@ -1644,6 +1656,10 @@ int CharacterFight::Standing() {
     return s_begun ? standing : 0;
 }
 
+void CharacterFight::Overlook(float away, float from, float up) {
+    s_overlook = C3Vector(away, from, up);
+}
+
 const char* CharacterFight::Report() {
     static char text[1024];
     int32_t tabards = 0;
@@ -1654,13 +1670,15 @@ const char* CharacterFight::Report() {
         unpainted += fighter.used && fighter.body.complete && fighter.body.component && fighter.body.component->m_dirtySections;
     }
 
+    int32_t missing;
+    const int32_t objects = CharacterFightObjects::Count(missing);
     float x = -1.0f;
     float y = -1.0f;
     const bool named = s_watched >= 0 && InField(s_watched) && NamePlace(s_fighters[s_watched], x, y);
-    SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, leaps %d, flag %d, camera on %d (%d in the list) zoom %.2f, "
+    SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, leaps %d, flag %d, camera on %d (%d in the list) zoom %.2f, objects %d missing %d, "
         "tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f, at %s (%d) attempt %d, middle %.1f %.1f %.1f, ground %d",
         s_tally.time, Standing(), CountOf(0, true) + CountOf(1, true), s_tally.falls, s_tally.captures, s_tally.blows, s_tally.spells, s_tally.heals, s_tally.leaps,
-        s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom,
+        s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom, objects, missing,
         tabards, unpainted, CWorldScene::camTargetEntity != nullptr, named, x, y,
         s_field >= 0 ? Here().name : "nowhere", s_field, s_attempt, s_middle.x, s_middle.y, s_middle.z, CharacterFightGround::Size());
 
@@ -1701,6 +1719,7 @@ void CharacterFight::Stop() {
 
     PlayerbotFight::End();
     CharacterFightScene::Remove(s_banner);
+    CharacterFightObjects::Stop();
     CharacterFightMap::Stop();
     s_running = false;
     s_begun = false;
@@ -1742,6 +1761,10 @@ bool CharacterFight::Idle() {
         }
 
         if (!CharacterFightMap::Ready() || s_waited < LOOK_ROUND) {
+            return true;
+        }
+
+        if (!CharacterFightObjects::Stand()) {
             return true;
         }
 

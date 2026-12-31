@@ -17,7 +17,10 @@ namespace CharacterFightScene {
         CMapEntity* entity;
     };
 
-    enum Kind { KIND_FIGHTER, KIND_MISSILE, KIND_FLAG };
+    enum Kind { KIND_FIGHTER, KIND_MISSILE, KIND_FLAG, KIND_OBJECT, KIND_SOLID };
+
+    // The number by which the world asks for the model of one that is KIND_SOLID (CharacterFightObjects).
+    inline constexpr uint64_t SOLID = 0x5F0000C1A0DE0001;
 
     // Owns the model it is given; both are gone after Remove.
     Thing Add(CM2Model* model);

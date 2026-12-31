@@ -16,7 +16,8 @@
 namespace {
 
 // Of CMap::ObjectCreate: what moves by itself in view or not, and is lit like a character or like the ground it is on.
-constexpr uint32_t ENTITY_FLAGS[] = {0x14, 0x6, 0x6};
+// The last two are those of the game objects, a line through the world hits only the solid ones.
+constexpr uint32_t ENTITY_FLAGS[] = {0x14, 0x6, 0x6, 0xA, 0xB};
 
 struct Light {
     CM2Model* model;
@@ -85,7 +86,7 @@ void CharacterFightScene::Move(Thing& thing, const C44Matrix& to, Kind kind) {
     thing.model->m_fFlags |= 0x8000;
 
     if (!thing.entity) {
-        thing.entity = CMap::ObjectCreate(thing.model, nullptr, nullptr, 0, 0, ENTITY_FLAGS[kind]);
+        thing.entity = CMap::ObjectCreate(thing.model, nullptr, nullptr, kind == KIND_SOLID ? SOLID : 0, reinterpret_cast<uintptr_t>(thing.model), ENTITY_FLAGS[kind]);
     }
 
     CAaBox box(C3Vector(-0.5f, -0.5f, 0.0f), C3Vector(0.5f, 0.5f, 2.0f));
