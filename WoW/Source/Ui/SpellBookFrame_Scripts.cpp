@@ -1,6 +1,7 @@
 #include "SpellBookFrame.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include <cstdint>
+#include <utility>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/FrameScript/FrameScript_Object.h"
 #include "Engine/Source/FrameXML/LoadXML.h"
@@ -906,6 +907,59 @@ static int32_t Script_GetCompanionCooldown(lua_State* L) {
     return 3;
 }
 
+// Centurion: GetCompanionUsable(type, index) returns whether it can be summoned here and now, and
+// whether it flies.
+static int32_t Script_GetCompanionUsable(lua_State* L) {
+    int32_t type;
+
+    if (!GetLuaCompanionType(L, &type) || !lua_isnumber(L, 2)) {
+        luaL_error(L, "Usage: GetCompanionUsable(type, index)");
+        return 0;
+    }
+
+    uint32_t index = static_cast<uint32_t>(lua_tointeger(L, 2)) - 1;
+    SpellRec spell;
+
+    if (index >= CGSpellBook::m_companions[type].m_count || !g_spellDB.GetRecord(CGSpellBook::m_companions[type].m_data[index], &spell)) {
+        return 0;
+    }
+
+    bool flying = false;
+
+    for (int32_t aura : spell.m_effectAura) {
+        flying |= aura == 207; // SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED
+    }
+
+    if (Spell_C_IsUsableAction(ClntObjMgrGetActivePlayerObj(), &spell, WOWGUID{ 0 }, nullptr, false)) {
+        lua_pushnumber(L, 1.0);
+    } else {
+        lua_pushnil(L);
+    }
+
+    if (flying) {
+        lua_pushnumber(L, 1.0);
+    } else {
+        lua_pushnil(L);
+    }
+
+    return 2;
+}
+
+// Centurion: SetFavoriteMounts({ [spellID] = true, ... }) replaces the favorites.
+static int32_t Script_SetFavoriteMounts(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    std::unordered_set<int32_t> spells;
+
+    for (lua_pushnil(L); lua_next(L, 1); lua_settop(L, -2)) {
+        if (lua_type(L, -2) == LUA_TNUMBER && lua_toboolean(L, -1)) {
+            spells.insert(static_cast<int32_t>(lua_tonumber(L, -2)));
+        }
+    }
+
+    CGSpellBook::SetFavoriteMounts(std::move(spells));
+    return 0;
+}
+
 // VERIFY: 7c5d589b manual
 // OFFSET: 0x0053E5E0
 static int32_t Script_CallCompanion(lua_State* L) {
@@ -1312,6 +1366,8 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "IsSpellKnown", &Script_IsSpellKnown },
     { "FindSpellBookSlotByID", &Script_FindSpellBookSlotByID },
     { "SummonRandomCritter", &Script_SummonRandomCritter },
+    { "GetCompanionUsable", &Script_GetCompanionUsable },
+    { "SetFavoriteMounts", &Script_SetFavoriteMounts },
 };
 
 // VERIFY: e97b7dd8 auto

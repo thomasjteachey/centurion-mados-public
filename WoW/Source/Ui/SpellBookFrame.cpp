@@ -36,6 +36,9 @@
 #include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
 #include "WoW/Source/DB/Rec/SpellVisualRec.h"
 #include <cstdio>
+#include <utility>
+
+static std::unordered_set<int32_t> s_favoriteMounts;
 
 // STATIC: 0x00BE8E24
 TSGrowableArray<SpellUsableInfo> s_shapeshiftSpells;
@@ -934,9 +937,27 @@ const char* CGSpellBook::GetCompanionName(const SpellRec& spell) {
     return creature ? creature->GetName(0) : nullptr;
 }
 
+// Centurion: the Lua side saves the favorites and hands them over at login and on every change.
+void CGSpellBook::SetFavoriteMounts(std::unordered_set<int32_t> spells) {
+    s_favoriteMounts = std::move(spells);
+
+    // Names still on their way sort the list when they arrive; the stars need not wait for that.
+    if (s_pendingCompanions) {
+        FrameScript_SignalEvent(SCRIPT_EVENT_COMPANION_UPDATE, nullptr);
+    } else {
+        CGSpellBook::UpdateCompanions();
+    }
+}
+
 // VERIFY: 19695381 auto
 // OFFSET: 0x0053C7C0
 int __cdecl SortCompanions(const void* a, const void* b) {
+    const bool favoriteA = s_favoriteMounts.count(*static_cast<const int32_t*>(a)) != 0;
+    const bool favoriteB = s_favoriteMounts.count(*static_cast<const int32_t*>(b)) != 0;
+    if (favoriteA != favoriteB) {
+        return favoriteA ? -1 : 1;
+    }
+
     SpellRec spell;
     const char* nameA = g_spellDB.GetRecord(*static_cast<const int32_t*>(a), &spell) ? CGSpellBook::GetCompanionName(spell) : nullptr;
     const char* nameB = g_spellDB.GetRecord(*static_cast<const int32_t*>(b), &spell) ? CGSpellBook::GetCompanionName(spell) : nullptr;
