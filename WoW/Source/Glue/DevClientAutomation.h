@@ -178,7 +178,8 @@ namespace DevClientAutomation {
         return 1;
     }
 
-    // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out.
+    // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out,
+    // with 2 every time it has.
     inline bool s_backRequested = false;
     inline bool GlueScriptWaits() {
         return std::getenv("MADOS_DEV_GLUE_SCRIPT") && std::getenv("MADOS_DEV_GLUE_AFTER_WORLD") && !s_backRequested;
@@ -194,7 +195,7 @@ namespace DevClientAutomation {
 
     inline void OnCharacterList() {
         if (s_loginStarted && s_worldRequested && GlueScriptWaits()) {
-            s_backRequested = true;
+            s_backRequested = std::strcmp(std::getenv("MADOS_DEV_GLUE_AFTER_WORLD"), "2") != 0;
             StartGlueScript();
             return;
         }
