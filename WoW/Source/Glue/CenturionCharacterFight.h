@@ -15,60 +15,61 @@ cover:SetTexture(0, 0, 0)
 cover:SetPoint("TOPLEFT", CharacterSelect, "TOPLEFT", -4000, 0)
 cover:SetPoint("BOTTOMRIGHT", CharacterSelect, "BOTTOMRIGHT", 4000, 0)
 cover:Hide()
--- In the order they are drawn: the picture, a shade under the name, and the game's loading bar.
-local picture = CharacterSelect:CreateTexture("CharacterFightPicture", "OVERLAY")
-picture:SetPoint("CENTER", CharacterSelect, "CENTER", 0, 0)
-local shade = CharacterSelect:CreateTexture("CharacterFightShade", "OVERLAY")
+-- A frame of its own, over the model and below the character screen's buttons. Pictures in one layer have no order among
+-- themselves, so what lies over something else is one layer up: the picture, the shade, the loading bar, its border and the name.
+local screen = CreateFrame("Frame", "CharacterFightLoadingScreen", CharacterSelect)
+screen:SetAllPoints(CharacterSelect)
+screen:Hide()
+local picture = screen:CreateTexture("CharacterFightPicture", "BACKGROUND")
+picture:SetPoint("CENTER", screen, "CENTER", 0, 0)
+local shade = screen:CreateTexture("CharacterFightShade", "BORDER")
 shade:SetTexture(1, 1, 1)
-shade:SetPoint("BOTTOM", CharacterSelect, "BOTTOM", 0, 0)
-local fill = CharacterSelect:CreateTexture("CharacterFightBarFill", "OVERLAY")
+shade:SetGradientAlpha("VERTICAL", 0, 0, 0, 0.9, 0, 0, 0, 0)
+shade:SetPoint("BOTTOM", screen, "BOTTOM", 0, 0)
+local fill = screen:CreateTexture("CharacterFightBarFill", "ARTWORK")
 fill:SetTexture("Interface\\Glues\\LoadingBar\\Loading-BarFill")
 fill:SetHeight(14)
-local border = CharacterSelect:CreateTexture("CharacterFightBarBorder", "OVERLAY")
+local border = screen:CreateTexture("CharacterFightBarBorder", "OVERLAY")
 border:SetTexture("Interface\\Glues\\LoadingBar\\Loading-BarBorder")
 border:SetWidth(430)
 border:SetHeight(28)
-border:SetPoint("BOTTOM", CharacterSelect, "BOTTOM", -120, 176)
+border:SetPoint("BOTTOM", screen, "BOTTOM", 0, 176)
 local BAR = 376
 fill:SetPoint("LEFT", border, "CENTER", -BAR / 2, 0)
-local place = CharacterSelect:CreateFontString("CharacterFightPlace", "OVERLAY", "GlueFontNormalLarge")
-place:SetFont("Fonts\\MORPHEUS.TTF", 36)
+local place = screen:CreateFontString("CharacterFightPlace", "OVERLAY", "GlueFontNormalLarge")
+place:SetFont("Fonts\\MORPHEUS.TTF", 44)
 place:SetShadowColor(0, 0, 0, 1)
 place:SetShadowOffset(2, -2)
-place:SetPoint("BOTTOM", border, "TOP", 0, 6)
-local LOADING = {picture, shade, fill, border, place}
-local shownFile
+place:SetPoint("BOTTOM", border, "TOP", 0, 8)
+-- The part of the 4:3 pictures below the game's logo and above the empty band.
+local TOP, BOTTOM = 0.28, 0.87
 local names = {}
 
 local function ShowLoading(black)
     local progress, title, file, aspect = CharacterFightLoading()
     local _, _, _, height = CharacterSelect:GetRect()
     if black <= 0 or not progress or not height then
-        for _, region in ipairs(LOADING) do region:Hide() end
+        screen:Hide()
         return
     end
-    if file ~= shownFile then
-        shownFile = file
-        picture:SetTexture(file)
-    end
-    -- The pictures are made for 4:3. They fill the window, what is too high for it is cut off, and they come a little nearer.
+    picture:SetTexture(file)
+    -- It fills the window, and comes a little nearer while it loads.
     local width = height * aspect
     picture:SetWidth(width)
     picture:SetHeight(height)
-    local near = 0.5 - 0.02 * progress
-    local across, down = near * math.min(1, aspect * 3 / 4), near * math.min(1, 4 / 3 / aspect)
-    picture:SetTexCoord(0.5 - across, 0.5 + across, 0.5 - down, 0.5 + down)
+    local down = (BOTTOM - TOP) / 2
+    local across = down * aspect * 3 / 4
+    local near = math.min(1, 0.5 / across) * (1 - 0.04 * progress)
+    local middle = (TOP + BOTTOM) / 2
+    across, down = across * near, down * near
+    picture:SetTexCoord(0.5 - across, 0.5 + across, middle - down, middle + down)
     shade:SetWidth(width)
-    shade:SetHeight(height * 0.5)
-    shade:SetGradientAlpha("VERTICAL", 0, 0, 0, 0.85 * black, 0, 0, 0, 0)
+    shade:SetHeight(height * 0.6)
     fill:SetWidth(math.max(1, BAR * progress))
     fill:SetTexCoord(0, math.max(0.01, progress), 0, 1)
     place:SetText(title)
-    for _, region in ipairs(LOADING) do
-        if region ~= shade then region:SetAlpha(black) end
-        region:Show()
-    end
-    if not file then picture:Hide() end
+    screen:SetAlpha(black)
+    screen:Show()
 end
 
 local function ShowFight(black, ...)

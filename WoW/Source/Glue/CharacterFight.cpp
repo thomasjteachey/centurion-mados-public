@@ -11,6 +11,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Os/TimeManager.h"
+#include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Tempest/CRect.h"
@@ -151,6 +152,8 @@ bool s_synced;
 float s_waited;
 float s_cover = 1.0f;                       // of the loading picture over the field
 float s_progress;                           // of loading, 0 to 1
+CTexture* s_picture;                        // the loading picture, held while it shows
+int32_t s_pictured = -1;                    // the field it is of
 uint32_t s_last;
 uint32_t s_seed;
 float s_milliseconds;                       // the bots have not been given yet
@@ -1620,24 +1623,52 @@ float Loaded() {
     return CharacterFightMap::Ready() ? 0.7f : 0.65f * (1.0f - std::exp(-s_waited / 1.5f));
 }
 
-// CharacterFightLoading(): how far it has got, 0 to 1, the place's name, its loading picture as when entering it (nil if this
-// client has none), and how wide the window is for its height. Nothing if there is no fight.
+void DropPicture() {
+    if (s_picture) {
+        HandleClose(reinterpret_cast<HOBJECT>(s_picture));
+        s_picture = nullptr;
+    }
+
+    s_pictured = -1;
+}
+
+// The place's own loading picture, or the ruined colosseum of Dire Maul for a place without one.
+const char* PictureOf(const MapRec* map) {
+    const LoadingScreensRec* screen = map ? g_loadingScreensDB.GetRecord(map->m_loadingScreenID) : nullptr;
+
+    if (screen && screen->m_fileName && *screen->m_fileName && SFile::FileExistsInArchives(screen->m_fileName)) {
+        return screen->m_fileName;
+    }
+
+    return "Interface\\Glues\\LoadingScreens\\LoadScreenDireMaul.blp";
+}
+
+// CharacterFightLoading(): how much is loaded, 0 to 1, the name of the place, the file of its loading picture, and the shape of
+// the window. Nothing once the fight is in full view.
 int32_t Script_CharacterFightLoading(lua_State* L) {
-    if (!s_chosen || s_field < 0) {
+    if (!s_chosen || s_field < 0 || s_cover <= 0.0f) {
+        DropPicture();
         return 0;
     }
 
     const MapRec* map = g_mapDB.GetRecord(Here().map);
-    const LoadingScreensRec* screen = map ? g_loadingScreensDB.GetRecord(map->m_loadingScreenID) : nullptr;
-    lua_pushnumber(L, s_progress);
-    lua_pushstring(L, map && map->m_mapName && *map->m_mapName ? map->m_mapName : Here().name);
+    const char* file = PictureOf(map);
 
-    if (screen && screen->m_fileName && *screen->m_fileName) {
-        lua_pushstring(L, screen->m_fileName);
-    } else {
-        lua_pushnil(L);
+    // Read at once: the field's own files would keep it waiting, and the picture has to be there first.
+    if (s_pictured != s_field) {
+        DropPicture();
+        CStatus status;
+        s_picture = TextureCreate(file, CGxTexFlags(GxTex_Linear, 0, 0, 0, 0, 0, 1), &status, 0x17);
+        s_pictured = s_field;
+
+        if (s_picture) {
+            TextureGetGxTex(s_picture, 1, &status);
+        }
     }
 
+    lua_pushnumber(L, s_progress);
+    lua_pushstring(L, map && map->m_mapName && *map->m_mapName ? map->m_mapName : Here().name);
+    lua_pushstring(L, file);
     lua_pushnumber(L, CoordinateGetAspectRatio());
     return 4;
 }
@@ -1658,6 +1689,7 @@ void CharacterFight::Register() {
 void CharacterFight::Unregister() {
     FrameScript_UnregisterFunction("CharacterFight");
     FrameScript_UnregisterFunction("CharacterFightLoading");
+    DropPicture();
 }
 
 bool CharacterFight::Choose(bool wanted) {
