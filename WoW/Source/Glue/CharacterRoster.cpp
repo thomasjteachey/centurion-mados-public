@@ -796,12 +796,12 @@ void CharacterRoster::Unregister() {
 
 void CharacterRoster::Choose() {
     if (!s_screenOption) {
-        s_screenOption = CVar::Register("characterGroup", "Claude ROSTER: the character screen shows 0 = the selected character, 1 = all of them at a battleground flag, 2 = a battleground fight between them", 1, "1", nullptr, 0, false, nullptr, false);
+        s_screenOption = CVar::Register("characterGroup", "Claude ROSTER: the character screen shows 0 = the selected character, 1 = all of them at a battleground flag, 2 = a battleground fight between them", 1, "2", nullptr, 0, false, nullptr, false);
         s_battlegroundOption = CVar::Register("characterPlace", "Claude ROSTER: where the characters stand together: 0 = random, 1 = Warsong Gulch, 2 = Arathi Basin, 3 = Battle for Gilneas, 4 = Twin Peaks", 1, "0", nullptr, 0, false, nullptr, false);
     }
 
-    const int32_t screen = s_screenOption ? s_screenOption->m_intValue : SCREEN_GROUP;
-    s_screen = screen >= 0 && screen < SCREEN_COUNT ? screen : SCREEN_GROUP;
+    const int32_t screen = s_screenOption ? s_screenOption->m_intValue : SCREEN_FIGHT;
+    s_screen = screen >= 0 && screen < SCREEN_COUNT ? screen : SCREEN_FIGHT;
 
     if (!CharacterFight::Choose(s_screen == SCREEN_FIGHT) && s_screen == SCREEN_FIGHT) {
         s_screen = SCREEN_GROUP;
