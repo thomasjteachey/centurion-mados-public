@@ -55,7 +55,7 @@ local function DropDown(section, name, cvar, default, choices, note)
 	return drop;
 end
 
-DropDown(CenturionOptions.Section(page, "screen", "Show"), "CenturionCharacterScreenDropDown", "characterGroup", "1", {
+DropDown(CenturionOptions.Section(page, "screen", "Show"), "CenturionCharacterScreenDropDown", "characterGroup", "2", {
 	{ "0", "Classic", "The selected character alone, in the homeland of its race." },
 	{ "1", "Battleground", "All your characters together at a battleground flag, the selected one in front." },
 	{ "2", "Battleground fight", "Your characters fight in a battleground, with others filling the teams. The one selected in the list is followed." },

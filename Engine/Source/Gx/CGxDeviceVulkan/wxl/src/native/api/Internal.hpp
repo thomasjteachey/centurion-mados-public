@@ -88,7 +88,7 @@ namespace wxlvk::native::render::detail
     constexpr const char* kLiquidPassName = "Liquid.WorldLiquidPass";
 
     const char* const kPointNames[WXL_VK_POINT_COUNT] = { "AfterOpaqueWorld", "ShadowCasters", "BeforeUi", "AfterLiquids", "BeforeLiquids",
-                                                          "AfterWorldBeforeSpells", "AfterWorldGrade", "AfterWorldBloom", "AfterWorldUpscale" };
+                                                          "AfterWorldBeforeSpells", "AfterWorldGrade", "AfterWorldBloom", "AfterWorldUpscale", "AfterWorldSpells" };
 
     struct Pass
     {

@@ -945,6 +945,7 @@ void CGPlayer_C::HandleRepopRequest(bool a2) {
     msg.Put(static_cast<uint8_t>(a2 != 0));
     msg.Finalize();
     ClientServices::Send2(&msg);
+    KillCam::OnRelease(); // Claude KILLCAM
 }
 
 // VERIFY: 63c9a7c3 manual

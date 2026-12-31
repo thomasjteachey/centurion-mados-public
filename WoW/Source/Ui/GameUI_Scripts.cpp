@@ -155,6 +155,7 @@
 #include "WoW/Source/Ui/DamageMeter.h"
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
+#include "WoW/Source/Ui/CenturionWarFog.h"
 #include "WoW/Source/Ui/VideoOptions.h"
 #include "WoW/Source/Ui/MatchMusic.h"
 #include "WoW/Source/Ui/WorldFrame.h"
@@ -6581,6 +6582,7 @@ void LoadScriptFunctions() {
     Sprays::RegisterScriptFunctions(); // Sprays
     GearPainting::RegisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::RegisterScriptFunctions();
+    CenturionWarFog::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
     MatchMusic::RegisterScriptFunctions(); // Centurion: match music
     SpellRegisterScriptFunctions();
@@ -6675,6 +6677,7 @@ void UnloadScriptFunctions() {
     Sprays::UnregisterScriptFunctions(); // Sprays
     GearPainting::UnregisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::UnregisterScriptFunctions();
+    CenturionWarFog::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
     MatchMusic::UnregisterScriptFunctions(); // Centurion: match music
     SpellUnregisterScriptFunctions();
