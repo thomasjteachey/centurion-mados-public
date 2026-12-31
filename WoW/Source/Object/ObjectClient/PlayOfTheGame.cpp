@@ -81,6 +81,15 @@ C3Vector s_starAt;
 C3Vector s_targetAt;
 float s_starHeight = 2.0f;
 
+bool s_own;                                 // the player has turned the camera: from then on only they do
+float s_ownYaw;                             // the way it looks then, pitch down as CGCamera's
+float s_ownPitch;
+C3Vector s_ownPlace;                        // the star's head from it: ahead, right and below, before the zoom
+float s_zoom, s_zoomWanted;                 // yards nearer (below 0) or further away than it stands by itself
+C3Vector s_ledFrom, s_ledView;              // where it stood by itself last, from the star's head, and the way it looked
+constexpr float kNearest = 2.0f, kFarthest = 30.0f;     // from the star's head
+constexpr float kSteepest = 1.45f;
+
 const char* s_why = "";                     // self-test harness: why the last one ended
 uint32_t s_arrived, s_loadedAfter, s_missing;
 bool s_deaf;                                // ... the pieces of the next clips never come
@@ -254,6 +263,9 @@ void Begin(uint32_t now) {
     s_next = 0;
     s_aimed = false;
     s_starHeight = 2.0f;
+    s_own = false;
+    s_zoom = s_zoomWanted = 0.0f;
+    s_ledFrom = s_ledView = C3Vector(0.0f, 0.0f, 0.0f);
 }
 
 uint32_t Clock() {
@@ -293,7 +305,8 @@ bool HasPlayer(const WOWGUID& guid) {
     return guid.m_guid && !(guid.m_guid >> 48);
 }
 
-// CenturionPlayOfTheGame("state"): "off", "idle" or "playing", then how black the picture is (0 to 1).
+// CenturionPlayOfTheGame("state"): "off", "idle" or "playing", then how black the picture is (0 to 1), and whether the
+// player has moved the camera.
 // CenturionPlayOfTheGame("play"): the star's name and class, whether it is a bot, then the reason, its number, the name
 // of whom it was about and what is carried in this match (BattlegroundPlayScore.h, BattlegroundPlayClip.h).
 // CenturionPlayOfTheGame("stop"): straight to the scoreboard.
@@ -321,18 +334,26 @@ int32_t Script_PlayOfTheGame(lua_State* L) {
 
     lua_pushstring(L, s_state != State::Idle || s_waiting ? "playing" : Enabled() ? "idle" : "off");
     lua_pushnumber(L, Dark());
-    return 2;
+    lua_pushboolean(L, s_own || s_zoomWanted != 0.0f);
+    return 3;
 }
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
 // Self-test harness. MadosQAPlayOfTheGame(): why it ended or how it goes, the clip's clock, from, to, its size, its
 // packets, how many were handled, its stand-ins, how many of them are here, how long the land took to load (ms), how
 // many were missing when the picture began, then the camera's, the star's and the target's place, what the realm was
-// told, and how long after the card the clip was whole (ms). MadosQAPlayOfTheGame("late"): from now on it never is;
-// ("in time"): it is again.
+// told, how long after the card the clip was whole (ms), and whether the player has turned the camera.
+// MadosQAPlayOfTheGame("late"): from now on it never is; ("in time"): it is again. ("turn", x, y): the mouse moved that far
+// with a button held.
 int32_t Script_QaPlayOfTheGame(lua_State* L) {
+    const CGCamera* camera = CGWorldFrame::GetActiveCamera();
+
     if (const char* command = lua_tolstring(L, 1, nullptr)) {
-        s_deaf = !strcmp(command, "late");
+        if (!strcmp(command, "turn")) {
+            CGWorldFrame::GetActiveCamera()->UpdateFreeLookFacing(static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)), nullptr);
+        } else {
+            s_deaf = !strcmp(command, "late");
+        }
     }
 
     int32_t here = 0;
@@ -341,7 +362,6 @@ int32_t Script_QaPlayOfTheGame(lua_State* L) {
         here += ClntObjMgrObjectPtr(WOWGUID{guid}, TYPEMASK_OBJECT, __FILE__, __LINE__) ? 1 : 0;
     }
 
-    const CGCamera* camera = CGWorldFrame::GetActiveCamera();
     lua_pushstring(L, s_why);
 
     for (const size_t number : { static_cast<size_t>(Clock()), static_cast<size_t>(s_clip.m_from), static_cast<size_t>(s_clip.m_to), s_clip.m_data.size(),
@@ -357,7 +377,8 @@ int32_t Script_QaPlayOfTheGame(lua_State* L) {
 
     lua_pushnumber(L, s_said);
     lua_pushnumber(L, s_arrived);
-    return 22;
+    lua_pushboolean(L, s_own);
+    return 23;
 }
 #endif
 
@@ -538,6 +559,51 @@ void PlayOfTheGame::PlaceWorld(C3Vector* position) {
     }
 }
 
+bool PlayOfTheGame::Turn(float yaw, float pitch) {
+    if (!s_onStage) {
+        return false;
+    }
+
+    if (s_state != State::Playing || (yaw == 0.0f && pitch == 0.0f)) {
+        return true;
+    }
+
+    if (!s_own) {
+        const float level = sqrtf(s_ledView.x * s_ledView.x + s_ledView.y * s_ledView.y);
+
+        if (level < 0.01f) {
+            return true;        // not placed once yet
+        }
+
+        // On from where it is, without a jump.
+        s_own = true;
+        s_ownYaw = atan2f(s_ledView.y, s_ledView.x);
+        s_ownPitch = atan2f(-s_ledView.z, level);
+        const float c = cosf(s_ownYaw), s = sinf(s_ownYaw), cp = cosf(s_ownPitch), sp = sinf(s_ownPitch);
+        const C3Vector& from = s_ledFrom;
+        s_ownPlace.x = -(from.x * c * cp + from.y * s * cp - from.z * sp);
+        s_ownPlace.y = -(from.x * s - from.y * c);
+        s_ownPlace.z = from.x * c * sp + from.y * s * sp + from.z * cp;
+    }
+
+    s_ownYaw = remainderf(s_ownYaw + yaw, 6.2831853f);
+    s_ownPitch = std::clamp(s_ownPitch + pitch, -kSteepest, kSteepest);
+    return true;
+}
+
+bool PlayOfTheGame::Zoom(float yards) {
+    if (!s_onStage) {
+        return false;
+    }
+
+    if (s_state == State::Playing) {
+        const float stands = sqrtf(s_ledFrom.x * s_ledFrom.x + s_ledFrom.y * s_ledFrom.y + s_ledFrom.z * s_ledFrom.z);
+        s_zoomWanted = std::clamp(s_zoomWanted + yards, kNearest - stands, kFarthest - stands);
+    }
+
+    return true;
+}
+
 void PlayOfTheGame::PlaceCamera(CGCamera* camera) {
     if (!s_onStage || !camera) {
         return;
@@ -573,9 +639,10 @@ void PlayOfTheGame::PlaceCamera(CGCamera* camera) {
         length = 10.0f;
     }
 
+    const float elapsed = CGWorldFrame::s_currentWorldFrame ? std::clamp(CGWorldFrame::s_currentWorldFrame->m_elapsedSec, 0.0f, 0.25f) : 0.0f;
+
     if (s_aimed && s_state == State::Playing) {
-        const float elapsed = CGWorldFrame::s_currentWorldFrame ? CGWorldFrame::s_currentWorldFrame->m_elapsedSec : 0.0f;
-        const float part = 1.0f - expf(-3.5f * std::clamp(elapsed, 0.0f, 0.25f));
+        const float part = 1.0f - expf(-3.5f * elapsed);
         const float x = s_aim.x + (aim.x - s_aim.x) * part;
         const float y = s_aim.y + (aim.y - s_aim.y) * part;
         const float size = sqrtf(x * x + y * y);
@@ -598,7 +665,24 @@ void PlayOfTheGame::PlaceCamera(CGCamera* camera) {
     const C3Vector head(s_starAt.x, s_starAt.y, s_starAt.z + s_starHeight * 0.95f);
     C3Vector eye(head.x - aim.x * back + aim.y * side, head.y - aim.y * back - aim.x * side, head.z + 0.75f * s_starHeight - reach * sinf(slope));
     const float ahead = std::clamp(length * 0.5f, 3.0f, 12.0f);
-    const C3Vector focus(head.x + aim.x * ahead, head.y + aim.y * ahead, head.z - 0.25f * s_starHeight + std::clamp(drop, -20.0f, 20.0f) * ahead / std::max(length, 8.0f));
+    C3Vector focus(head.x + aim.x * ahead, head.y + aim.y * ahead, head.z - 0.25f * s_starHeight + std::clamp(drop, -20.0f, 20.0f) * ahead / std::max(length, 8.0f));
+
+    // As the player wants it: turned about the star, who stays where they are in the picture, and nearer or further away.
+    C3Vector from(eye.x - head.x, eye.y - head.y, eye.z - head.z);
+
+    if (!s_own) {
+        s_ledFrom = from;
+        s_ledView = C3Vector(focus.x - eye.x, focus.y - eye.y, focus.z - eye.z);
+    } else {
+        const float c = cosf(s_ownYaw), s = sinf(s_ownYaw), cp = cosf(s_ownPitch), sp = sinf(s_ownPitch);
+        const C3Vector& place = s_ownPlace;
+        from = C3Vector(-place.x * c * cp - place.y * s + place.z * c * sp, -place.x * s * cp + place.y * c + place.z * s * sp, place.x * sp + place.z * cp);
+    }
+
+    s_zoom += (s_zoomWanted - s_zoom) * (1.0f - expf(-10.0f * elapsed));
+    const float stands = std::max(sqrtf(from.x * from.x + from.y * from.y + from.z * from.z), 0.1f);
+    const float scale = std::clamp(stands + s_zoom, kNearest, kFarthest) / stands;
+    eye = C3Vector(head.x + from.x * scale, head.y + from.y * scale, head.z + from.z * scale);
 
     C3Vector hit;
     float fraction = 1.0f;
@@ -606,6 +690,10 @@ void PlayOfTheGame::PlaceCamera(CGCamera* camera) {
     if (World::Intersect(head, eye, &hit, &fraction, 0x100171, nullptr)) {
         const float part = std::max(fraction - 0.12f, 0.08f);
         eye = C3Vector(head.x + (eye.x - head.x) * part, head.y + (eye.y - head.y) * part, head.z + (eye.z - head.z) * part);
+    }
+
+    if (s_own) {
+        focus = C3Vector(eye.x + cosf(s_ownYaw) * cosf(s_ownPitch), eye.y + sinf(s_ownYaw) * cosf(s_ownPitch), eye.z - sinf(s_ownPitch));
     }
 
     s_camPosition = camera->m_position;
