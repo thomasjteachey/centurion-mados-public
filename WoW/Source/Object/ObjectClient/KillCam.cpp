@@ -1196,3 +1196,7 @@ bool KillCam::OnVisualKit(CGObject_C* object, const PlaySpellVisuaKitData& data)
     s_kits.push_back(event);
     return false;
 }
+
+void KillCam::Stop() {
+    End("something else is shown");
+}

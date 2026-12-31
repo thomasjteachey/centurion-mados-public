@@ -34,6 +34,9 @@ namespace KillCam {
     void PlaceCamera(CGCamera* camera);
     void PlaceWorld();
 
+    // Something else takes the screen (Play of the Game): it is over, or does not begin any more for this death.
+    void Stop();
+
     // Before the map and its units go: another map, back to the character list, or graphics packs switched in the world.
     void Leave();
 
