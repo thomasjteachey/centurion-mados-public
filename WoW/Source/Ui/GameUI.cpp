@@ -7078,6 +7078,7 @@ void CGGameUI::UpdateCorpseDistance() {
             }
 
             C3Vector position = player->GetPosition();
+            KillCam::Away(player->m_obj->m_guid, &position); // Claude KILLCAM: a spirit is at the graveyard, not beside its corpse
             float dx = position.x - corpse.x;
             float dy = position.y - corpse.y;
             float dz = position.z - corpse.z;
@@ -7148,7 +7149,10 @@ static int32_t AreaSpiritHealerCheck(WOWGUID guid, void* param) {
     CGUnit_C* player = static_cast<CGUnit_C*>(param);
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPEMASK_UNIT, __FILE__, __LINE__));
 
-    if (unit && (unit->m_unit->m_unitNpcFlags & 0x8000) && unit->CanAssist(player, false) && unit->GetDistanceToPos(player->GetPosition()) <= 400.0f) {
+    C3Vector position = player->GetPosition();
+    KillCam::Away(player->m_obj->m_guid, &position); // Claude KILLCAM
+
+    if (unit && (unit->m_unit->m_unitNpcFlags & 0x8000) && unit->CanAssist(player, false) && unit->GetDistanceToPos(position) <= 400.0f) {
         CGGameUI::SetAreaSpiritHealer(unit->m_obj->m_guid);
     }
 
@@ -7168,7 +7172,10 @@ void CGGameUI::UpdateAreaSpiritHealerDistance() {
     if (CGGameUI::m_areaSpiritHealerGUID) {
         CGUnit_C* healer = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGGameUI::m_areaSpiritHealerGUID, TYPEMASK_UNIT, __FILE__, __LINE__));
 
-        if (!healer || player->GetDistanceToPos(healer->GetPosition()) > 484.00003f) {
+        C3Vector position = player->GetPosition();
+        KillCam::Away(player->m_obj->m_guid, &position); // Claude KILLCAM
+
+        if (!healer || healer->GetDistanceToPos(position) > 484.00003f) {
             CGGameUI::SetAreaSpiritHealer(WOWGUID());
         }
 

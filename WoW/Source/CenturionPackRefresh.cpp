@@ -258,6 +258,7 @@ bool Refresh(uint32_t previous, uint32_t requested) {
         return false;
     }
 
+    KillCam::Stop(); // Claude KILLCAM: a spirit that is still to go to its graveyard goes
     KillCam::Leave(); // Claude KILLCAM: it holds models and records of the old packs
     PlayOfTheGame::Leave(); // Claude POTG: its stand-ins do
     AsyncFileReadWaitAll();

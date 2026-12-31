@@ -1459,6 +1459,7 @@ int32_t CGWorldFrame::Update(const void* data, void* param) {
         player->UpdateActiveMoverDisplay(OsGetAsyncTimeMs());
     }
 
+    KillCam::Idle(); // Claude KILLCAM
     return 1;
 }
 
@@ -1485,7 +1486,7 @@ void CGWorldFrame::UpdateScreenEffect() {
             }
         }
 
-        if ((player->m_player->m_playerFlags & 0x10) && CGBattlefieldInfo::m_instanceType != 4) {
+        if ((player->m_player->m_playerFlags & 0x10) && CGBattlefieldInfo::m_instanceType != 4 && !KillCam::KeepsLook(player, false) /* Claude KILLCAM */) {
             CGWorldFrame::SetScreenEffect(1);
             return;
         }

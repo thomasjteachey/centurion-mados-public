@@ -872,7 +872,7 @@ int32_t CGInputControl::SetControlBit(uint32_t bit, uint32_t time) {
 
     this->m_flags = flags | bit;
 
-    // Claude KILLCAM: any new step, turn, jump or autorun. A key held since before the death is no new one.
+    // Claude KILLCAM: any new step, turn, jump or autorun ends it for a released spirit.
     if ((bit & 0x73F0) || (!wasBothButtons && (this->m_flags & 0x3) == 0x3)) {
         KillCam::OnMove();
     }
