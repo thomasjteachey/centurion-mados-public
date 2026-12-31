@@ -22,16 +22,21 @@
 {529, 6271, 1.0f, C3Vector(1146.923f, 848.178f, -110.917f), {0.0f, 0.0f, -0.358368f, 0.93358f}, STAND}, // Mine Banner
 {529, 6353, 1.58f, C3Vector(1284.597f, 1281.167f, -15.9779f), {0.012957f, -0.060288f, 0.344959f, 0.93659f}, OPEN}, // ALLIANCE DOOR
 {529, 6354, 1.57f, C3Vector(708.09f, 708.448f, -17.8342f), {0.050291f, 0.015127f, 0.929217f, -0.365784f}, OPEN}, // HORDE DOOR
+{529, 5931, 1.0f, C3Vector(1185.566f, 1184.629f, -56.3633f), {0.0f, 0.0f, 0.913545f, 0.406738f}, STAND}, // Speed Buff
+{529, 5991, 1.0f, C3Vector(990.113f, 1008.730f, -42.6033f), {0.0f, 0.0f, 0.398748f, 0.91706f}, STAND}, // Food Buff
+{529, 5995, 1.0f, C3Vector(818.009f, 842.354f, -56.5406f), {0.0f, 0.0f, 0.999847f, -0.0174693f}, STAND}, // Berserk Buff
+{529, 5931, 1.0f, C3Vector(808.846f, 1185.417f, 11.9216f), {0.0f, 0.0f, 0.325567f, -0.945519f}, STAND}, // Speed Buff
+{529, 5991, 1.0f, C3Vector(1147.091f, 816.836f, -98.399f), {0.0f, 0.0f, 0.113203f, -0.993572f}, STAND}, // Food Buff
 // 559
 {559, 7032, 1.0f, C3Vector(4031.854f, 2966.833f, 12.6462f), {0.0f, 0.0f, 0.969796f, -0.243917f}, OPEN}, // Doodad_PVP_Orc_Door_Interior01
 {559, 7032, 1.0f, C3Vector(4081.179f, 2874.970f, 12.3917f), {0.0f, 0.0f, 0.243917f, 0.969796f}, OPEN}, // Doodad_PVP_Orc_Door_Interior01
-{559, 7031, 1.0f, C3Vector(4023.709f, 2981.777f, 10.7012f), {0.0f, 0.0f, 0.969796f, -0.243917f}, OPEN}, // Doodad_PVP_Orc_Door_Front01
-{559, 7031, 1.0f, C3Vector(4090.064f, 2858.438f, 10.2363f), {0.0f, 0.0f, 0.243917f, 0.969796f}, OPEN}, // Doodad_PVP_Orc_Door_Front01
+{559, 7031, 1.0f, C3Vector(4023.709f, 2981.777f, 10.7012f), {0.0f, 0.0f, 0.969796f, -0.243917f}, SHUT}, // Doodad_PVP_Orc_Door_Front01
+{559, 7031, 1.0f, C3Vector(4090.064f, 2858.438f, 10.2363f), {0.0f, 0.0f, 0.243917f, 0.969796f}, SHUT}, // Doodad_PVP_Orc_Door_Front01
 // 562
 {562, 7033, 1.0f, C3Vector(6287.277f, 282.188f, 3.81093f), {0.0f, 0.0f, 0.904455f, -0.426569f}, OPEN}, // Doodad_PVP_Ogre_Door_Front02
 {562, 7033, 1.0f, C3Vector(6189.546f, 241.71f, 3.10148f), {0.0f, 0.0f, 0.426569f, 0.904455f}, OPEN}, // Doodad_PVP_Ogre_Door_Front04
-{562, 7033, 1.0f, C3Vector(6299.116f, 296.549f, 3.30803f), {0.0f, 0.0f, 0.426569f, 0.904455f}, OPEN}, // Doodad_PVP_Ogre_Door_Front01
-{562, 7033, 1.0f, C3Vector(6177.708f, 227.348f, 3.60437f), {0.0f, 0.0f, 0.904455f, -0.426569f}, OPEN}, // Doodad_PVP_Ogre_Door_Front03
+{562, 7033, 1.0f, C3Vector(6299.116f, 296.549f, 3.30803f), {0.0f, 0.0f, 0.426569f, 0.904455f}, SHUT}, // Doodad_PVP_Ogre_Door_Front01
+{562, 7033, 1.0f, C3Vector(6177.708f, 227.348f, 3.60437f), {0.0f, 0.0f, 0.904455f, -0.426569f}, SHUT}, // Doodad_PVP_Ogre_Door_Front03
 // 617
 {617, 8308, 1.62f, C3Vector(1350.950f, 817.2f, 20.8096f), {0.0f, 0.0f, 0.99627f, 0.0862864f}, OPEN}, // Doodad_Dalaran_SewerDoor_01
 {617, 8308, 1.62f, C3Vector(1232.650f, 764.913f, 20.0729f), {0.0f, 0.0f, 0.0310211f, -0.999519f}, OPEN}, // Doodad_Dalaran_SewerDoor_02

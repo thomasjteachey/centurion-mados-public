@@ -15,7 +15,7 @@
 
 namespace {
 
-// The fight has begun: gates are open and nobody runs into one.
+// The fight has begun: the gates the realm opens then are open and nobody runs into one, the others stay shut.
 enum Pose { STAND, OPEN, SHUT, RAISED };
 
 struct Object {
