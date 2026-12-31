@@ -110,6 +110,7 @@ Realm/Modules/CenturionLegacyHooks.lua
 Realm/Modules/CenturionSprays.lua
 Realm/Modules/CenturionFlop.lua
 Realm/Modules/CenturionGearPaint.lua
+Realm/Modules/CenturionWildforge.lua
 Realm/Modules/CenturionHardcoreDeath.lua
 Realm/Modules/CenturionKillCam.lua
 Realm/Modules/CenturionBarberEyes.lua

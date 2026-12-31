@@ -6655,6 +6655,9 @@ static void AddItemCreatorLines(CGTooltip* tooltip, const ItemStats_C* stats, CG
         tooltip->AddLine(FrameScript_GetText("ITEM_OPENABLE", -1, GENDER_NOT_APPLICABLE), nullptr, greenColor, greenColor, 0);
     } else if (item->GetPageTextID(nullptr) || (item->m_item->m_itemFieldFlags & 0x200)) {
         tooltip->AddLine(FrameScript_GetText("ITEM_READABLE", -1, GENDER_NOT_APPLICABLE), nullptr, greenColor, greenColor, 0);
+    } else if (item->m_obj->m_entryID >= RolledGear::EMBER && item->m_obj->m_entryID < static_cast<uint32_t>(RolledGear::FIRST_ORB) + RolledGear::ORB_COUNT) {
+        // Centurion: CenturionWildforge.lua
+        tooltip->AddLine("<Right Click to Open the Wildforge>", nullptr, greenColor, greenColor, 0);
     }
 
     if (item->GetNumSockets()) {
@@ -6948,6 +6951,18 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
 
         if (RolledGear::IsRolled(itemId)) {
             AddRolledGearLines(this, itemId, randomPropertiesId);
+
+            // Centurion: pieces that no orb changes any more
+            const CImVector& redColor = *reinterpret_cast<const CImVector*>(&s_tooltipRedColor);
+            const uint32_t locks = item ? item->m_item->m_itemFieldFlags : 0;
+
+            if (locks & RolledGear::CORRUPTED) {
+                this->AddLine("Corrupted", nullptr, redColor, redColor, 0);
+            }
+
+            if (locks & RolledGear::MIRROR_IMAGE) {
+                this->AddLine("Mirrored", nullptr, redColor, redColor, 0);
+            }
         }
 
         int32_t numSockets = 0;
