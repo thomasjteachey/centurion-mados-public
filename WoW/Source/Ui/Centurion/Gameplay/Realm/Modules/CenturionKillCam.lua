@@ -1,7 +1,7 @@
 -- CenturionKillCam.lua - the words over the kill cam (Object/ObjectClient/KillCam.cpp).
 --
 -- The client goes over to the killer's side half a second after the player dies: the body falls, then the last seconds are shown
--- again, unless the player switched it off (CVar killCam, on by default: Interface > PvP). Nothing
+-- again, if the player switched it on (CVar killCam, off by default: Interface > PvP). Nothing
 -- here may cost the dead player a choice, so the usual death popup stays up and works as it always does; this file neither
 -- moves nor presses it. The picture goes on after a release and ends once the released player moves. Escape ends it too, and
 -- so does anybody's offer to resurrect, so the player sees what is going on before answering.

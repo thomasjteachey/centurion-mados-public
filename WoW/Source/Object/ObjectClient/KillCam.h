@@ -11,8 +11,8 @@ class CPlayerMoveEvent;
 class PlaySpellVisuaKitData;
 struct WOWGUID;
 
-// Claude KILLCAM: after the player dies, the last seconds once more from behind the killer. CVar killCam (on by default,
-// 0 = off).
+// Claude KILLCAM: after the player dies, the last seconds once more from behind the killer. CVar killCam (off by default,
+// 1 = on).
 //
 // While it is on, the client keeps about five seconds of how every unit near the player was drawn: one matrix per
 // bone, the place, the missiles in flight and the spell effects that started. Half a second after the death the camera
