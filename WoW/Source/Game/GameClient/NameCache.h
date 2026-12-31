@@ -24,6 +24,9 @@ class NameCache {
     /* 0144 */ uint32_t m_sex;
     /* 0148 */ uint32_t m_class;
 
+    // Centurion: what they are known as, ready to follow the name: " the Baku-Breaker", ", Priestbane". Drawn as a title.
+    char m_epithet[80];
+
     NameCache();
     ~NameCache();
     NameCache& Copy(const NameCache& other);

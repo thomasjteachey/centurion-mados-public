@@ -12263,6 +12263,16 @@ char* CGUnit_C::GetUnitChosenTitle(char* buffer, uint32_t size, int32_t showTitl
         *lines = 1;
     }
 
+    // Centurion: an epithet from the server is worn as the title
+    if ((this->m_obj->m_type & TYPEMASK_PLAYER) && showTitle) {
+        NameCache* known = g_nameDBCache.GetRecord(this->m_obj->m_guid.m_guid, this->m_obj->m_guid, nullptr, nullptr, false);
+
+        if (known && known->m_epithet[0]) {
+            SStrPrintf(buffer, size, "%s%s", this->GetUnitName(nullptr, 1), known->m_epithet);
+            return buffer;
+        }
+    }
+
     if (!(this->m_obj->m_type & TYPEMASK_PLAYER) || !showTitle || static_cast<int32_t>(static_cast<CGPlayer_C*>(this)->m_player->m_playerChosenTitle) <= 0) {
         SStrCopy(buffer, this->GetUnitName(nullptr, 1), size);
         return buffer;
