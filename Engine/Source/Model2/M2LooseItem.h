@@ -27,6 +27,8 @@ struct M2LooseItemParams {
     bool (*wall)(const C3Vector& from, const C3Vector& to) = nullptr;
     C3Vector velocity;              // yd/s, as it leaves the hand
     C3Vector spin;                  // rad/s, about the world's axes
+    C3Vector scatter;               // yd/s away from the unit, and
+    C3Vector tumble;                // rad/s, that every yd/s its unit is thrown at adds as the throw begins
     float gravity = 19.29f;
     float reach = 1.8f;             // yd: how far from the anchor its middle may lie, on the ground plane
     float friction = 0.6f;
@@ -51,6 +53,9 @@ class CM2LooseItem {
     // Kicks it, awake or asleep.
     void Shove(const C3Vector& velocity, const C3Vector& spin);
     bool Asleep() const;
+    // Its unit is gone from the world, but may come back: it holds still, and no longer counts as one on the move.
+    void Suspend();
+    bool Suspended() const;         // it was on the move then, so it may hang in the air
     // Where the hand would have to be for the item to be where it is.
     const C44Matrix& Hand() const;
     C3Vector Center() const;
@@ -88,6 +93,7 @@ class CM2LooseItem {
     void Place();
     void Substep(float h);
     void Sleep();
+    bool OnWall(C3Vector& down) const;
     void Wake();
     float Gap() const;
     C3Vector InverseInertia(const C3Vector& v) const;
@@ -122,6 +128,15 @@ class CM2LooseItem {
     bool m_settling = false;        // it lies still: only the ground under it is still looked up
     bool m_lost = false;            // behind a wall or past a ledge, on its way back
     bool m_asleep = false;
+    bool m_suspended = false;
+    uint32_t m_wallTries = 0;       // how often it slipped off a wall since it last woke,
+    C3Vector m_slip;                // which way it does so,
+    float m_slipTime = 0.0f;        // and for how long yet
+    C3Vector m_thin;                // across its flat side, as it left the hand
+    C3Vector m_tipping;             // the spin that tips it over when it balances on its edge,
+    float m_tipTime = 0.0f;         // for how long yet,
+    float m_tipped = 0.0f;          // how flat it lay before,
+    uint32_t m_tips = 0;            // and how often it was
 
     static uint32_t s_active;
     static uint32_t s_count;

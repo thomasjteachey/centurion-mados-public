@@ -86,6 +86,8 @@ struct Tally {
     uint32_t rounds, contacts, holds, kicks, sparks;
     uint32_t holdMs, contactAt;
     float kick, part;
+    float sparksOff;            // yd, see Script_QaCrunch
+    uint32_t sparksThrown;
     char spark;                 // P(arry), S(hield), A(rmor)
 } s_tally;
 
@@ -99,6 +101,13 @@ CGUnit_C* Unit(const WOWGUID& guid) {
 }
 
 // ------------------------------------------------------------------ the freeze
+
+// A unit that moves is held as well. Its upper body, where the swing or the flinch is: the legs run on, or they would
+// slide over the ground. All of it when nothing up there moves for itself: an animal, which has only its head to spare,
+// and a creature that never flinches.
+bool HoldsLegs(const CGUnit_C* unit, bool flinches) {
+    return !unit->m_movement || !(unit->m_movement->m_flags & kMoving) || unit->m_torsoKeyBone != 4 || (flinches && unit->DoNotPlayWoundAnim());
+}
 
 void Hold(CGUnit_C* unit, float strength, uint32_t delay) {
     CM2Model* model = unit ? unit->m_worldModel : nullptr;
@@ -119,7 +128,7 @@ void Hold(CGUnit_C* unit, float strength, uint32_t delay) {
     model->m_poseHold.m_start = now + delay;
     model->m_poseHold.m_hold = static_cast<uint16_t>(hold);
     model->m_poseHold.m_catchUp = static_cast<uint16_t>(hold * kCatchUp);
-    model->m_poseHold.m_root = !unit->m_movement || !(unit->m_movement->m_flags & kMoving);
+    model->m_poseHold.m_root = HoldsLegs(unit, delay != 0);
     s_tally.holds++;
     s_tally.holdMs = static_cast<uint32_t>(hold);
 }
@@ -215,6 +224,14 @@ void SparksDone(CM2Model* model, uint32_t, uint32_t, int32_t interrupted, uint32
         return;
     }
 
+    if (model->m_shared->m_data->m_particles.m_count > 1) {
+        CParticleEmitter2* sparks = model->m_particleEmitters[1];
+        const C3Vector off(sparks->m_xform.d0 - effect->m_position.x, sparks->m_xform.d1 - effect->m_position.y,
+            sparks->m_xform.d2 - effect->m_position.z);
+        s_tally.sparksOff = std::max(s_tally.sparksOff, sqrtf(off.x * off.x + off.y * off.y + off.z * off.z));
+        s_tally.sparksThrown = sparks->m_liveList.Count();
+    }
+
     model->SetEmittersEnabled(0);
     effect->MoveToDestroyList();
 }
@@ -226,6 +243,9 @@ void SparksLoaded(CM2Model* model, void* arg) {
     if (model->m_shared->m_data->m_particles.m_count > 1) {
         model->m_particleEmitters[0]->m_flags &= ~2u;
     }
+
+    // The forge throws its sparks 15 yards up and from a point that swings about; these start at the blow.
+    model->m_emitAtRoot = true;
 
     // The sequence is 100 ms long, and the shower as long as it plays.
     model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 100.0f / std::max<uint32_t>(effect->m_fadeTime, 1), 0, 1);
@@ -474,7 +494,8 @@ CGUnit_C* UnitArgument(lua_State* L, int32_t index) {
 
 // Self-test harness only. MadosQACrunch(): the strength, then so far: swings that landed, the moment of the last one (the
 // clock of GetTime, ms), attack animations that landed, poses held, the last hold (ms), kicks, the last one (yd) and the
-// part of full health that caused it, showers of sparks, the last one's cause (P, S or A).
+// part of full health that caused it, showers of sparks, the last one's cause (P, S or A), the
+// farthest any of them began from its blow (yd) and how many sparks the last one threw.
 int32_t Script_QaCrunch(lua_State* L) {
     lua_pushnumber(L, Strength());
     lua_pushnumber(L, s_tally.rounds);
@@ -488,7 +509,9 @@ int32_t Script_QaCrunch(lua_State* L) {
     lua_pushnumber(L, s_tally.sparks);
     const char kind[2] = { s_tally.spark ? s_tally.spark : '-', 0 };
     lua_pushstring(L, kind);
-    return 11;
+    lua_pushnumber(L, s_tally.sparksOff);
+    lua_pushnumber(L, s_tally.sparksThrown);
+    return 13;
 }
 
 // MadosQACrunchPose(unit): how far its pose is behind (ms), the scene's time, and the moment of the root's animation and

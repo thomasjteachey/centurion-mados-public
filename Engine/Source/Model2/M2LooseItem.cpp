@@ -21,7 +21,16 @@ constexpr float kSampleReach = 0.12f;       // yd: a point this far from where i
 constexpr float kSlowReach = 0.03f;         // or this far as it comes to rest
 constexpr float kStepUp = 0.3f;             // yd: higher than this above a point and the unit, it is a rail or a beam, not the ground
 constexpr float kDrop = 0.6f;               // yd: lower than this below the unit, and 45 degrees down, is past a ledge
-constexpr float kSunkUnit = 0.7f;           // yd: a unit may stand this far inside the floor it is seen on
+constexpr float kSunkUnit = 0.7f;           // yd: a unit may stand this far inside the floor it is seen on,
+constexpr float kRaisedUnit = 1.2f;         // and a thrown one may end up this far over it, on the slant of a wall
+constexpr float kWallSide = 0.15f;          // yd aside; ground that falls off by more than kWallDrop there is no place to lie on
+constexpr float kWallDrop = 0.33f;          // yd: 65 degrees, and more than a step of a staircase
+constexpr uint32_t kWallTries = 8;
+constexpr float kFlat = 0.77f;              // a flat thing at rest lies within 40 degrees of flat,
+constexpr float kFlatShare = 0.8f;          // and flat is what is thinner than it is wide; a shield bent around the arm can be half as deep
+constexpr float kTipSpin = 3.0f;            // rad/s to tip it over,
+constexpr float kTipTime = 0.25f;           // s at a time
+constexpr uint32_t kTips = 3;
 constexpr float kMinHalf = 0.05f;           // yd: the box is never thinner than this for its inertia (a blade would spin like a drill)
 constexpr float kMaxSize = 8.0f;            // yd: half the longest side
 constexpr float kSlop = 0.004f;             // yd it may sink in before it is lifted out
@@ -35,6 +44,8 @@ constexpr float kTireTime = 2.5f;           // s until it is quite tired
 constexpr float kFlightSlack = 1.5f;        // yd past its reach while the unit flies
 constexpr float kPullSpeed = 3.0f;          // yd/s back towards the unit from a place it may not lie at
 constexpr float kNudgeSpeed = 1.5f;         // and from the very edge of a ledge
+constexpr float kSlipSpeed = 2.0f;          // yd/s off the side of a wall,
+constexpr float kSlipTime = 0.2f;           // s at a time
 constexpr float kJump = 4.0f;               // yd in one frame: the unit was put somewhere else
 constexpr float kMaxSpeed = 25.0f;
 constexpr float kMaxSpin = 14.0f;           // rad/s
@@ -238,15 +249,16 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
         return nullptr;
     }
 
-    // The box along the model's own axes, in the world.
+    // The box along the model's own axes, told from the model's own place: the axes of a hand between two poses are not
+    // quite square to each other, and 13,000 yards from the middle of the map that put the box's middle yards away.
     float low[3] = {1.0e9f, 1.0e9f, 1.0e9f};
     float high[3] = {-1.0e9f, -1.0e9f, -1.0e9f};
 
     for (C3Vector& vertex : mesh) {
         const float x = vertex.x, y = vertex.y, z = vertex.z;
-        vertex.x = x * world.a0 + y * world.b0 + z * world.c0 + world.d0;
-        vertex.y = x * world.a1 + y * world.b1 + z * world.c1 + world.d1;
-        vertex.z = x * world.a2 + y * world.b2 + z * world.c2 + world.d2;
+        vertex.x = x * world.a0 + y * world.b0 + z * world.c0;
+        vertex.y = x * world.a1 + y * world.b1 + z * world.c1;
+        vertex.z = x * world.a2 + y * world.b2 + z * world.c2;
 
         for (uint32_t k = 0; k < 3; k++) {
             const float along = vertex.x * axis[k].x + vertex.y * axis[k].y + vertex.z * axis[k].z;
@@ -256,12 +268,14 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
     }
 
     float half[3];
-    C3Vector middle(0.0f, 0.0f, 0.0f);
+    C3Vector inside(0.0f, 0.0f, 0.0f);
 
     for (uint32_t k = 0; k < 3; k++) {
         half[k] = (high[k] - low[k]) * 0.5f;
-        middle += axis[k] * ((high[k] + low[k]) * 0.5f);
+        inside += axis[k] * ((high[k] + low[k]) * 0.5f);
     }
+
+    const C3Vector middle = inside + C3Vector(world.d0, world.d1, world.d2);
 
     // A bone read long ago (a unit that was not drawn lately) can be anywhere.
     const uint32_t longest = half[0] >= half[1] && half[0] >= half[2] ? 0 : half[1] >= half[2] ? 1 : 2;
@@ -313,7 +327,7 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
     };
 
     Hull hull;
-    hull.Fill(mesh, middle);
+    hull.Fill(mesh, inside);
 
     auto support = [&](float x, float y, float z, bool even = false) {
         return hull.Farthest(even ? axis[0] * x + axis[1] * y + axis[2] * z
@@ -359,6 +373,12 @@ CM2LooseItem* CM2LooseItem::Create(const CM2Model* item, const C44Matrix& hand, 
 
     // The rim of a round shield, on both its faces.
     const uint32_t thin = half[0] <= half[1] && half[0] <= half[2] ? 0 : half[1] <= half[2] ? 1 : 2;
+    const float wide = half[0] + half[1] + half[2] - half[thin] - half[longest];
+    loose->m_thin = axis[thin];
+
+    if (longest == thin || half[thin] > kFlatShare * wide) {
+        loose->m_tips = kTips;      // a staff, a mace: there is no flat side to it
+    }
 
     for (uint32_t i = 0; i < 24; i++) {
         float sign[3];
@@ -411,13 +431,14 @@ bool CM2LooseItem::Probe(const C3Vector& at, float from, float& height) const {
 }
 
 // The ground the unit lies on. Many a creature's own place is up to half a yard inside a building's floor, with other
-// ground just below it: its body lies on the floor all the same, and so must what it held.
+// ground just below it: its body lies on the floor all the same, and so must what it held. One that was thrown against
+// a slanting wall may hang over the floor.
 void CM2LooseItem::FindFloor() {
     float height;
     this->m_floorAt = this->m_anchor;
     this->m_floor = this->m_anchor.z;
 
-    if (this->Probe(this->m_anchor, this->m_anchor.z + 1.0f, height) && height > this->m_anchor.z && height <= this->m_anchor.z + kSunkUnit) {
+    if (this->Probe(this->m_anchor, this->m_anchor.z + 1.0f, height) && height > this->m_anchor.z - kRaisedUnit && height <= this->m_anchor.z + kSunkUnit) {
         this->m_floor = height;
     }
 }
@@ -516,6 +537,36 @@ bool CM2LooseItem::Hollow(const C3Vector& at, float& height) const {
 bool CM2LooseItem::Lost(float& height) const {
     const C3Vector eye = this->m_base + C3Vector(this->m_anchor.x, this->m_anchor.y, this->m_floor + 0.8f);
     return this->Hollow(this->m_pos, height) || (this->m_params.wall && this->m_params.wall(eye, this->Center() + C3Vector(0.0f, 0.0f, 0.3f)));
+}
+
+// Held up by the slant of a wall, the edge of a table or a rail: then `down` is the way off it.
+bool CM2LooseItem::OnWall(C3Vector& down) const {
+    const Point* held = nullptr;
+
+    for (const Point& point : this->m_points) {
+        if (point.groundZ > this->m_floor + kStepUp && this->m_pos.z + point.offset.z < point.groundZ + 0.05f && (!held || point.groundZ > held->groundZ)) {
+            held = &point;
+        }
+    }
+
+    if (!held) {
+        return false;
+    }
+
+    float lowest = held->groundZ - kWallDrop;
+    bool found = false;
+
+    for (const C3Vector& way : {C3Vector(1.0f, 0.0f, 0.0f), C3Vector(-1.0f, 0.0f, 0.0f), C3Vector(0.0f, 1.0f, 0.0f), C3Vector(0.0f, -1.0f, 0.0f)}) {
+        float height;
+
+        if (this->Probe(this->m_pos + held->offset + way * kWallSide, held->groundZ + kStepUp, height) && height < lowest) {
+            lowest = height;
+            down = way;
+            found = true;
+        }
+    }
+
+    return found;
 }
 
 void CM2LooseItem::Turn(float h) {
@@ -658,6 +709,10 @@ void CM2LooseItem::Wake() {
     this->m_window = 0.0f;
     this->m_still = 0;
     this->m_unsettled = 0;
+    this->m_wallTries = 0;
+    this->m_slipTime = 0.0f;
+    this->m_tips = 0;
+    this->m_tipTime = 0.0f;
     this->m_settling = false;
     this->m_drift = C3Vector(0.0f, 0.0f, 0.0f);
 }
@@ -729,6 +784,14 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         // unit moves by the clock and a frame may be told a much shorter time, and by such a speed a shield once
         // went through the roof. m_velocity is from here on the speed it drifts away from the unit at.
         const C3Vector speed = Limit(move * (1.0f / passed), kMaxSpeed);
+
+        if (!this->m_flying) {
+            // Thrown no harder than its unit is: what does not move the body does not move the item either.
+            const float thrown = std::min(hypotf(speed.x, speed.y), kMaxSpeed);
+            this->m_velocity += this->m_params.scatter * thrown;
+            this->m_spin = Limit(this->m_spin + this->m_params.tumble * thrown, kMaxSpin);
+        }
+
         this->m_anchorSpeed = this->m_flying ? this->m_anchorSpeed + (speed - this->m_anchorSpeed) * (1.0f - expf(-12.0f * dt)) : speed;
         this->m_flying = true;
         this->m_settling = false;
@@ -808,6 +871,11 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
             this->m_velocity.z = std::max(this->m_velocity.z, 0.0f);
         }
     } else {
+        if (this->m_tipTime > 0.0f) {
+            this->m_tipTime -= passed;
+            this->m_spin = this->m_tipping;
+        }
+
         for (uint32_t s = 0; s < steps; s++) {
             this->Substep(dt / steps);
         }
@@ -838,6 +906,10 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         const float speed = this->m_lost ? kPullSpeed / away : 0.0f;
         this->m_velocity.x = -offX * speed;
         this->m_velocity.y = -offY * speed;
+    } else if (this->m_slipTime > 0.0f && !this->m_carried && away < reach) {
+        this->m_slipTime -= passed;
+        this->m_velocity.x = this->m_slip.x;
+        this->m_velocity.y = this->m_slip.y;
     } else if (away > reach) {
         // Held at the end of its reach: at once in flight, gently on the ground.
         const float back = this->m_carried ? away - reach : std::min(away - reach, kPullSpeed * dt);
@@ -857,6 +929,8 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
         const C3Vector lift = this->m_base + C3Vector(0.0f, 0.0f, 0.15f);
 
         if (this->Hollow(this->m_pos, below)) {
+            // Not only just now, but in a wall for longer: back to its unit.
+            this->m_lost = this->Hollow(from, below);
             // Tipping over a ledge: a push back, or it would rock on the edge for ever.
             this->m_pos.x = from.x;
             this->m_pos.y = from.y;
@@ -887,10 +961,48 @@ void CM2LooseItem::Step(float dt, const C3Vector& unit) {
 
         this->m_mark = this->m_pos;
         this->m_window = 0.0f;
+        C3Vector down;
+
+        if (!this->m_carried && !this->m_lost && this->m_wallTries < kWallTries && this->OnWall(down)) {
+            // It hangs on the side of a wall: off it, and down.
+            this->m_wallTries++;
+            this->m_slip = down * kSlipSpeed;
+            this->m_slipTime = kSlipTime;
+            moved = 1.0f;
+        }
+
         this->m_still = !this->m_carried && !this->m_lost && moved < 0.012f + 0.02f * std::clamp((this->m_age - kTireAge) / kTireTime, 0.0f, 1.0f) ? this->m_still + 1 : 0;
     }
 
+    if (this->m_still >= 2 && this->m_tips < kTips) {
+        // Swords and shields are flat, and thick enough to balance on the end of a guard or on a rim. None would for long.
+        const C3Vector thin = this->m_rot[0] * this->m_thin.x + this->m_rot[1] * this->m_thin.y + this->m_rot[2] * this->m_thin.z;
+        C3Vector over;
+
+        if (this->m_tips && fabsf(thin.z) < this->m_tipped + 0.1f) {
+            this->m_tips = kTips;       // it fell back: it leans on something
+        } else if (fabsf(thin.z) < kFlat && Unit(Cross(thin, C3Vector(0.0f, 0.0f, thin.z < 0.0f ? -1.0f : 1.0f)), over)) {
+            this->m_tips++;
+            this->m_tipped = fabsf(thin.z);
+            this->m_still = 0;
+            this->m_tipping = over * kTipSpin;
+            this->m_tipTime = kTipTime;
+        }
+    }
+
     this->m_settling = this->m_still >= 2;
+}
+
+void CM2LooseItem::Suspend() {
+    if (!this->m_asleep) {
+        this->m_asleep = true;
+        this->m_suspended = true;
+        s_active -= s_active ? 1 : 0;
+    }
+}
+
+bool CM2LooseItem::Suspended() const {
+    return this->m_suspended;
 }
 
 // Where the hand would have to be: turned about the item's middle, and moved with it.

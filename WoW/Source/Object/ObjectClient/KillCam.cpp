@@ -795,7 +795,7 @@ int32_t Script_QaKillCam(lua_State* L) {
 
 void KillCam::RegisterCVars() {
     if (!s_killCam) {
-        s_killCam = CVar::Register("killCam", "Claude KILLCAM: after you die, show the last seconds from your killer's side (0 = off)", 0, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+        s_killCam = CVar::Register("killCam", "Claude KILLCAM: after you die, show the last seconds from your killer's side (0 = off)", 0, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
 }
 

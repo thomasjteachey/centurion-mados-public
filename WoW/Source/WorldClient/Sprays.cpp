@@ -130,7 +130,8 @@ std::vector<std::unique_ptr<Picture>> s_pictures;
 std::vector<C4Pixel> s_mask;
 std::vector<uint8_t> s_owned;
 uint32_t s_ownedCount;
-bool s_said;            // this map was told that we know sprays
+bool s_heard;           // the realm has answered on this map that it knows we have sprays
+uint32_t s_nextHello;   // until then it is told again, from this time on: a message can be dropped
 uint32_t s_nextSpray;   // not before, or the realm refuses
 CVar* s_emblem;
 CVar* s_showOthers;
@@ -1229,7 +1230,8 @@ const struct {
 
 void Reset() {
     Clear();
-    s_said = false;
+    s_heard = false;
+    s_nextHello = FrameTime::s_curTimeMs;
     s_nextSpray = 0;
     // The table of world states outlives the map and the realm: until this map says so, it has no sprays.
     CGWorldStateInfo::SetWorldState(kWorldState, 0);
@@ -1248,6 +1250,7 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
         return true;
     }
     if (!strncmp(text, "OWN:", 4)) {
+        s_heard = true;
         OwnIcons(text + 4);
     } else if (!strncmp(text, "GOT:", 4)) {
         GotIcon(text + 4);
@@ -1263,8 +1266,8 @@ void Render() {
         }
         return;
     }
-    if (!s_said) {
-        s_said = true;
+    if (!s_heard && Later(FrameTime::s_curTimeMs, s_nextHello)) {
+        s_nextHello = FrameTime::s_curTimeMs + 5000;
         Send("HI:1");
     }
     if (s_sprays.empty()) {
