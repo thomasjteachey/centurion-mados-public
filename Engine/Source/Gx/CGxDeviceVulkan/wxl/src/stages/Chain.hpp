@@ -35,7 +35,7 @@
 namespace wxlvk::stages::chain
 {
     /// The most stages there can be (the timing lanes past the points').
-    constexpr uint32_t kMaxStages = 16;
+    constexpr uint32_t kMaxStages = 32;
 
     /**
      * Adds a stage at its point and order (lower runs first; an equal order goes after). At any time: a
