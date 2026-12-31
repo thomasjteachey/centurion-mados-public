@@ -651,6 +651,12 @@ void CGInputControl::OnUpdate(float elapsed) {
     if (mover->m_movement->m_flags & 0xC0) {
         CGInputControl::SendUIVehicleAngleUpdate(mover->GetPitch());
     }
+
+    // A knockdown animation can outlast the stun that came with it. The end of the stun then moves nobody, and the
+    // stock client looks at the keys again only when one is pressed: whoever held a key all along stood still.
+    if (this->m_heldByAnimation && !mover->AnimSuppressesMovement()) {
+        this->UpdatePlayer(OsGetAsyncTimeMs(), 1);
+    }
 }
 
 // VERIFY: 1ec103a0 manual
@@ -1268,6 +1274,7 @@ void CGInputControl::UpdatePlayer(uint32_t time, int32_t a2) {
 
     bool canMove = a2 && CGInputControl::CanMove(mover);
     bool canTurn = a2 && CGInputControl::CanTurn(mover);
+    this->m_heldByAnimation = a2 && mover->AnimSuppressesMovement();
 
     if (canMove) {
         this->MovePlayer(time, mover);
