@@ -13,15 +13,14 @@
 --     Timers and Meters Cooldown Manager, swing timer, damage meter
 --     Combat Text       stock
 --   Action Bars         stock, and the countdown on cooldowns
---   Unit Frames         party, raid, arena, target, focus, your cast bar
---     Status Text       stock
+--   Unit Frames         party, raid, arena, target, focus, your cast bar, numbers on the bars
 --     Buffs and Debuffs stock
 --     Combo Points and DR  combo points, diminishing returns icons
 --   Nameplates          their look, and who has one
 --     Names             the names over heads
 --   Display             Edit Mode, your character, bags and tooltips, what is on screen
 --   Quests and Map      quests, tracker, map, minimap
---   Battlegrounds and Arenas  what you see during and after a match
+--   PvP                 the kill cam, and what you see and hear during and after a match
 --   Chat and Social     stock, and trades and loot messages
 --   Auction House       CENTURION_Options.lua
 --   Accessibility       color blind mode, subtitles, target tooltip
@@ -70,7 +69,6 @@ local LAYOUT = {
     } },
     { "InterfaceOptionsActionBarsPanel", "Action Bars" },
     { "InterfaceOptionsUnitFramePanel", "Unit Frames", {
-        { "InterfaceOptionsStatusTextPanel", "Status Text" },
         { "InterfaceOptionsBuffsPanel", "Buffs and Debuffs" },
         { "CenturionUnitFrameOptionsPanel", "Combo Points and DR" },
     } },
@@ -81,7 +79,7 @@ local LAYOUT = {
         { "CenturionCharacterScreenOptionsPanel", "Character Screen" },
     } },
     { "InterfaceOptionsObjectivesPanel", "Quests and Map" },
-    { "CenturionMatchOptionsPanel", "Battlegrounds and Arenas" },
+    { "CenturionMatchOptionsPanel", "PvP" },
     { "InterfaceOptionsSocialPanel", "Chat and Social", {
         { "InterfaceOptionsBattlenetPanel", "Battle.net" },
     } },
@@ -91,8 +89,11 @@ local LAYOUT = {
     { "CenturionInterfaceOptionsPanel", "Presets" },
     { "InterfaceOptionsLanguagesPanel", "Languages" },
 }
--- stock pages whose settings are all on other pages now
-local EMPTIED = { "InterfaceOptionsFeaturesPanel" }
+-- stock pages whose settings are all on other pages now, and the page that opens instead
+local EMPTIED = {
+    InterfaceOptionsFeaturesPanel = "InterfaceOptionsDisplayPanel",
+    InterfaceOptionsStatusTextPanel = "InterfaceOptionsUnitFramePanel",
+}
 
 -- ------------------------------------------------------------------ pages
 local queued = {}          -- pages made before the list is put together
@@ -108,7 +109,7 @@ end
 
 -- The stock pages settings move between.
 local StockPanels = {}
-for _, name in ipairs({ "Controls", "Combat", "Display", "Objectives", "Names", "UnitFrame", "Features", "Help" }) do
+for _, name in ipairs({ "Controls", "Combat", "Display", "Objectives", "Names", "UnitFrame", "StatusText", "Features", "Help" }) do
     table.insert(StockPanels, _G["InterfaceOptions" .. name .. "Panel"])
 end
 
@@ -220,7 +221,7 @@ end
 -- Stock code and addons open pages by the names they had.
 local OpenToCategory = InterfaceOptionsFrame_OpenToCategory
 function InterfaceOptionsFrame_OpenToCategory(panel)
-    return OpenToCategory(type(panel) == "string" and renamed[panel] or panel)
+    return OpenToCategory(renamed[panel] or panel)
 end
 
 -- Leave options without returning to the game menu. A raw Hide leaves the
@@ -351,6 +352,14 @@ function Section:Stock(name, indent, label, tooltip)
         end
     end
     control:SetParent(self)
+    -- some stock boxes have small labels, some yellow ones: beside others they all look the same
+    local text = indent == 0 and control.type == CONTROLTYPE_CHECKBOX and _G[name .. "Text"]
+    if text then
+        text:SetFontObject(GameFontHighlight)
+        self.panel:HookScript("OnShow", function()
+            if control:IsEnabled() == 1 then text:SetTextColor(HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b) end
+        end)
+    end
     if control.type == CONTROLTYPE_DROPDOWN then
         -- its label, when it has one, stands above it; its art starts 16 px left of the box
         return self:Place(control, 32, indent - 16, _G[name .. "Label"] and 18 or 0)
@@ -490,7 +499,6 @@ end
 
 -- The section in a page's slot, made on first use. A slot the page did not list goes last.
 -- panel.routes[key] is the page a slot has moved to, for modules that still name the old one.
--- A page with panel.whenFilled is in the list only once it has a section.
 function O.Section(panel, key, heading)
     panel = panel.routes and panel.routes[key] or panel
     local section = panel.sections[key]
@@ -511,10 +519,6 @@ function O.Section(panel, key, heading)
         section[name] = method
     end
     panel.sections[key] = section
-    if listed and panel.whenFilled and panel.hidden then
-        panel.hidden = false
-        InterfaceCategoryList_Update()
-    end
     if heading then
         local text = section:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         text:SetText(heading)
@@ -539,7 +543,7 @@ O.Slots(controls, { { "looting", 1 }, { "general", 1 }, { "interact", 2 } })
 do
     local section = O.Section(controls, "looting", "Looting")
     section:Stock("InterfaceOptionsControlsPanelAutoLootCorpse")
-    section:Stock("InterfaceOptionsControlsPanelLootAtMouse")
+    section:Stock("InterfaceOptionsControlsPanelLootAtMouse", 0, "Loot Window at Mouse")
     section:Stock("InterfaceOptionsControlsPanelAutoLootKeyDropDown")
 
     section = O.Section(controls, "general", "General")
@@ -556,9 +560,7 @@ O.Section(camera, "character"):CVarCheck("CenturionSolidZoomCheck", "centurionSo
 -- ------------------------------------------------------------------ Combat
 local combat = UseStock(InterfaceOptionsCombatPanel, "How you attack, target and cast.")
 -- casting, targeting: CenturionCombatInputOptions.lua adds to them. alerts: CenturionButtonVisuals.lua
--- killCam: CenturionKillCam.lua
-O.Slots(combat, { { "attacking", 1 }, { "targeting", 1 }, { "threat", 1 }, { "casting", 2 }, { "alerts", 2 },
-    { "killCam", 2 } })
+O.Slots(combat, { { "attacking", 1 }, { "targeting", 1 }, { "threat", 1 }, { "casting", 2 }, { "alerts", 2 } })
 InterfaceOptionsCombatPanelEnemyCastBars:Hide() -- its two boxes are on Unit Frames and Nameplates
 do
     local section = O.Section(combat, "attacking", "Attacking")
@@ -588,7 +590,6 @@ end
 local timers = O.Page("CenturionCombatOptionsPanel", "Timers and Meters", 10,
     "Timers and meters for a fight. Place them in Edit Mode.")
 O.Slots(timers, { "cooldownViewer", "swingTimer", "damageMeter" })
-timers.routes = { killCam = combat }
 do
     -- WoW Forever's swing timer (CenturionSwingTimer.lua)
     local section = O.Section(timers, "swingTimer", "Swing timer")
@@ -600,13 +601,18 @@ end
 -- ------------------------------------------------------------------ Unit Frames
 local unitFrames = UseStock(InterfaceOptionsUnitFramePanel, "What the frames of players, targets and groups show.")
 -- player: PlayerCastBar.lua
-O.Slots(unitFrames, { { "player", 1 }, { "target", 1 }, { "group", 2 }, { "arena", 2 } })
+O.Slots(unitFrames, { { "player", 1 }, { "target", 1 }, { "text", 1 }, { "group", 2 }, { "arena", 2 } })
 do
     local section = O.Section(unitFrames, "target", "Target and focus")
     section:Stock("InterfaceOptionsCombatPanelEnemyCastBarsOnPortrait", 0, "Target Cast Bar")
     section:Stock("InterfaceOptionsUnitFramePanelFullSizeFocusFrame")
     section:Stock("InterfaceOptionsCombatPanelTargetOfTarget")
     section:Stock("InterfaceOptionsCombatPanelTOTDropDown")
+
+    section = O.Section(unitFrames, "text", "Numbers on the bars of")
+    for _, name in ipairs({ "Player", "Pet", "Party", "Target", "XP", "Percentages" }) do
+        section:Stock("InterfaceOptionsStatusTextPanel" .. name, 0, name == "XP" and "Experience" or nil)
+    end
 
     section = O.Section(unitFrames, "group", "Party and raid")
     section:Stock("InterfaceOptionsUnitFramePanelPartyBackground")
@@ -720,13 +726,14 @@ do
     section:Stock("InterfaceOptionsDisplayPanelShowClock")
 end
 
--- ------------------------------------------------------------------ Battlegrounds and Arenas
--- match: CenturionVictoryPodium.lua, and whatever else a match shows; they ask for it on O.home
-local match = O.Page("CenturionMatchOptionsPanel", "Battlegrounds and Arenas", 55,
-    "What you see and hear during a match, and when it ends.")
-O.Slots(match, { "match" })
-match.whenFilled = true
-display.routes = { match = match }
+-- ------------------------------------------------------------------ PvP
+-- killCam: CenturionKillCam.lua. match: whatever a battleground or arena shows (podium, music, replay); it asks for
+-- its section on O.home, as the kill cam does on Timers and Meters
+local pvp = O.Page("CenturionMatchOptionsPanel", "PvP", 55,
+    "When you are killed, and during a battleground or arena.")
+O.Slots(pvp, { "killCam", "match" })
+display.routes = { match = pvp }
+timers.routes = { killCam = pvp }
 
 -- ------------------------------------------------------------------ Chat and Social
 local social = UseStock(InterfaceOptionsSocialPanel)
@@ -863,7 +870,7 @@ end
 
 -- ------------------------------------------------------------------ Video > Characters and Combat
 local effects = NewPanel("CenturionEffectsPanel", "Characters and Combat",
-    "How characters move, and how fights look and feel. Changes apply at once.", 1, VideoOptionsFrame.panelContainer)
+    "How characters move, and how fights look and feel.", 1, VideoOptionsFrame.panelContainer)
 effects.videoPage = true
 OptionsFrame_AddCategory(VideoOptionsFrame, effects)
 O.Slots(effects, { { "cloth", 1 }, { "fights", 2 } })
@@ -954,11 +961,12 @@ local function Arrange()
             end
         end
     end
-    for _, name in ipairs(EMPTIED) do
-        if _G[name] then _G[name].hidden = true end
-    end
-    for page in pairs(placed) do
-        if page.whenFilled and not next(page.sections) then page.hidden = true end
+    for name, instead in pairs(EMPTIED) do
+        local page = _G[name]
+        if page then
+            page.hidden = true
+            renamed[page], renamed[page.name] = _G[instead], _G[instead]
+        end
     end
     -- a page LAYOUT does not name keeps its place among its kind, after the others
     for _, page in ipairs(rest) do
