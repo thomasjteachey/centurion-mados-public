@@ -1,5 +1,6 @@
 #include "WoW/Source/Glue/CharacterFight.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +35,7 @@
 #include "WoW/Source/Glue/CharacterFightMemory.h"
 #include "WoW/Source/Glue/CharacterFightObjects.h"
 #include "WoW/Source/Glue/CharacterFightScene.h"
+#include "WoW/Source/Glue/CharacterFightTalents.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 #include "WoW/Source/Playerbot/PlayerbotFight.h"
@@ -118,6 +120,7 @@ struct Fighter {
     float steer;                            // until it looks again where to go
     std::vector<C2Vector> way;
     bool running;
+    float careful;                          // seconds: it ran against something, and keeps to the safe way now
     float jump;                             // since it left the ground, below 0 = on it
     C2Vector leap;                          // where a charge ends
     float leapLeft;                         // seconds
@@ -184,6 +187,9 @@ struct Tally {
 };
 
 Tally s_tally;
+bool s_checksWalls;                         // for the self-test: whether anybody ever runs through something
+int32_t s_crossed;
+int32_t s_blocked;                          // how often a wall has held somebody
 
 // Also for the self-test: how long everything took, in milliseconds. The last is what the player has waited for.
 struct Times {
@@ -435,6 +441,7 @@ void Enlist(int32_t slot, const CHARACTER_INFO& info, bool own) {
     fighter.own = own;
     fighter.info = info;
     fighter.jump = -1.0f;
+    fighter.careful = 0.0f;
 }
 
 // --- who fights ---
@@ -647,8 +654,8 @@ PlayerbotFight::Arms ArmsOf(const Fighter& fighter) {
     }
 }
 
-// The character list says nothing of talents: they are guessed from the weapons, and where these do not tell, a
-// character still has the same ones every time.
+// For somebody whose talents nobody knows (CharacterFightTalents): they are guessed from the weapons, and where these do not
+// tell, a character still has the same ones every time.
 int32_t TreeFor(int32_t slot, PlayerbotFight::Arms arms) {
     const Fighter& fighter = s_fighters[slot];
     const int32_t luck = fighter.own ? static_cast<int32_t>(fighter.info.m_guid.m_guid % 6) : static_cast<int32_t>(Random() * 6.0f) % 6;
@@ -686,7 +693,8 @@ void ComeIn(int32_t slot, bool first) {
     const int32_t classID = fighter.info.m_classID;
     const PlayerbotFight::Arms arms = ArmsOf(fighter);
     const PlayerbotFight::Shot shot = classID == 3 ? PlayerbotFight::SHOT_BOW : classID == 5 || classID == 8 || classID == 9 ? PlayerbotFight::SHOT_WAND : PlayerbotFight::SHOT_NONE;
-    PlayerbotFight::Join(slot, team, classID, fighter.info.m_raceID, TreeFor(slot, arms), arms, shot, fighter.body.radius + 0.5f);
+    PlayerbotFight::Join(slot, team, classID, fighter.info.m_raceID, TreeFor(slot, arms), arms, shot, fighter.body.radius + 0.5f,
+        fighter.own ? CharacterFightTalents::Of(fighter.info.m_guid) : std::vector<int32_t>());
     // To begin with they stand in two rows in front of each other, later they come from their own side.
     const float side = first ? (number % 4 - 1.5f) * 3.2f + Random(-0.6f, 0.6f) : Random(-6.0f, 6.0f);
     const float back = first ? 13.0f + (StaysBehind(slot) ? 5.0f : 0.0f) + Random(-0.8f, 0.8f) : Here().base + Random(-2.0f, 2.0f);
@@ -703,6 +711,7 @@ void ComeIn(int32_t slot, bool first) {
     fighter.way.clear();
     fighter.running = false;
     fighter.jump = -1.0f;
+    fighter.careful = 0.0f;
     fighter.leapLeft = 0.0f;
     fighter.capture = -1.0f;
     fighter.spell = 0;
@@ -955,8 +964,9 @@ void Happen(const PlayerbotFight::Event& event) {
             Fall(event.who);
             break;
         case PlayerbotFight::KIND_AURA:
-            CharacterFightScene::Hide(Model(fighter), -event.spell);
-            CharacterFightScene::Show(Model(fighter), CharacterFightScene::Find(event.spell).stateKit, event.seconds > 0.0f ? event.seconds : 600.0f, -event.spell);
+            if (!CharacterFightScene::Prolong(Model(fighter), -event.spell, event.seconds > 0.0f ? event.seconds : 600.0f)) {
+                CharacterFightScene::Show(Model(fighter), CharacterFightScene::Find(event.spell).stateKit, event.seconds > 0.0f ? event.seconds : 600.0f, -event.spell);
+            }
             break;
         case PlayerbotFight::KIND_AURA_END:
             CharacterFightScene::Hide(Model(fighter), -event.spell);
@@ -1006,7 +1016,12 @@ bool ShouldCapture(int32_t slot) {
 }
 
 void GoTo(Fighter& fighter, const C2Vector& to) {
-    CharacterFightGround::Way(fighter.at, CharacterFightGround::Reachable(to), fighter.way);
+    if (fighter.careful > 0.0f) {
+        CharacterFightGround::SafeWay(fighter.at, fighter.z, CharacterFightGround::Reachable(to), fighter.way);
+    } else {
+        CharacterFightGround::Way(fighter.at, CharacterFightGround::Reachable(to), fighter.way);
+    }
+
     fighter.running = !fighter.way.empty();
 }
 
@@ -1061,9 +1076,15 @@ void Steer(int32_t slot) {
     }
 
     if (wants.wish == PlayerbotFight::WISH_STRAY) {
-        if (!fighter.running) {
+        // Fear runs straight ahead, but never where there is something in the way.
+        for (int32_t i = 0; i < 12 && !fighter.running; i++) {
             const float angle = Random(0.0f, 6.2831853f);
-            GoTo(fighter, C2Vector(fighter.at.x + std::cos(angle) * 8.0f, fighter.at.y + std::sin(angle) * 8.0f));
+            const float distance = i < 6 ? 8.0f : 3.5f;
+            const C2Vector to(fighter.at.x + std::cos(angle) * distance, fighter.at.y + std::sin(angle) * distance);
+
+            if (CharacterFightGround::Straight(fighter.at, to)) {
+                GoTo(fighter, to);
+            }
         }
         return;
     }
@@ -1192,6 +1213,7 @@ void Live(int32_t slot, float elapsed) {
     fighter.busy = std::max(0.0f, fighter.busy - elapsed);
     fighter.castLeft = std::max(0.0f, fighter.castLeft - elapsed);
     fighter.steer -= elapsed;
+    fighter.careful = std::max(0.0f, fighter.careful - elapsed);
     Turn(fighter, CharacterFightBots::DisplayOf(fighter.state.form, fighter.info.m_raceID, fighter.state.changed, fighter.state.owlkin));
 
     if (fighter.torso > 0.0f && fighter.torso <= elapsed) {
@@ -1308,10 +1330,24 @@ void MakeRoom(float elapsed) {
             const C2Vector push(std::cos(angle) * step, std::sin(angle) * step);
             const C2Vector back(one.at.x - push.x, one.at.y - push.y);
             const C2Vector forth(other.at.x + push.x, other.at.y + push.y);
-            one.at = CharacterFightGround::Walkable(back) ? back : one.at;
-            other.at = CharacterFightGround::Walkable(forth) ? forth : other.at;
+            one.at = CharacterFightGround::Straight(one.at, back) ? back : one.at;
+            other.at = CharacterFightGround::Straight(other.at, forth) ? forth : other.at;
         }
     }
+}
+
+// Whatever has moved somebody, it does not go through anything: it stays, and looks for another way.
+void Hold(Fighter& fighter, const C2Vector& before) {
+    if (Distance(before, fighter.at) < 0.001f || CharacterFightGround::Clear(before, fighter.z, fighter.at)) {
+        return;
+    }
+
+    s_blocked++;
+    fighter.at = before;
+    fighter.leapLeft = 0.0f;
+    fighter.careful = 2.5f;
+    fighter.steer = 0.0f;
+    Halt(fighter);
 }
 
 void PutThere(Fighter& fighter) {
@@ -1366,7 +1402,11 @@ void Step(float elapsed) {
         Happen(event);
     }
 
+    std::array<C2Vector, FIGHTERS> before;
+
     for (int32_t slot = 0; slot < FIGHTERS; slot++) {
+        before[slot] = s_fighters[slot].at;
+
         if (Stands(slot)) {
             Live(slot, elapsed);
         }
@@ -1374,9 +1414,14 @@ void Step(float elapsed) {
 
     MakeRoom(elapsed);
 
-    for (Fighter& fighter : s_fighters) {
+    for (int32_t slot = 0; slot < FIGHTERS; slot++) {
+        Fighter& fighter = s_fighters[slot];
+
         if (fighter.used && (fighter.place == PLACE_FIELD || fighter.place == PLACE_DOWN)) {
+            const C3Vector from(before[slot].x, before[slot].y, fighter.z + 0.9f);
+            Hold(fighter, before[slot]);
             PutThere(fighter);
+            s_crossed += s_checksWalls && CharacterFightMap::Reach(from, C3Vector(fighter.at.x, fighter.at.y, fighter.z + 0.9f), WALLS) < 1.0f;
             CharacterFightLooks::Refresh(fighter.body, fighter.info);
         }
     }
@@ -1672,7 +1717,7 @@ Way Load(float elapsed) {
         s_times.ground = OsGetAsyncTimeMs() - s_times.began;
         s_grounded = true;
         s_waited = 0.0f;
-        PlayerbotFight::Begin(CharacterFightBots::Knowledge(), s_seed);
+        PlayerbotFight::Begin(CharacterFightBots::Knowledge(), s_seed, true);
         ShowBanner();
     }
 
@@ -1904,7 +1949,8 @@ void CharacterFight::Overlook(float away, float from, float up) {
 }
 
 const char* CharacterFight::Report() {
-    static char text[1024];
+    static char text[2048];
+    s_checksWalls = true;
     int32_t tabards = 0;
     int32_t unpainted = 0;
 
@@ -1919,11 +1965,11 @@ const char* CharacterFight::Report() {
     float y = -1.0f;
     const bool named = s_watched >= 0 && InField(s_watched) && NamePlace(s_fighters[s_watched], x, y);
     SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, leaps %d, flag %d, camera on %d (%d in the list) zoom %.2f, objects %d missing %d, "
-        "tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f, at %s (%d) attempt %d, middle %.1f %.1f %.1f, ground %d, "
+        "crossed %d, blocked %d, held %d, tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f, at %s (%d) attempt %d, middle %.1f %.1f %.1f, ground %d, "
         "map %u ms, read after %u, ground after %u, dressed after %u, %s shown %u ms after the screen opened with %d, building %u, after the world: gone %u, map begun %u, shown %u",
         s_tally.time, Standing(), CountOf(0, true) + CountOf(1, true), s_tally.falls, s_tally.captures, s_tally.blows, s_tally.spells, s_tally.heals, s_tally.leaps,
         s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom, objects, missing,
-        tabards, unpainted, CWorldScene::camTargetEntity != nullptr, named, x, y,
+        s_crossed, s_blocked, CharacterFightScene::Held(), tabards, unpainted, CWorldScene::camTargetEntity != nullptr, named, x, y,
         s_field >= 0 ? Here().name : "nowhere", s_field, s_attempt, s_middle.x, s_middle.y, s_middle.z, CharacterFightGround::Size(),
         s_times.map, s_times.read, s_times.ground, s_times.dressed, s_quick ? "made ready ahead," : "", s_times.shown,
         s_times.first, s_times.building, s_gone - s_leaving, s_leaving ? s_times.began - s_leaving : 0, s_leaving ? s_times.shownAt - s_leaving : 0);
