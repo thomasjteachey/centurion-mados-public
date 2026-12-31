@@ -98,6 +98,10 @@ static int32_t s_gxTexCacheMaxSize;
 // STATIC: 0x00B49CA0
 static uint32_t s_asyncLoadBufferUsed;
 
+// Claude FIGHT: how much of the pictures may be on its way at a time (TextureSetReadAhead).
+static constexpr uint32_t READ_AHEAD = 0x400000;
+static uint32_t s_readAhead = READ_AHEAD;
+
 // STATIC: 0x00B49CA4
 static TSHashTableReuse<CTexture, HASHKEY_TEXTUREFILE> s_textureCache;
 
@@ -1041,6 +1045,11 @@ void AsyncTextureProcess(CAsyncObject* object, int32_t immediate) {
     AsyncFileReadObject(object, immediate);
 }
 
+// Claude FIGHT: behind a loading picture more of them may be on their way than the game's 4 MB a frame; 0 is as usual again.
+void TextureSetReadAhead(uint32_t bytes) {
+    s_readAhead = bytes ? bytes : READ_AHEAD;
+}
+
 // VERIFY: 22d68fde auto
 // OFFSET: 0x004B6550
 void AsyncTextureWait(CTexture* texture) {
@@ -1217,7 +1226,7 @@ void FillInSolidTexture(const CImVector& color, CTexture* texture) {
 // VERIFY: f77dd4dd manual
 // OFFSET: 0x004B69E0
 void AsyncTextureHandler() {
-    uint32_t available = 0x400000 - s_asyncLoadBufferUsed;
+    uint32_t available = s_readAhead - s_asyncLoadBufferUsed; // Claude FIGHT: was 0x400000
 
     for (CAsyncObject* object = s_asyncLoadList.Head(); !s_asyncLoadList.IsEnd(object); ) {
         CAsyncObject* next = s_asyncLoadList.RawNext(object);
@@ -2303,7 +2312,7 @@ CTexture* CreateBlpAsync(char* extension, const char* fileName, uint32_t flags, 
 
     CAsyncObject* object = texture->m_asyncObject;
 
-    if (0x400000 - s_asyncLoadBufferUsed < object->m_size) {
+    if (s_readAhead - s_asyncLoadBufferUsed < object->m_size) { // Claude FIGHT: was 0x400000
         s_asyncTextureList.LinkNode(object, 2, nullptr);
     } else {
         AsyncTextureProcess(object, 0);

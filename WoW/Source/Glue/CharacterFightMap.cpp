@@ -11,6 +11,7 @@
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
+#include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Tempest/C4Vector.h"
@@ -44,6 +45,8 @@ constexpr float TIME_OF_DAY = 0.44f;
 // all there when the camera has turned round once (CharacterFight's LOOK_STEP) without anything being read.
 constexpr int32_t QUIET = 7;
 constexpr uint32_t PATIENCE = 20000;
+constexpr uint32_t HURRY = 24;              // milliseconds of every frame
+constexpr uint32_t READ_AHEAD = 0x2000000;  // pictures on their way, in bytes
 constexpr uint32_t GROUND_FLAGS = 0x100111;
 
 CGWorldFrame* s_frame;
@@ -198,6 +201,8 @@ void CharacterFightMap::Stop() {
         return;
     }
 
+    Hasten(false);
+
     // As when a character leaves the world.
     CGWorldFrame::SetScreenEffect(0);
     World::UnloadMap();
@@ -295,6 +300,19 @@ float CharacterFightMap::Reach(const C3Vector& from, const C3Vector& to, uint32_
     C3Vector hit;
     float distance = 1.0f;
     return World::Intersect(from, to, &hit, &distance, flags, nullptr) ? std::clamp(distance, 0.0f, 1.0f) : 1.0f;
+}
+
+void CharacterFightMap::Hasten(bool wanted) {
+    TextureSetReadAhead(wanted ? READ_AHEAD : 0);
+}
+
+void CharacterFightMap::Hurry() {
+    const uint32_t started = OsGetAsyncTimeMs();
+
+    while (AsyncFileReadIsReading() && OsGetAsyncTimeMs() - started < HURRY) {
+        AsyncFileReadPollHandler(nullptr, nullptr);
+        OsSleep(1);
+    }
 }
 
 void CharacterFightMap::WorkBehind(bool wanted) {

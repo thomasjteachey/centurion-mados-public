@@ -2063,10 +2063,19 @@ bool CharacterFight::Idle() {
         s_synced = true;
     }
 
-    switch (Load(elapsed)) {
-        case FAILED: return GiveUp();
-        case LOADING: return true;
-        case THERE: break;
+    CharacterFightMap::Hasten(!s_begun);
+    const Way way = Load(elapsed);
+
+    if (way == FAILED) {
+        return GiveUp();
+    }
+
+    if (!s_begun) {
+        CharacterFightMap::Hurry();
+    }
+
+    if (way == LOADING) {
+        return true;
     }
 
     if (!s_times.dressed && NextToBuild() < 0 && AllDressed()) {
