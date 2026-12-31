@@ -36,7 +36,8 @@ namespace {
 
 constexpr uint32_t kBeforeMs = 4000;        // shown before the death
 constexpr uint32_t kAfterMs = 1000;         // and after it: the body falls
-constexpr uint32_t kWaitMs = kAfterMs + 80; // from the death to the first picture
+constexpr uint32_t kWaitMs = kAfterMs + 80; // from the death to the first recorded picture
+constexpr uint32_t kLiveMs = 500;           // from the death to the killer's side, live until then
 constexpr uint32_t kStepMs = 40;            // between two samples; the poses in between are blended
 constexpr uint32_t kKeepMs = kBeforeMs + kWaitMs + 200;
 constexpr uint32_t kBlowMs = 1500;          // a blow this long before the death can be the one that killed
@@ -46,7 +47,7 @@ constexpr size_t kMaxUnits = 24;
 constexpr size_t kMaxBones = 6000;          // per sample, all units together (about 40 MB over the whole time)
 constexpr size_t kFloats = 12;              // per bone: the fourth column is always 0, 0, 0, 1
 
-// Waiting: dead, and nobody's blow is known yet. Live: from the killer's side already, but what happens now, while the last
+// Waiting: just dead, still the player's own view. Live: from the killer's side already, but what happens now, while the last
 // second of the picture is taken. Playing: the picture.
 enum class State { Idle, Waiting, Live, Playing, Done };
 
@@ -626,7 +627,7 @@ bool OnRecord(const WOWGUID& killer) {
     return false;
 }
 
-// At once after the death. No killer yet: it asks again in the next frame, and Begin says why there is none.
+// Half a second after the death. No killer yet: it asks again in the next frame, and Begin says why there is none.
 void BeginLive() {
     const Blow* blow = KillingBlow();
     CGUnit_C* killer = blow ? Unit(blow->attacker) : nullptr;
@@ -922,7 +923,7 @@ void KillCam::Frame() {
     }
 #endif
 
-    if (s_state == State::Waiting) {
+    if (s_state == State::Waiting && now - s_death >= kLiveMs) {
         BeginLive();
     }
 
@@ -1199,4 +1200,11 @@ bool KillCam::OnVisualKit(CGObject_C* object, const PlaySpellVisuaKitData& data)
 
 void KillCam::Stop() {
     End("something else is shown");
+}
+
+void KillCam::OnMove() {
+    // Not before it is on screen: the last presses of the fight are no answer to it.
+    if (s_state == State::Playing || s_state == State::Live) {
+        End("moved");
+    }
 }

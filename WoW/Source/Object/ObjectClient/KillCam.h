@@ -13,14 +13,13 @@ struct WOWGUID;
 // 0 = off).
 //
 // While it is on, the client keeps about five seconds of how every unit near the player was drawn: one matrix per
-// bone, the place, the missiles in flight and the spell effects that started. At the death the camera goes behind
-// the killer at once, shows the body fall for a second, and then draws the same units with those poses again. Only what this client had already been
-// told is in there, so nobody who was hidden from it can show up.
+// bone, the place, the missiles in flight and the spell effects that started. Half a second after the death the camera
+// goes behind the killer, shows the body fall, and then draws the same units with those poses again. Only what this
+// client had already been told is in there, so nobody who was hidden from it can show up.
 //
 // Nothing of the game itself stops or changes: units keep their real places (GetPosition), packets are handled as
-// ever, and it ends at once when the player releases, presses Escape, is raised or offered a resurrection. Moving
-// does not end it. The button and the
-// words on screen are CenturionKillCam.lua.
+// ever, and it ends at once when the player moves, releases, presses Escape, is raised or offered a resurrection. The
+// button and the words on screen are CenturionKillCam.lua.
 namespace KillCam {
     void RegisterCVars();
     void RegisterScripts();
@@ -36,6 +35,8 @@ namespace KillCam {
 
     // Something else takes the screen (Play of the Game): it is over, or does not begin any more for this death.
     void Stop();
+    // A movement key, both mouse buttons or the stick went down: it is over once it is on screen.
+    void OnMove();
 
     // Before the map and its units go: another map, back to the character list, or graphics packs switched in the world.
     void Leave();

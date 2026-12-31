@@ -1,9 +1,9 @@
 -- CenturionKillCam.lua - the words and the button over the kill cam (Object/ObjectClient/KillCam.cpp).
 --
--- The client goes over to the killer's side the moment the player dies: the body falls, then the last seconds are shown
+-- The client goes over to the killer's side half a second after the player dies: the body falls, then the last seconds are shown
 -- again, unless the player switched it off (CVar killCam, on by default: Interface > Game > Centurion > Combat). Nothing
--- here may cost the dead player a choice: Release Spirit is on screen the whole time, Escape ends it too, and so does
--- anybody's offer to resurrect, so the player sees what is going on before answering. Moving does not end it.
+-- here may cost the dead player a choice: Release Spirit is on screen the whole time, moving or Escape ends it too, and so
+-- does anybody's offer to resurrect, so the player sees what is going on before answering.
 
 if ( not CenturionKillCam ) then
 	return;     -- a client without it
@@ -40,7 +40,7 @@ rise:Hide();
 
 local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 hint:SetPoint("TOP", release, "BOTTOM", 0, -6);
-hint:SetText("Press Escape to skip");
+hint:SetText("Move to end the kill cam");
 
 local popupPutAway;     -- the usual death popup was up and is ours to bring back
 
@@ -189,6 +189,6 @@ end);
 do
 	local section = CenturionOptions.Section(CenturionCombatOptionsPanel, "killCam", "Kill cam");
 	section:CVarCheck("CenturionKillCamCheck", "killCam", "Show the kill cam when you die",
-		"After you die, see the last few seconds from your killer's side. You can release at any moment, and Escape skips it.",
+		"After you die, see the last few seconds from your killer's side. You can release at any moment, and moving ends it.",
 		function(on) if ( not on ) then frame:Hide(); end end);
 end
