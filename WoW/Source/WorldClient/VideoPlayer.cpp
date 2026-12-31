@@ -580,8 +580,8 @@ struct Browser : std::enable_shared_from_this<Browser> {
                 for (uint32_t x = 0; x < w; x++) {
                     const uint32_t* p = from + y * 2 * stride + x * 2;
                     const uint32_t a = p[0], b = p[right], c = p[down], d = p[down + right];
-                    const uint32_t even = (a & 0xFF00FF) + (b & 0xFF00FF) + (c & 0xFF00FF) + (d & 0xFF00FF);
-                    const uint32_t odd = (a >> 8 & 0xFF) + (b >> 8 & 0xFF) + (c >> 8 & 0xFF) + (d >> 8 & 0xFF);
+                    const uint32_t even = (a & 0xFF00FF) + (b & 0xFF00FF) + (c & 0xFF00FF) + (d & 0xFF00FF) + 0x020002;
+                    const uint32_t odd = (a >> 8 & 0xFF) + (b >> 8 & 0xFF) + (c >> 8 & 0xFF) + (d >> 8 & 0xFF) + 2;
                     to[y * w + x] = 0xFF000000 | (even >> 2 & 0xFF00FF) | (odd >> 2) << 8;
                 }
             }
