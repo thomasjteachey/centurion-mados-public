@@ -368,8 +368,8 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     return true;
 }
 
-void CharacterFightLooks::Draw(Body& body, const CHARACTER_INFO& info, bool near) {
-    const Hold hold = near ? HoldOf(info, false) : body.shoots;
+void CharacterFightLooks::Draw(Body& body, const CHARACTER_INFO& info, bool melee) {
+    const Hold hold = melee ? HoldOf(info, false) : body.shoots;
 
     // Without any other weapon it is the bow all the time.
     if (!body.thing.model || body.shoots == HOLD_FISTS || hold == HOLD_FISTS || hold == body.hold) {
@@ -380,7 +380,7 @@ void CharacterFightLooks::Draw(Body& body, const CHARACTER_INFO& info, bool near
         CCharacterComponent::RemoveLinkpt(body.thing.model, link);
     }
 
-    Arm(body.thing.model, info, !near);
+    Arm(body.thing.model, info, !melee);
     body.hold = hold;
 }
 

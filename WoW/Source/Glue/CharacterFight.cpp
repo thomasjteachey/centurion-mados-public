@@ -154,6 +154,8 @@ struct Missile {
 
 Fighter s_fighters[FIGHTERS];
 std::vector<Missile> s_missiles;
+
+void Released(CM2Model*, uint32_t, uint32_t event, uint32_t, const C3Vector*, uint32_t, uint64_t slot);
 CM2Model* s_quiver[2];                      // an arrow and a bullet that stay loaded: a shot is over sooner than one is read
 CharacterFightScene::Thing s_banner;
 CVar* s_fieldOption;                        // 0 = any, 1 to 3 = one kind, from 10 on a certain field (for the self-test)

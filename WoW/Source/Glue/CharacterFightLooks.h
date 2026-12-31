@@ -38,7 +38,7 @@ namespace CharacterFightLooks {
     bool Build(Body& body, const CHARACTER_INFO& info, bool invented, bool server);
 
     // Who shoots takes the other weapons in hand for a fight at arm's length, and the bow again for the next shot.
-    void Draw(Body& body, const CHARACTER_INFO& info, bool near);
+    void Draw(Body& body, const CHARACTER_INFO& info, bool melee);
 
     // True once it can be shown; it is put together by the component thread.
     bool Complete(Body& body);
