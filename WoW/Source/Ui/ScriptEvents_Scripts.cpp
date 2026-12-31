@@ -25,6 +25,7 @@
 #include "WoW/Source/Ui/NamePlateFrame.h"
 #include "WoW/Source/Ui/PartyFrame.h"
 #include "WoW/Source/Game/GameClient/PetNameCache.h"
+#include "WoW/Source/Game/GameClient/PlayerName.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/Object/ItemStats.h"
 #include "WoW/Source/Object/ObjectClient/Corpse_C.h"
