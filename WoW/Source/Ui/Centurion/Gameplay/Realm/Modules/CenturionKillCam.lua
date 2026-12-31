@@ -1,9 +1,9 @@
 -- CenturionKillCam.lua - the words and the button over the kill cam (Object/ObjectClient/KillCam.cpp).
 --
--- The client goes over to the killer's side the moment the player dies: the body falls, then the last seconds are shown
+-- The client goes over to the killer's side half a second after the player dies: the body falls, then the last seconds are shown
 -- again, unless the player switched it off (CVar killCam, on by default: Interface > Game > Centurion > Combat). Nothing
--- here may cost the dead player a choice: Release Spirit is on screen the whole time, Escape ends it too, and so does
--- anybody's offer to resurrect, so the player sees what is going on before answering. Moving does not end it.
+-- here may cost the dead player a choice: Release Spirit is on screen the whole time, moving or Escape ends it too, and so
+-- does anybody's offer to resurrect, so the player sees what is going on before answering.
 
 if ( not CenturionKillCam ) then
 	return;     -- a client without it
@@ -18,29 +18,54 @@ frame:SetFrameStrata("HIGH");
 frame:Hide();
 tinsert(UISpecialFrames, "CenturionKillCamFrame");      -- Escape
 
+local killer = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge");
+
 local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal");
-title:SetPoint("TOP", 0, -110);
+title:SetPoint("BOTTOM", killer, "TOP", 0, 4);
 title:SetText("Kill Cam");
 
-local killer = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge");
-killer:SetPoint("TOP", title, "BOTTOM", 0, -4);
-
 local release = CreateFrame("Button", "CenturionKillCamRelease", frame, "UIPanelButtonTemplate");
-release:SetWidth(150);
-release:SetHeight(26);
-release:SetPoint("BOTTOM", 0, 210);
 release:SetText(DEATH_RELEASE or "Release Spirit");
 
 -- A soulstone, or Reincarnation: the death popup's second button.
 local rise = CreateFrame("Button", "CenturionKillCamRise", frame, "UIPanelButtonTemplate");
-rise:SetWidth(150);
-rise:SetHeight(26);
-rise:SetPoint("LEFT", release, "RIGHT", 10, 0);
 rise:Hide();
 
 local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
-hint:SetPoint("TOP", release, "BOTTOM", 0, -6);
-hint:SetText("Press Escape to skip");
+hint:SetText("Move to end the kill cam");
+
+-- Every button lies exactly where the death popup has its own, wherever that popup is just now: nobody has to look for
+-- it. The words go around them. Without a popup there is no button, and the words are where it would be.
+local function Over(button, theirs)
+	local scale = theirs:GetEffectiveScale() / frame:GetEffectiveScale();
+	button:SetWidth(theirs:GetWidth() * scale);
+	button:SetHeight(theirs:GetHeight() * scale);
+	button:ClearAllPoints();
+	button:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", theirs:GetLeft() * scale, theirs:GetBottom() * scale);
+end
+
+local function Place(popup)
+	local first = popup and _G[popup:GetName() .. "Button1"];
+	killer:ClearAllPoints();
+	hint:ClearAllPoints();
+	if ( not (first and first:GetLeft() and popup:GetCenter()) ) then
+		killer:SetPoint("TOP", frame, "TOP", 0, -135);
+		hint:SetPoint("TOP", killer, "BOTTOM", 0, -40);
+		return;
+	end
+	Over(release, first);
+	local second = _G[popup:GetName() .. "Button2"];
+	if ( second and second:IsShown() and second:GetLeft() ) then
+		Over(rise, second);
+	else
+		rise:ClearAllPoints();
+		rise:SetPoint("LEFT", release, "RIGHT", 13, 0);
+	end
+	local scale = first:GetEffectiveScale() / frame:GetEffectiveScale();
+	local middle = popup:GetCenter() * popup:GetEffectiveScale() / frame:GetEffectiveScale();
+	killer:SetPoint("BOTTOM", frame, "BOTTOMLEFT", middle, first:GetTop() * scale + 16);
+	hint:SetPoint("TOP", frame, "BOTTOMLEFT", middle, first:GetBottom() * scale - 6);
+end
 
 local popupPutAway;     -- the usual death popup was up and is ours to bring back
 
@@ -118,7 +143,10 @@ end
 
 local function Begin(name, guid)
 	popupPutAway = nil;
-	if ( StaticPopup_Visible(DEATH_DIALOG) ) then
+	local popup = StaticPopup_Visible(DEATH_DIALOG);
+	popup = popup and _G[popup];
+	Place(popup);       -- before it goes: it has no place once it is hidden
+	if ( popup ) then
 		local soulstone = HasSoulstone and HasSoulstone();
 		StaticPopup_Hide(DEATH_DIALOG);
 		popupPutAway = true;
@@ -126,10 +154,8 @@ local function Begin(name, guid)
 		if ( soulstone ) then
 			rise:SetText(soulstone);
 			rise:Show();
-			release:SetPoint("BOTTOM", -80, 210);
 		else
 			rise:Hide();
-			release:SetPoint("BOTTOM", 0, 210);
 		end
 	else
 		-- No popup, no release here (yet).
@@ -189,6 +215,6 @@ end);
 do
 	local section = CenturionOptions.Section(CenturionCombatOptionsPanel, "killCam", "Kill cam");
 	section:CVarCheck("CenturionKillCamCheck", "killCam", "Show the kill cam when you die",
-		"After you die, see the last few seconds from your killer's side. You can release at any moment, and Escape skips it.",
+		"After you die, see the last few seconds from your killer's side. You can release at any moment, and moving ends it.",
 		function(on) if ( not on ) then frame:Hide(); end end);
 end

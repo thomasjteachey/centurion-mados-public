@@ -71,6 +71,7 @@ class CGInputControl {
 private:
     uint32_t m_gamePadMovement = 0;
     uint32_t m_gamePadButtonMovement = 0;
+    bool m_heldByAnimation = false; // the last UpdatePlayer found the mover in an animation that lets no key through
     uint32_t GetDirectionalMovement() const;
     void ApplyDirectionalMovement(uint32_t run, uint32_t time);
 

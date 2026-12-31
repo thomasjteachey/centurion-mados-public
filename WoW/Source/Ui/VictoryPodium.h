@@ -24,11 +24,12 @@ struct lua_State;
 // When it is put up and taken down, and the words and buttons, are
 // Gameplay/Realm/Modules/CenturionVictoryPodium.lua, with these functions:
 //   CenturionPodium_GetNumPlaces()           -> 0 to 3, how many winners the server has sent
-//   CenturionPodium_GetPlace(place)          -> name, class token, reason, value (place 1 = the best)
+//   CenturionPodium_GetPlace(place)          -> name, class token, reason, value, title (place 1 = the best)
 //   CenturionPodium_Show(show)               puts it up, or takes it down
 //   CenturionPodium_IsReady()                -> true once everything to be seen there is loaded
 //   CenturionPodium_SetView(left, right)     the part of the screen the podium is to be seen in, 0 to 1
 //   CenturionPodium_GetAnchor(place)         -> x, y on the screen, 0 to 1, of the upper edge of that winner's step
+//   CenturionPodium_GetHead(place)           -> x, y on the screen likewise, a little above that winner's head
 //   CenturionPodium_Emote(place, emote)      by its number in Emotes.dbc
 namespace VictoryPodium {
 // The rest of MSG_PVP_LOG_DATA, after its last score row.

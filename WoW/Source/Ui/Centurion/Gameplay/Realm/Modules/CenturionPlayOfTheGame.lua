@@ -18,6 +18,9 @@ local CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "DEATHKNIGH
 -- Reason in the server's BattlegroundPlayScore.h: its number, the name of whom it was about, what is carried here.
 local CARRIER = { [0] = "the flag carrier", "an orb carrier" };
 local FLAG = { [0] = "the flag", "an orb" };
+local function Number(value)
+	return (gsub(format("%d", value), "^(%d+)(%d%d%d)$", "%1,%2"));
+end
 local LINES = {
 	function(count, name)
 		if ( count > 1 or name == "" ) then
@@ -55,6 +58,8 @@ local LINES = {
 		end
 		return format("Kept %s out of the fight", name);
 	end,
+	function(amount) return "Dealt " .. Number(amount) .. " damage"; end,
+	function(amount) return "Healed " .. Number(amount) .. " damage"; end,
 };
 
 local frame, black, card, caption;
