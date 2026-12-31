@@ -355,6 +355,8 @@ void CGNamePlateFrame::OnLayerUpdate(float elapsedSec) {
 
 // VERIFY: e2baa795 manual
 // OFFSET: 0x0098EE30
+// Centurion: a player is never neutral (3) in the stock game. Our server shows a bot met at peace that way, and its bar is yellow,
+// like its name, not the blue of a friend.
 void CGNamePlateFrame::UpdateColorDisplay(CGUnit_C* unit) {
     CGUnit_C* player = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPEMASK_PLAYER, __FILE__, __LINE__));
 
@@ -362,7 +364,7 @@ void CGNamePlateFrame::UpdateColorDisplay(CGUnit_C* unit) {
         this->m_healthBarColor = s_classColors[unit->m_unit->m_unitFieldBytes0[1]];
     } else if (unit->UnitReaction(player) <= 1) {
         this->m_healthBarColor = s_hostileColor;
-    } else if (unit->m_obj->m_type & TYPEMASK_PLAYER) {
+    } else if ((unit->m_obj->m_type & TYPEMASK_PLAYER) && unit->UnitReaction(player) != 3) {
         this->m_healthBarColor = s_friendlyPlayerColor;
     } else if (player && unit->IsFriendly(player)) {
         this->m_healthBarColor = s_friendlyColor;

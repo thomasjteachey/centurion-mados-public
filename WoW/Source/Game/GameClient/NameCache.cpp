@@ -8,6 +8,7 @@ NameCache::NameCache() {
     this->m_declinedNames = nullptr;
     this->m_realmName[0] = '\0';
     this->m_guid = WOWGUID();
+    this->m_epithet[0] = '\0';
 }
 
 // INLINED
@@ -57,6 +58,7 @@ NameCache& NameCache::Copy(const NameCache& other) {
     this->m_race = other.m_race;
     this->m_sex = other.m_sex;
     this->m_class = other.m_class;
+    SStrCopy(this->m_epithet, other.m_epithet, sizeof(this->m_epithet));
     return *this;
 }
 
