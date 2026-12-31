@@ -64,6 +64,7 @@
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
 #include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
+#include "WoW/Source/Object/ObjectClient/UnitFart.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -2341,6 +2342,7 @@ void CGWorldFrame::OnWorldUpdate() {
     World::SetObjectCollisionCallback(ObjectCollisionProc);
     CEffect::CleanUpStaticLists();
     UnitCrunch::Update(); // Claude CRUNCH
+    UnitFart::Update(); // Claude GESTURE
     UnitBloodSpray::Update(); // Claude SPRAY
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);
