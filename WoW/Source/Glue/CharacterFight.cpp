@@ -19,6 +19,8 @@
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/ItemDisplayInfoRec.h"
 #include "WoW/Source/DB/Rec/ItemRec.h"
+#include "WoW/Source/DB/Rec/LoadingScreensRec.h"
+#include "WoW/Source/DB/Rec/MapRec.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/Glue/CSimpleModelFFX.h"
 #include "WoW/Source/Glue/CharacterFightBots.h"
@@ -147,7 +149,8 @@ bool s_looking;
 bool s_begun;
 bool s_synced;
 float s_waited;
-float s_cover = 1.0f;                       // of black over the picture
+float s_cover = 1.0f;                       // of the loading picture over the field
+float s_progress;                           // of loading, 0 to 1
 uint32_t s_last;
 uint32_t s_seed;
 float s_milliseconds;                       // the bots have not been given yet
@@ -1474,6 +1477,7 @@ void Start() {
     s_synced = false;
     s_waited = 0.0f;
     s_cover = 1.0f;
+    s_progress = 0.0f;
     s_watched = -1;
     s_zoom = 1.0f;
     s_owner = -1;
@@ -1599,10 +1603,50 @@ int32_t Script_CharacterFight(lua_State* L) {
     return count;
 }
 
+// How far it has got. Nothing says how much of the map is still to come, so that part only slows down.
+float Loaded() {
+    if (s_begun) {
+        return 1.0f;
+    }
+
+    if (!s_running) {
+        return 0.0f;
+    }
+
+    if (s_grounded) {
+        return 0.75f + 0.2f * std::min(1.0f, static_cast<float>(Dressed()) / START_FIGHTERS);
+    }
+
+    return CharacterFightMap::Ready() ? 0.7f : 0.65f * (1.0f - std::exp(-s_waited / 1.5f));
+}
+
+// CharacterFightLoading(): how far it has got, 0 to 1, the place's name, its loading picture as when entering it (nil if this
+// client has none), and how wide the window is for its height. Nothing if there is no fight.
+int32_t Script_CharacterFightLoading(lua_State* L) {
+    if (!s_chosen || s_field < 0) {
+        return 0;
+    }
+
+    const MapRec* map = g_mapDB.GetRecord(Here().map);
+    const LoadingScreensRec* screen = map ? g_loadingScreensDB.GetRecord(map->m_loadingScreenID) : nullptr;
+    lua_pushnumber(L, s_progress);
+    lua_pushstring(L, map && map->m_mapName && *map->m_mapName ? map->m_mapName : Here().name);
+
+    if (screen && screen->m_fileName && *screen->m_fileName) {
+        lua_pushstring(L, screen->m_fileName);
+    } else {
+        lua_pushnil(L);
+    }
+
+    lua_pushnumber(L, CoordinateGetAspectRatio());
+    return 4;
+}
+
 }
 
 void CharacterFight::Register() {
     FrameScript_RegisterFunction("CharacterFight", &Script_CharacterFight);
+    FrameScript_RegisterFunction("CharacterFightLoading", &Script_CharacterFightLoading);
 
     if (!s_fieldOption) {
         s_fieldOption = CVar::Register("characterFight", "Claude FIGHT: where the characters fight: 0 = random, 1 = Arathi Basin, 2 = Warsong Gulch, 3 = an arena", 1, "0", nullptr, 0, false, nullptr, false);
@@ -1613,11 +1657,13 @@ void CharacterFight::Register() {
 
 void CharacterFight::Unregister() {
     FrameScript_UnregisterFunction("CharacterFight");
+    FrameScript_UnregisterFunction("CharacterFightLoading");
 }
 
 bool CharacterFight::Choose(bool wanted) {
     s_chosen = false;
     s_cover = 1.0f;
+    s_progress = 0.0f;
 
     if (wanted && !s_broken) {
         const int32_t field = ChooseField();
@@ -1723,6 +1769,8 @@ bool CharacterFight::Idle() {
     const uint32_t now = OsGetAsyncTimeMs();
     const float elapsed = std::min(0.1f, (now - s_last) * 0.001f);
     s_last = now;
+
+    s_progress = std::max(s_progress, s_progress + (Loaded() - s_progress) * (1.0f - std::exp(-6.0f * elapsed)));
 
     // Before the server has sent the list, which gives the map a head start.
     if (!s_running) {
