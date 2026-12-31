@@ -17,8 +17,9 @@ local function Percent(value)
 	return Number(value).."%";
 end
 
-local function AddRow(list, short, label, value, detail)
-	table.insert(list, { short = short, label = label, value = value, detail = detail });
+-- The stock window's rows are narrow: they have a short label, and a range in whole numbers.
+local function AddRow(list, short, label, value, detail, shortValue)
+	table.insert(list, { short = short, label = label, value = value, detail = detail, shortValue = shortValue or value });
 end
 
 -- One row for a bonus that can differ between kinds of attack: "+5%", or "0-5%" with every kind in the tooltip.
@@ -30,8 +31,10 @@ local function AddSpread(list, short, label, sign, detail, ...)
 		detail = detail.."\n"..name.."  "..(value > 0 and sign or "")..Percent(value);
 	end
 	if high <= 0 then return; end
-	local same = Percent(low) == Percent(high);
-	AddRow(list, short, label, same and sign..Percent(high) or Number(low).."-"..Percent(high), detail);
+	if Percent(low) == Percent(high) then return AddRow(list, short, label, sign..Percent(high), detail); end
+	local round = high >= 2 and math.floor(low + 0.5) < math.floor(high + 0.5);
+	AddRow(list, short, label, Number(low).."-"..Percent(high), detail,
+		round and format("%d-%d%%", math.floor(low + 0.5), math.floor(high + 0.5)) or nil);
 end
 
 -- The bonuses the other stats do not show, the ones that matter in a fight first.
@@ -46,7 +49,7 @@ function W.Rows()
 	AddSpread(list, "Haste", "Haste", "+", "Faster attacks and casts.",
 		"Melee", all + get("meleeHaste"), "Ranged", all + get("rangedHaste"), "Casting", all + get("castHaste"));
 	all = get("allTaken");
-	AddSpread(list, "Protection", "Damage Reduction", "", "Taken off the damage of every hit on you.",
+	AddSpread(list, "Protection", "Protection", "", "Taken off the damage of every hit on you.",
 		"Physical", math.min(100, all + get("physicalTaken")), "Spell", math.min(100, all + get("spellTaken")));
 	if bonus.resist then
 		AddRow(list, "Resist", "Spell Resist", "+"..Percent(bonus.resist), "More chance to resist enemy spells entirely.");
@@ -85,8 +88,8 @@ end
 
 -- Fills a stat row of either window; nil empties it.
 function W.SetRow(frame, row, short)
-	_G[frame:GetName().."Label"]:SetText(row and (short and row.short or row.label)..":" or "");
-	_G[frame:GetName().."StatText"]:SetText(row and row.value or "");
+	_G[frame:GetName().."Label"]:SetText(row and (short and row.short or row.label)..(row.value ~= "" and ":" or "") or "");
+	_G[frame:GetName().."StatText"]:SetText(row and (short and row.shortValue or row.value) or "");
 	frame.tooltip = row and Title(row.label, row.value) or nil;
 	frame.tooltip2 = row and row.detail or nil;
 end
@@ -104,13 +107,13 @@ end
 local function SetCategory(prefix)
 	local list = W.Rows();
 	if #list == 0 then
-		table.insert(list, { short = "None worn", label = "Wildforged", value = "", detail = "Bonuses of the Wildforged gear you wear that no other stat shows." });
+		table.insert(list, { short = "None worn", label = "Wildforged", value = "", shortValue = "", detail = "Bonuses of the Wildforged gear you wear that no other stat shows." });
 	end
 	-- More than fit: the last row names the others in its tooltip.
 	if #list > SLOTS then
 		local rest = {};
 		for i = SLOTS, #list do table.insert(rest, list[i].label.."  "..list[i].value); end
-		list[SLOTS] = { short = "More", label = "More Wildforged bonuses", value = "+"..#rest, detail = table.concat(rest, "\n") };
+		list[SLOTS] = { short = "More", label = "More Wildforged bonuses", value = "+"..#rest, shortValue = "+"..#rest, detail = table.concat(rest, "\n") };
 	end
 	-- The last slot still refreshes itself as the Speed or Spell Penetration row it was before.
 	local last = _G[prefix..SLOTS];
