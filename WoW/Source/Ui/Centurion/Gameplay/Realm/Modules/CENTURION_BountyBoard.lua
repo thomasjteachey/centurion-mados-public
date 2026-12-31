@@ -2109,7 +2109,7 @@ do
 		post:SetText(o.price > 0 and "Change price" or "Post it")
 		if o.price > 0 and BBX.guardsLoaded then down:Show() else down:Hide() end
 		if BBX.hirePending then down:Disable() else down:Enable() end
-		note:SetText("The copy does the fighting, in your gear and talents. You lose nothing if it dies.")
+		note:SetText("A copy in your gear does the fighting. You lose nothing if it dies.")
 		note2:SetText(string.format("You are paid by mail when they are done, less %d%%, online or not.", BBX.cutPct))
 		DrawPost()
 	end
