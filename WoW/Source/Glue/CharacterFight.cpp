@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "Engine/Source/Base/Coordinate.h"
+#include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/Event/Event.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
@@ -19,6 +20,7 @@
 #include "WoW/Source/DB/Rec/ItemRec.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/Glue/CSimpleModelFFX.h"
+#include "WoW/Source/Glue/CharacterFightFields.h"
 #include "WoW/Source/Glue/CharacterFightGround.h"
 #include "WoW/Source/Glue/CharacterFightLooks.h"
 #include "WoW/Source/Glue/CharacterFightMap.h"
@@ -29,14 +31,16 @@
 
 namespace {
 
+using namespace CharacterFightFields;
 using namespace CharacterFightLooks;
 
-// Arathi Basin, the blacksmith's flag. The first team comes from the north, the second from the south.
-constexpr int32_t MAP = 529;
-const C3Vector FLAG(977.0156f, 1046.616f, -44.809f);
 constexpr float FLAG_FACING = -2.600541f;
-constexpr float SIDES[2] = {0.0f, 3.49f};
-constexpr float BASE = 38.0f;               // yards from the flag
+
+// Where to look for ground instead when the very middle of a field is a pillar or a hole.
+constexpr float ELSEWHERE[][2] = {{0.0f, 0.0f}, {10.0f, 0.0f}, {-10.0f, 0.0f}, {0.0f, 10.0f}, {0.0f, -10.0f}, {17.0f, 0.0f}, {-17.0f, 0.0f}};
+constexpr int32_t ATTEMPTS = sizeof(ELSEWHERE) / sizeof(ELSEWHERE[0]);
+constexpr float ABOVE = 7.0f;               // of the height in the table, and below it
+constexpr float BELOW = 16.0f;
 
 constexpr const char* BANNERS[3] = {
     "World\\Generic\\PVP\\BattlefieldBanners\\BattlefieldBannerNeutralFlagOnly.mdx",
@@ -171,6 +175,10 @@ struct Missile {
 Fighter s_fighters[FIGHTERS];
 std::vector<Missile> s_missiles;
 CharacterFightScene::Thing s_banner;
+CVar* s_fieldOption;                        // 0 = any, 1 to 3 = one kind, from 10 on a certain field (for the self-test)
+int32_t s_field = -1;                       // in FIELDS
+int32_t s_attempt;                          // in ELSEWHERE
+C3Vector s_middle;                          // of the fight: the flag, where there is one
 int32_t s_owner = -1;                       // the team that has the flag
 bool s_chosen;                              // it is what the character screen shows
 bool s_running;                             // the map is there or on its way
@@ -225,8 +233,12 @@ float Distance(const C2Vector& a, const C2Vector& b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
 
+const Field& Here() {
+    return FIELDS[s_field];
+}
+
 float FromFlag(const Fighter& fighter) {
-    return std::hypot(fighter.at.x - FLAG.x, fighter.at.y - FLAG.y);
+    return std::hypot(fighter.at.x - s_middle.x, fighter.at.y - s_middle.y);
 }
 
 int32_t TeamOf(int32_t slot) {
@@ -321,7 +333,10 @@ void Weapon(Hold hold, float& power, float& pause) {
 
 void ShowBanner() {
     CharacterFightScene::Remove(s_banner);
-    s_banner = CharacterFightScene::Add(BANNERS[s_owner + 1]);
+
+    if (Here().flag) {
+        s_banner = CharacterFightScene::Add(BANNERS[s_owner + 1]);
+    }
 }
 
 void Quit(Fighter& fighter) {
@@ -550,12 +565,12 @@ void ComeIn(int32_t slot, bool first) {
     const int32_t number = slot % TEAM_MOST;
     // To begin with they stand in two rows in front of each other, later they come from their own side.
     const float side = first ? (number % 4 - 1.5f) * 3.2f + Random(-0.6f, 0.6f) : Random(-6.0f, 6.0f);
-    const float back = first ? 13.0f + (FightsFromAfar(fighter) ? 5.0f : 0.0f) + Random(-0.8f, 0.8f) : BASE + Random(-2.0f, 2.0f);
-    const float x = std::cos(SIDES[team]);
-    const float y = std::sin(SIDES[team]);
-    fighter.at = CharacterFightGround::Reachable(C2Vector(FLAG.x + x * back - y * side, FLAG.y + y * back + x * side));
-    fighter.z = CharacterFightGround::Height(fighter.at, FLAG.z);
-    fighter.facing = Angle(fighter.at, C2Vector(FLAG.x, FLAG.y));
+    const float back = first ? 13.0f + (FightsFromAfar(fighter) ? 5.0f : 0.0f) + Random(-0.8f, 0.8f) : Here().base + Random(-2.0f, 2.0f);
+    const float x = std::cos(Here().sides[team]);
+    const float y = std::sin(Here().sides[team]);
+    fighter.at = CharacterFightGround::Reachable(C2Vector(s_middle.x + x * back - y * side, s_middle.y + y * back + x * side));
+    fighter.z = CharacterFightGround::Height(fighter.at, s_middle.z);
+    fighter.facing = Angle(fighter.at, C2Vector(s_middle.x, s_middle.y));
     fighter.place = PLACE_FIELD;
     fighter.clock = 0.0f;
     fighter.alpha = first ? 1.0f : 0.0f;
@@ -858,7 +873,7 @@ int32_t MostHurtFriend(int32_t slot) {
 
 // Whether it is this one who should take the flag now: nobody of the others near it, and nobody of its own nearer.
 bool ShouldCapture(int32_t slot) {
-    if (s_owner == TeamOf(slot)) {
+    if (!Here().flag || s_owner == TeamOf(slot)) {
         return false;
     }
 
@@ -893,7 +908,7 @@ void Halt(Fighter& fighter) {
 C2Vector Post(int32_t slot) {
     const float angle = (slot % TEAM_MOST) * (6.2831853f / TEAM_MOST) + TeamOf(slot) * 0.4f;
     const float distance = 4.0f + (slot % 3) * 1.6f;
-    return C2Vector(FLAG.x + std::cos(angle) * distance, FLAG.y + std::sin(angle) * distance);
+    return C2Vector(s_middle.x + std::cos(angle) * distance, s_middle.y + std::sin(angle) * distance);
 }
 
 void Think(int32_t slot) {
@@ -913,8 +928,8 @@ void Think(int32_t slot) {
 
     if (ShouldCapture(slot)) {
         if (FromFlag(fighter) > CAPTURE_REACH) {
-            const float angle = Angle(C2Vector(FLAG.x, FLAG.y), fighter.at);
-            GoTo(fighter, C2Vector(FLAG.x + std::cos(angle) * 2.6f, FLAG.y + std::sin(angle) * 2.6f));
+            const float angle = Angle(C2Vector(s_middle.x, s_middle.y), fighter.at);
+            GoTo(fighter, C2Vector(s_middle.x + std::cos(angle) * 2.6f, s_middle.y + std::sin(angle) * 2.6f));
         } else {
             Begin(fighter, DEED_CAPTURE, Move{}, -1);
         }
@@ -1076,12 +1091,12 @@ void Live(int32_t slot, float elapsed) {
         float wanted = fighter.facing;
 
         if (fighter.deed == DEED_CAPTURE) {
-            wanted = Angle(fighter.at, C2Vector(FLAG.x, FLAG.y));
+            wanted = Angle(fighter.at, C2Vector(s_middle.x, s_middle.y));
         } else if (Stands(towards) && towards != slot) {
             wanted = Angle(fighter.at, s_fighters[towards].at);
         } else if (towards < 0) {
             // On guard: away from the flag.
-            wanted = Angle(C2Vector(FLAG.x, FLAG.y), fighter.at);
+            wanted = Angle(C2Vector(s_middle.x, s_middle.y), fighter.at);
         }
 
         fighter.facing += Towards(0.0f, Wrapped(wanted - fighter.facing), elapsed * 9.0f);
@@ -1194,11 +1209,15 @@ void Step(float elapsed) {
     Fly(elapsed);
     CharacterFightScene::Idle(elapsed);
 
+    if (!Here().flag) {
+        return;
+    }
+
     C44Matrix matrix;
     matrix.RotateAroundZ(FLAG_FACING);
-    matrix.d0 = FLAG.x;
-    matrix.d1 = FLAG.y;
-    matrix.d2 = FLAG.z;
+    matrix.d0 = s_middle.x;
+    matrix.d1 = s_middle.y;
+    matrix.d2 = s_middle.z;
     CharacterFightScene::Move(s_banner, matrix, CharacterFightScene::KIND_FLAG);
 }
 
@@ -1251,7 +1270,7 @@ void Follow(float elapsed) {
     if (Stands(fighter.enemy)) {
         yaw = Angle(fighter.at, s_fighters[fighter.enemy].at);
     } else if (fighter.place == PLACE_FIELD && !fighter.running) {
-        yaw = Angle(fighter.at, C2Vector(FLAG.x, FLAG.y));
+        yaw = Angle(fighter.at, C2Vector(s_middle.x, s_middle.y));
     } else if (fighter.place == PLACE_FIELD) {
         yaw = fighter.facing;
     } else {
@@ -1328,7 +1347,9 @@ int32_t Dressed() {
 
 void Start() {
     s_seed = OsGetAsyncTimeMs();
-    s_running = CharacterFightMap::Start(MAP, C3Vector(FLAG.x, FLAG.y, FLAG.z + 4.0f));
+    s_attempt = 0;
+    s_middle = Here().middle;
+    s_running = CharacterFightMap::Start(Here().map, C3Vector(s_middle.x, s_middle.y, s_middle.z + 4.0f));
     s_broken = !s_running;
 
     if (!s_running) {
@@ -1352,9 +1373,71 @@ void Start() {
     EventRegisterEx(EVENT_ID_IDLE, &Watch, nullptr, 0.0f);
 }
 
-// It is not tried again before the next time the character screen is made.
+// A field of the wanted kind that this client has, and another one than last time if there is one. -1 if there is none.
+int32_t ChooseField() {
+    const int32_t wanted = s_fieldOption ? s_fieldOption->m_intValue : 0;
+
+    if (wanted >= 10 && wanted < 10 + FIELD_COUNT) {
+        return CharacterFightMap::Possible(FIELDS[wanted - 10].map) ? wanted - 10 : -1;
+    }
+
+    s_seed ^= OsGetAsyncTimeMs();
+    std::vector<int32_t> fields[KIND_COUNT];
+    std::vector<int32_t> kinds;
+
+    for (int32_t i = 0; i < FIELD_COUNT; i++) {
+        if (i != s_field && CharacterFightMap::Possible(FIELDS[i].map)) {
+            fields[FIELDS[i].kind].push_back(i);
+        }
+    }
+
+    // Every kind as often as the others, however many arenas there are.
+    for (int32_t kind = KIND_ARATHI; kind < KIND_COUNT; kind++) {
+        if (!fields[kind].empty() && (wanted == kind || wanted <= 0 || wanted >= KIND_COUNT)) {
+            kinds.push_back(kind);
+        }
+    }
+
+    if (kinds.empty()) {
+        return s_field >= 0 && CharacterFightMap::Possible(Here().map) ? s_field : -1;
+    }
+
+    const std::vector<int32_t>& those = fields[kinds[static_cast<size_t>(Random() * kinds.size()) % kinds.size()]];
+    return those[static_cast<size_t>(Random() * those.size()) % those.size()];
+}
+
+// Begins to look for the ground round the middle of the field, or round the next place where there may be some.
+bool LookForGround() {
+    const C3Vector& middle = Here().middle;
+
+    for (; s_attempt < ATTEMPTS; s_attempt++) {
+        const float along = Here().sides[0];
+        const float* off = ELSEWHERE[s_attempt];
+        s_middle.x = middle.x - std::sin(along) * off[0] + std::cos(along) * off[1];
+        s_middle.y = middle.y + std::cos(along) * off[0] + std::sin(along) * off[1];
+
+        if (CharacterFightMap::Ground(s_middle.x, s_middle.y, middle.z + ABOVE, middle.z - BELOW, s_middle.z)) {
+            // The flag stands on a post of its own, whose height is known.
+            s_middle.z = Here().flag ? middle.z : s_middle.z;
+            CharacterFightGround::Start(s_middle);
+            s_attempt++;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// The first field every client has; should that fail, it is not tried again before the next time the character screen
+// is made.
 bool GiveUp() {
     CharacterFight::Stop();
+
+    if (s_field > 0 && CharacterFightMap::Possible(FIELDS[0].map)) {
+        s_field = 0;
+        return true;
+    }
+
     s_broken = true;
     s_chosen = false;
     return false;
@@ -1411,6 +1494,11 @@ int32_t Script_CharacterFight(lua_State* L) {
 
 void CharacterFight::Register() {
     FrameScript_RegisterFunction("CharacterFight", &Script_CharacterFight);
+
+    if (!s_fieldOption) {
+        s_fieldOption = CVar::Register("characterFight", "Claude FIGHT: where the characters fight: 0 = random, 1 = Arathi Basin, 2 = Warsong Gulch, 3 = an arena", 1, "0", nullptr, 0, false, nullptr, false);
+    }
+
     s_broken = false;
 }
 
@@ -1419,8 +1507,18 @@ void CharacterFight::Unregister() {
 }
 
 bool CharacterFight::Choose(bool wanted) {
-    s_chosen = wanted && !s_broken && CharacterFightMap::Possible(MAP);
+    s_chosen = false;
     s_cover = 1.0f;
+
+    if (wanted && !s_broken) {
+        const int32_t field = ChooseField();
+        s_chosen = field >= 0;
+
+        if (s_chosen && field != s_field) {
+            Stop();
+            s_field = field;
+        }
+    }
 
     if (!s_chosen) {
         Stop();
@@ -1444,7 +1542,7 @@ int CharacterFight::Standing() {
 }
 
 const char* CharacterFight::Report() {
-    static char text[384];
+    static char text[512];
     int32_t tabards = 0;
     int32_t unpainted = 0;
 
@@ -1457,10 +1555,11 @@ const char* CharacterFight::Report() {
     float y = -1.0f;
     const bool named = s_watched >= 0 && InPicture(s_watched) && NamePlace(s_fighters[s_watched], x, y);
     SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, flag %d, camera on %d (%d in the list) zoom %.2f, "
-        "tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f",
+        "tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f, at %s (%d) attempt %d, middle %.1f %.1f %.1f, ground %d",
         s_tally.time, Standing(), CountOf(0, true) + CountOf(1, true), s_tally.falls, s_tally.captures, s_tally.blows, s_tally.spells, s_tally.heals,
         s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom,
-        tabards, unpainted, CWorldScene::camTargetEntity != nullptr, named, x, y);
+        tabards, unpainted, CWorldScene::camTargetEntity != nullptr, named, x, y,
+        s_field >= 0 ? Here().name : "nowhere", s_field, s_attempt, s_middle.x, s_middle.y, s_middle.z, CharacterFightGround::Size());
     return text;
 }
 
@@ -1516,7 +1615,7 @@ bool CharacterFight::Idle() {
         // Behind the black picture the camera looks round once, so that nothing is still missing when it turns later.
         s_waited += elapsed;
         const float angle = s_waited / LOOK_ROUND * 6.2831853f;
-        CharacterFightMap::Look(C3Vector(FLAG.x + std::cos(angle) * 10.0f, FLAG.y + std::sin(angle) * 10.0f, FLAG.z + 5.0f), C3Vector(FLAG.x, FLAG.y, FLAG.z + 2.0f), FOV);
+        CharacterFightMap::Look(C3Vector(s_middle.x + std::cos(angle) * 10.0f, s_middle.y + std::sin(angle) * 10.0f, s_middle.z + 5.0f), C3Vector(s_middle.x, s_middle.y, s_middle.z + 2.0f), FOV);
 
         if (CharacterFightMap::TooLong()) {
             return GiveUp();
@@ -1527,7 +1626,10 @@ bool CharacterFight::Idle() {
         }
 
         if (!s_looking) {
-            CharacterFightGround::Start(FLAG);
+            if (!LookForGround()) {
+                return GiveUp();
+            }
+
             s_looking = true;
         }
 
@@ -1535,12 +1637,13 @@ bool CharacterFight::Idle() {
             return true;
         }
 
+        if (!CharacterFightGround::Enough()) {
+            s_looking = false;
+            return true;
+        }
+
         s_grounded = true;
         s_waited = 0.0f;
-
-        if (!CharacterFightGround::Enough()) {
-            return GiveUp();
-        }
 
         ShowBanner();
     }

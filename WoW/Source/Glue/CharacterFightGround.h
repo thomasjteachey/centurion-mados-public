@@ -18,6 +18,9 @@ namespace CharacterFightGround {
     // Room for a fight.
     bool Enough();
 
+    // Cells one can stand on.
+    int32_t Size();
+
     bool Walkable(const C2Vector& at);
     float Height(const C2Vector& at, float before);
 

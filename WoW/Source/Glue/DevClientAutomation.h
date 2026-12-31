@@ -138,12 +138,13 @@ namespace DevClientAutomation {
         return 0;
     }
 
-    // DevCharacterScreen([screen, battleground]): sets the character screen's options (see CharacterRoster::Choose) and
+    // DevCharacterScreen([screen, battleground, field of the fight]): sets the character screen's options (see CharacterRoster::Choose) and
     // shows them at once. Returns how many of the group stand there.
     inline int32_t Script_DevCharacterScreen(lua_State* L) {
         if (lua_isnumber(L, 1)) {
             CVar::Lookup("characterGroup")->Set(lua_tolstring(L, 1, nullptr), true, false, false, true);
             CVar::Lookup("characterPlace")->Set(lua_isnumber(L, 2) ? lua_tolstring(L, 2, nullptr) : "0", true, false, false, true);
+            if (lua_isnumber(L, 3)) CVar::Lookup("characterFight")->Set(lua_tolstring(L, 3, nullptr), true, false, false, true);
             CharacterRoster::Reset();
             CharacterRoster::Choose();
             FrameScript_Execute("CharacterSelect_SelectCharacter(CharacterSelect.selectedIndex, 1)", "DevCharacterScreen", nullptr);
