@@ -291,6 +291,7 @@ enum ItemExtra : uint32_t {
     EXTRA_HIT,
     EXTRA_SPELL_HIT,
     EXTRA_BEASTS,
+    EXTRA_WEAPON_CRIT,      // only on display: melee and ranged changing alike
     EXTRA_SKILLS
 };
 
@@ -349,7 +350,8 @@ static const ExtraStatLabel s_extraLabels[] = {
     { "Weapon Damage", false, false },
     { "chance to hit", true, false },
     { "chance to hit with spells", true, false },
-    { "Damage to Beasts", false, false }
+    { "Damage to Beasts", false, false },
+    { "melee and ranged critical strike chance", true, false }
 };
 static_assert(sizeof(s_extraLabels) / sizeof(s_extraLabels[0]) == EXTRA_SKILLS, "one label for each");
 
@@ -469,6 +471,10 @@ void CGItemStatsSummary::AddSpellEffects(const SpellRec* spell, bool worn) {
                     }
                 }
 
+                break;
+
+            case 31:
+                this->m_extra[RolledGear::RUN_SPEED] += value;
                 break;
 
             case 47:
@@ -7382,6 +7388,12 @@ static void AddExtraDeltaLines(CGTooltip* tooltip, const CGItemStatsSummary* sum
     MergeExtraGroup(tenths, RolledGear::ALL_HASTE, s_haste, 3);
     MergeExtraGroup(tenths, RolledGear::ALL_DAMAGE, s_damage, 3);
     MergeExtraGroup(tenths, RolledGear::ALL_TAKEN, s_taken, 2);
+
+    // Classic critical strike is melee and ranged: one line
+    if (tenths[RolledGear::MELEE_CRIT] == tenths[RolledGear::RANGED_CRIT]) {
+        tenths[EXTRA_WEAPON_CRIT] = tenths[RolledGear::MELEE_CRIT];
+        tenths[RolledGear::MELEE_CRIT] = tenths[RolledGear::RANGED_CRIT] = 0;
+    }
 
     for (uint32_t i = 0; i < EXTRA_SKILLS; i++) {
         AddDeltaLine(tooltip, tenths[i], s_extraLabels[i].m_text, s_extraLabels[i].m_percent, s_extraLabels[i].m_lowerIsBetter, first);
