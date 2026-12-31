@@ -37,7 +37,7 @@ local function AddSpread(list, short, label, sign, detail, ...)
 		round and format("%d-%d%%", math.floor(low + 0.5), math.floor(high + 0.5)) or nil);
 end
 
--- The bonuses the other stats do not show, the ones that matter in a fight first.
+-- The bonuses the other stats do not show, the ones that matter in a fight first. Run and mounted speed are in the Speed row.
 function W.Rows()
 	local bonus, list = GetWildforgedBonuses(), {};
 	local function get(name) return bonus[name] or 0; end
@@ -65,12 +65,6 @@ function W.Rows()
 	if bonus.disarm then
 		-- The realm halves them once, however many pieces say so.
 		AddRow(list, "Disarms", "Disarms on You", "-50%", "Disarms on you last 50% less time. More of this bonus does not add up.");
-	end
-	if bonus.runSpeed then
-		AddRow(list, "Run Speed", "Run Speed", "+"..Percent(bonus.runSpeed), "You run faster. Your Speed counts it already.");
-	end
-	if bonus.mountSpeed then
-		AddRow(list, "Mounted", "Mounted Speed", "+"..Percent(bonus.mountSpeed), "Your mounts run faster.");
 	end
 	if bonus.gold then
 		AddRow(list, "Gold", "Gold Found", "+"..Percent(bonus.gold), "More gold from loot.");

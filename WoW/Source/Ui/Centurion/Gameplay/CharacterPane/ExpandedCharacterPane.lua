@@ -4,7 +4,7 @@ if not CenturionOptions then return end;
 
 local LEFT_WIDTH, RIGHT_WIDTH, HEIGHT = 398, 233, 488;
 local ROW_WIDTH, ROW_HEIGHT = 193, 22;
-local WILDFORGED_ROWS = 11;		-- as many as BCS.Wildforged.Rows() can give
+local WILDFORGED_ROWS = 9;		-- as many as BCS.Wildforged.Rows() can give
 local TOP_CONTROL_Y = -16;
 local SIDEBAR_TAB_SIZE = 42;
 local MODE_TAB_WIDTH = 55;
