@@ -1,6 +1,7 @@
 #include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Source/Object/ObjectClient/BodyShape.h"
 #include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
@@ -1722,6 +1723,7 @@ void CGGameUI::InitializeFrameXML() {
     PlayOfTheGame::RegisterCVars(); // Claude POTG
     UnitCloth::RegisterCVars(); // Claude CLOTH
     UnitBattleWear::RegisterCVars(); // Claude WEAR
+    UnitBloodSpray::RegisterCVars(); // Claude SPRAY
     UnitCrunch::RegisterCVars(); // Claude CRUNCH
     BodyShape::RegisterCVars(); // Claude SOFT
 
@@ -1771,6 +1773,7 @@ void CGGameUI::InitializeFrameXML() {
     KillCam::RegisterScripts(); // Claude KILLCAM
     PlayOfTheGame::RegisterScripts(); // Claude POTG
     UnitBattleWear::RegisterScripts(); // Claude WEAR
+    UnitBloodSpray::RegisterScripts(); // Claude SPRAY
     UnitCrunch::RegisterScripts(); // Claude CRUNCH
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);

@@ -62,6 +62,7 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/ObjectClient/VehiclePassenger_C.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
@@ -1962,6 +1963,8 @@ void CGWorldFrame::OnWorldRender() {
         { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::M2Alpha); scene->Draw(M2PASS_1); }
     }
 
+    UnitBloodSpray::Render(); // Claude SPRAY
+
     if (s_spellShadowStyle < 2) {
         DrawSpellCursorShadow(0x20000);
     }
@@ -2311,6 +2314,7 @@ void CGWorldFrame::OnWorldUpdate() {
     World::SetObjectCollisionCallback(ObjectCollisionProc);
     CEffect::CleanUpStaticLists();
     UnitCrunch::Update(); // Claude CRUNCH
+    UnitBloodSpray::Update(); // Claude SPRAY
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);
     Spell_C_UpdateInTransitList();

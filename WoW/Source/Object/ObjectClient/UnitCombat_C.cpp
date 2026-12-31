@@ -3,7 +3,7 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Tempest/CRandom.h"
-#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
@@ -153,7 +153,10 @@ void CGUnit_C::PlayVictimRound(const ATTACKROUNDINFO& info) {
 
         if ((info.m_damage || (info.m_hitInfo & 0x1000000)) && (info.m_victimState == 1 || info.m_victimState == 4)) {
             WOWGUID attacker = info.m_attacker;
-            this->ShowBloodSpurt(attacker, info.m_hitInfo & 0x8000);
+
+            if (!UnitBloodSpray::OnRound(this, info)) { // Claude SPRAY
+                this->ShowBloodSpurt(attacker, info.m_hitInfo & 0x8000);
+            }
         }
     }
 
@@ -604,6 +607,7 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
 
         case 0x48414324:
             UnitCrunch::OnContact(this); // Claude CRUNCH
+            UnitBloodSpray::OnContact(this); // Claude SPRAY
 
             if (attacker) {
                 uint32_t victimState = attacker->m_lastAttackRound.m_victimState;
@@ -812,7 +816,7 @@ int32_t Packet_Group_29(void* param, NETMESSAGE msgId, uint32_t time, CDataStore
             info.Unpack(*msg);
             KillCam::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude KILLCAM
             UnitRagdoll::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude RAGDOLL
-            UnitBattleWear::OnBlow(info.m_target, info.m_attacker, info.m_damage, (info.m_hitInfo & 0x200) != 0, true); // Claude WEAR
+            UnitBloodSpray::OnSwing(info); // Claude SPRAY, and through it WEAR
             CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(info.m_attacker, TYPEMASK_UNIT, __FILE__, __LINE__));
 
             if (attacker) {
