@@ -328,7 +328,8 @@ local function FullLink(itemString, quality)
 	-- The client names an uncached item when it draws the line, so a
 	-- hand-built link still reads properly in chat.
 	local colour = ITEM_QUALITY_COLORS[quality or 1]
-	return (colour and colour.hex or "|cffffffff") .. "|H" .. itemString .. "|h[item]|h|r"
+	local _, _, _, wildforged = GetWildforgedColor(itemString)
+	return (wildforged or colour and colour.hex or "|cffffffff") .. "|H" .. itemString .. "|h[item]|h|r"
 end
 
 local function ItemClick(itemString, quality)
@@ -372,9 +373,10 @@ end
 
 local function SetEdgeQuality(button, quality)
 	local colour = ITEM_QUALITY_COLORS[quality or 1]
+	local red, green, blue = GetWildforgedColor(button.itemString)		-- those have shades of their own
 	for e = 1, 4 do
 		if colour and (quality or 0) >= 2 then
-			button.edge[e]:SetVertexColor(colour.r, colour.g, colour.b)
+			button.edge[e]:SetVertexColor(red or colour.r, green or colour.g, blue or colour.b)
 			button.edge[e]:Show()
 		else
 			button.edge[e]:Hide()

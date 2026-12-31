@@ -643,7 +643,8 @@ local function UpdateButton(button)
 	-- SetItemButtonQuality: a quality-coloured WhiteIconFrame from Uncommon up.
 	if ( texture and quality and quality >= 2 and ITEM_QUALITY_COLORS[quality] ) then
 		local color = ITEM_QUALITY_COLORS[quality];
-		button.IconBorder:SetVertexColor(color.r, color.g, color.b);
+		local r, g, b = GetWildforgedColor(link);		-- Wildforged gear has shades of its own
+		button.IconBorder:SetVertexColor(r or color.r, g or color.g, b or color.b);
 		button.IconBorder:Show();
 	else
 		button.IconBorder:Hide();
