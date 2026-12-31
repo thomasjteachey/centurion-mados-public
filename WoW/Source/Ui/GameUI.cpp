@@ -1,10 +1,16 @@
 #include "WoW/Source/CenturionGraphicsPacks.h"
 #include "WoW/Source/Object/ObjectClient/BodyShape.h"
+#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
+#include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WarsongGhost.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
@@ -1714,7 +1720,12 @@ void CGGameUI::InitializeFrameXML() {
     g_scriptProfileCVar = CVar::Register("scriptProfile", "Whether or not script profiling is enabled", 0, "0", nullptr, 5, false, nullptr, false);
     CataFlightRegisterCVars(); // Claude 2026-11-12 lot CF1
     UnitRagdoll::RegisterCVars(); // Claude RAGDOLL
+    KillCam::RegisterCVars(); // Claude KILLCAM
+    PlayOfTheGame::RegisterCVars(); // Claude POTG
     UnitCloth::RegisterCVars(); // Claude CLOTH
+    UnitBattleWear::RegisterCVars(); // Claude WEAR
+    UnitBloodSpray::RegisterCVars(); // Claude SPRAY
+    UnitCrunch::RegisterCVars(); // Claude CRUNCH
     BodyShape::RegisterCVars(); // Claude SOFT
 
     CRect windowRect = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -1760,6 +1771,11 @@ void CGGameUI::InitializeFrameXML() {
     LoadScriptFunctions();
     UnitRagdoll::RegisterScripts(); // Claude RAGDOLL: needs the Lua state made just above
     UnitCloth::RegisterScripts(); // Claude CLOTH
+    KillCam::RegisterScripts(); // Claude KILLCAM
+    PlayOfTheGame::RegisterScripts(); // Claude POTG
+    UnitBattleWear::RegisterScripts(); // Claude WEAR
+    UnitBloodSpray::RegisterScripts(); // Claude SPRAY
+    UnitCrunch::RegisterScripts(); // Claude CRUNCH
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);
     CGGameUI::RegisterGameCVars();
@@ -2884,6 +2900,10 @@ void CGGameUI::Target(WOWGUID guid) {
 
     if (lua_tainted) {
         CGGameUI::ShowBlockedActionFeedback(nullptr, 0);
+        return;
+    }
+
+    if (MatchEnd::Showing()) { // Centurion: neither a stand-in nor somebody who is not seen
         return;
     }
 

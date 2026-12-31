@@ -1140,6 +1140,31 @@ void SE2::StopAllSounds(const char* channelGroup, float fadeOutTime) {
     s_soundListCritSect.Leave();
 }
 
+// Claude POTG: only what has begun within the last so many milliseconds, or is still to begin. What loops belongs to
+// something in the world and ends with that.
+void SE2::StopRecentSounds(const char* channelGroup, uint32_t milliseconds, float fadeOutTime) {
+    SEChannelGroup* group = s_initialized ? FindOrCreateChannelGroup(channelGroup, false, false) : nullptr;
+
+    if (!group) {
+        return;
+    }
+
+    const int32_t index = group - s_channelGroups.Ptr();
+    const uint32_t now = OsGetAsyncTimeMs();
+
+    s_soundListCritSect.Enter();
+
+    for (SESoundInternal* sound = s_soundList.Head(); sound; sound = s_soundList.Next(sound)) {
+        if (sound->m_channelGroup == index && !(sound->m_mode & FMOD_LOOP_NORMAL) && (!sound->m_playTime || now - sound->m_playTime <= milliseconds)) {
+            sound->m_fadeOutTime = fadeOutTime;
+            sound->m_fadingIn = 0;
+            sound->m_fadingOut = 1;
+        }
+    }
+
+    s_soundListCritSect.Leave();
+}
+
 // VERIFY: ad3ee713 manual
 // OFFSET: 0x00878AD0
 FMOD::SoundGroup* SE2::CreateSoundGroup(const char* name, int32_t maxAudible) {

@@ -39,10 +39,19 @@ class CM2Ragdoll {
     // The model must be loaded; its bones are read as its last Animate left them.
     static CM2Ragdoll* Create(CM2Model* model, const M2RagdollParams& params);
     static uint32_t ActiveCount();
+    // Looks at the ground that all bodies on the move share in a frame; kFrameRays is what they have at first.
+    static constexpr uint32_t kFrameRays = 60;
+    static void SetFrameRays(uint32_t rays);
 
     ~CM2Ragdoll();
     void Step(float dt, const C3Vector& anchor);
+    // Claude LOOSE: an explosion at `from`: the body is thrown up and away from it, at `speed` yd/s where it is nearest,
+    // and settles again. Its leash holds as ever, so it stays where its unit is. Wakes a body at rest.
+    void Shove(const C3Vector& from, float speed);
     bool Asleep() const;
+    // Its unit is gone from the world, but may come back: it holds still, and no longer counts as one on the move.
+    void Suspend();
+    bool Suspended() const;         // it was on the move then, so it may hang in the air
     uint32_t BoneCount() const;
     const C44Matrix* World() const;
     // Where the unit's name goes. Not on a bone: the name's own sits a yard or two off the hips, and would swing
@@ -127,8 +136,10 @@ class CM2Ragdoll {
     uint32_t m_still = 0;
     uint32_t m_groundCursor = 0;
     bool m_asleep = false;
+    bool m_suspended = false;
 
     static uint32_t s_active;
+    static uint32_t s_frameRays;
 };
 
 #endif

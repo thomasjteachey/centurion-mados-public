@@ -471,6 +471,7 @@ namespace
             c.depthTest = true;
             c.depthWrite = false;
             c.depthFunc = 0; // LEQUAL against the original opaque scene.
+            c.wear = 0;      // Claude WEAR: the mask is a silhouette
         }
         // The 256-row class's ring slice copies only the rows the engine has ever written; so does
         // its bone-palette upload, which is made again only when a flush moved the serial.

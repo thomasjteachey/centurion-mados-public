@@ -309,6 +309,7 @@ class SE2 {
     static void StartCapture();
     static void StopAllSounds(int32_t restart);
     static void StopAllSounds(const char* channelGroup, float fadeOutTime);
+    static void StopRecentSounds(const char* channelGroup, uint32_t milliseconds, float fadeOutTime); // Claude POTG
     static void StopCapture();
     static void UnlockSoundList();
     static void UnregisterHeartBeat();

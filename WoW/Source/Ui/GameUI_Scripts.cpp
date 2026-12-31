@@ -153,8 +153,10 @@
 #include "WoW/Source/Ui/LossOfControl.h"
 #include "WoW/Source/Ui/CooldownViewer.h"
 #include "WoW/Source/Ui/DamageMeter.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
 #include "WoW/Source/Ui/VideoOptions.h"
+#include "WoW/Source/Ui/MatchMusic.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Ui/WorldMap.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -162,6 +164,7 @@
 #include "WoW/Source/UIUtil/InputControl.h"
 #include "WoW/Source/UIUtil/PortraitButton.h"
 #include "WoW/Source/UIUtil/Tooltip.h"
+#include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/GearPainting.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/WowServices/RealmConnection.h"
@@ -6574,9 +6577,12 @@ void LoadScriptFunctions() {
     LossOfControl::RegisterScriptFunctions();
     CooldownViewer::RegisterScriptFunctions();
     DamageMeter::RegisterScriptFunctions();
+    VictoryPodium::RegisterScriptFunctions(); // Centurion: victory podium
+    Sprays::RegisterScriptFunctions(); // Sprays
     GearPainting::RegisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
+    MatchMusic::RegisterScriptFunctions(); // Centurion: match music
     SpellRegisterScriptFunctions();
     ScriptEventsRegisterFunctions();
     MinimapRegisterScriptFunctions();
@@ -6665,9 +6671,12 @@ void UnloadScriptFunctions() {
     LossOfControl::UnregisterScriptFunctions();
     CooldownViewer::UnregisterScriptFunctions();
     DamageMeter::UnregisterScriptFunctions();
+    VictoryPodium::UnregisterScriptFunctions(); // Centurion: victory podium
+    Sprays::UnregisterScriptFunctions(); // Sprays
     GearPainting::UnregisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();
+    MatchMusic::UnregisterScriptFunctions(); // Centurion: match music
     SpellUnregisterScriptFunctions();
     MinimapUnregisterScriptFunctions();
     ScriptEventsUnregisterFunctions();

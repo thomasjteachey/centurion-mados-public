@@ -110,6 +110,7 @@
 #include "WoW/Source/WorldClient/Particulate.h"
 #include "WoW/Source/WorldClient/ShadowQuery.h"
 #include "WoW/Source/WorldClient/SortTable.h"
+#include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/Types.h"
 #include "WoW/Source/WorldClient/WorldParam.h"
 #include "WoW/Source/WorldClient/WorldView.h"
@@ -1182,6 +1183,12 @@ void CWorld::ObjectDestroy(CMapBaseObj* object) {
 // VERIFY: cc711ea7 manual
 // OFFSET: 0x007826E0
 void World::ObjectDestroy(CMapEntity* entity) {
+    // Claude FIGHT: the client never let go of the player the camera was on. After a logout the pointer was left over, which
+    // did no harm until the character screen began to draw a map: it read freed memory (crash of 2026-12-30).
+    if (CWorldScene::camTargetEntity == entity) {
+        CWorldScene::camTargetEntity = nullptr;
+    }
+
     CMapBaseObjLink* link = entity->m_parentLinkList.Head();
 
     while (link) {
@@ -1406,6 +1413,7 @@ void World::SetFarClip(float farClip) {
 void CWorld::LoadMap(const char* mapName, C3Vector* position, int32_t zoneID, int32_t unused_a4) {
     // Centurion: the base or the raid and battleground graphics settings, chosen before the map reads them.
     CenturionGraphicsProfile::OnLoadMap(zoneID);
+    Sprays::Reset(); // Sprays: none of the old map's
     GearPainting::Reset(); // Gear paint: the realm tells again on the new map
 
     World::s_farClip = World::ValidateFarClip(CWorldParam::cvar_farClip->m_floatValue, zoneID);
@@ -1549,6 +1557,11 @@ void World::UnloadMap(bool keepWorldObjects) {
     }
 
     CWorldScene::s_viewerMapObjDef = nullptr;
+
+    // Claude FIGHT: nobody is left to look at; the world sets it anew every frame.
+    if (!keepWorldObjects) {
+        CWorldScene::camTargetEntity = nullptr;
+    }
 }
 
 // VERIFY: 940255f7 manual

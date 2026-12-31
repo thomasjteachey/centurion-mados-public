@@ -10,6 +10,8 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Glue/CharacterFight.h"
+#include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 #include "WoW/Source/WowServices/Types.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
@@ -108,7 +110,76 @@ namespace DevClientAutomation {
         return 0;
     }
 
+    // DevGlueList("race sex class name", ...): that list on the screen in place of the server's, everybody in the first
+    // character's gear. It is this client's own picture of the list; nothing is made, and nobody of it can log in.
+    inline int32_t Script_DevGlueList(lua_State* L) {
+        auto& list = CCharacterSelection::s_characterList;
+        if (!list.Count()) return 0;
+        const CHARACTER_INFO first = list[0].m_characterInfo;
+        CharacterRoster::Reset();
+        list.SetCount(0);
+        for (int32_t i = 1; i <= lua_gettop(L); ++i) {
+            unsigned race = 0, sex = 0, unitClass = 0;
+            char name[48] = {};
+            const char* text = lua_tolstring(L, i, nullptr);
+            if (!text || std::sscanf(text, "%u %u %u %47s", &race, &sex, &unitClass, name) != 4) continue;
+            CHARACTER_INFO& info = list.New()->m_characterInfo;
+            info = first;
+            info.m_guid.m_guid += 0x10000000u + static_cast<uint32_t>(i);
+            std::memcpy(info.m_name, name, sizeof(name));
+            info.m_raceID = static_cast<uint8_t>(race);
+            info.m_sexID = static_cast<uint8_t>(sex);
+            info.m_classID = static_cast<uint8_t>(unitClass);
+            info.m_skinColorID = info.m_faceID = info.m_hairStyleID = info.m_hairColorID = info.m_facialHairStyleID = 0;
+        }
+        CCharacterSelection::s_selectionIndex = 0;
+        CCharacterSelection::ShowCharacter();
+        FrameScript_Execute("CharacterSelect_OnEvent(CharacterSelect, 'CHARACTER_LIST_UPDATE')", "DevGlueList", nullptr);
+        return 0;
+    }
+
+    // DevCharacterScreen([screen, battleground, field of the fight]): sets the character screen's options (see CharacterRoster::Choose) and
+    // shows them at once. Returns how many of the group stand there.
+    inline int32_t Script_DevCharacterScreen(lua_State* L) {
+        if (lua_isnumber(L, 1)) {
+            CVar::Lookup("characterGroup")->Set(lua_tolstring(L, 1, nullptr), true, false, false, true);
+            CVar::Lookup("characterPlace")->Set(lua_isnumber(L, 2) ? lua_tolstring(L, 2, nullptr) : "0", true, false, false, true);
+            if (lua_isnumber(L, 3)) CVar::Lookup("characterFight")->Set(lua_tolstring(L, 3, nullptr), true, false, false, true);
+            CharacterRoster::Reset();
+            CharacterRoster::Choose();
+            FrameScript_Execute("CharacterSelect_SelectCharacter(CharacterSelect.selectedIndex, 1)", "DevCharacterScreen", nullptr);
+        }
+        lua_pushnumber(L, CharacterRoster::Standing());
+        return 1;
+    }
+
+    // DevCharacterFight(): what has happened in the fight behind the character screen (CharacterFight::Report).
+    inline int32_t Script_DevCharacterFight(lua_State* L) {
+        lua_pushstring(L, CharacterFight::Report());
+        return 1;
+    }
+
+    // With MADOS_DEV_GLUE_AFTER_WORLD as well, the glue script runs when the character has been in the world and logged out.
+    inline bool s_backRequested = false;
+    inline bool GlueScriptWaits() {
+        return std::getenv("MADOS_DEV_GLUE_SCRIPT") && std::getenv("MADOS_DEV_GLUE_AFTER_WORLD") && !s_backRequested;
+    }
+
+    inline void StartGlueScript() {
+        FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
+        FrameScript_RegisterFunction("DevGlueList", &Script_DevGlueList);
+        FrameScript_RegisterFunction("DevCharacterScreen", &Script_DevCharacterScreen);
+        FrameScript_RegisterFunction("DevCharacterFight", &Script_DevCharacterFight);
+        if (!RunGlueScript()) Report("The glue script could not be read.");
+    }
+
     inline void OnCharacterList() {
+        if (s_loginStarted && s_worldRequested && GlueScriptWaits()) {
+            s_backRequested = true;
+            StartGlueScript();
+            return;
+        }
+
         if (!s_loginStarted || s_worldRequested) return;
         const REALM_INFO* realm = ClientServices::GetSelectedRealm();
         if (!realm || std::strcmp(realm->m_realmName, Realm())) {
@@ -117,10 +188,9 @@ namespace DevClientAutomation {
             return;
         }
 
-        if (std::getenv("MADOS_DEV_GLUE_SCRIPT")) {
+        if (std::getenv("MADOS_DEV_GLUE_SCRIPT") && !GlueScriptWaits()) {
             s_worldRequested = true;
-            FrameScript_RegisterFunction("DevGlueReport", &Script_DevGlueReport);
-            if (!RunGlueScript()) Report("The glue script could not be read.");
+            StartGlueScript();
             return;
         }
 

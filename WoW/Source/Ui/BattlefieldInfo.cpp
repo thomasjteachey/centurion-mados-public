@@ -30,6 +30,8 @@
 #include "WoW/Source/Ui/BarberShop.h"
 #include "WoW/Source/Ui/Tutorial.h"
 #include "WoW/Source/Ui/UILCD/LCD.h"
+#include "WoW/Source/Ui/MatchEnd.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 
 // STATIC: 0x00BEA4A8
 WorldPvPQueueStatus CGBattlefieldInfo::m_worldPvPQueues[1];
@@ -1455,7 +1457,7 @@ int32_t QSortScoreData(const void* a, const void* b) {
             case 16: {
                 uint32_t stat = criteria->m_column - 9;
 
-                if (stat >= CGBattlefieldInfo::m_numWorldStateStats) {
+                if (stat >= CGBattlefieldInfo::m_numWorldStateStats + VictoryPodium::ExtraColumns()) { // Centurion: hard control column
                     continue;
                 }
 
@@ -1685,6 +1687,8 @@ int32_t Packet_MSG_PVP_LOG_DATA(void* param, NETMESSAGE msgId, uint32_t time, CD
             CGBattlefieldInfo::m_nameCachePending++;
         }
     }
+
+    VictoryPodium::Read(msg, done != 0); // Centurion: victory podium and hard control column
 
     if (!CGBattlefieldInfo::m_nameCachePending) {
         BattlefieldNameCacheCallback();
@@ -1936,6 +1940,10 @@ void CGBattlefieldInfo::AddArenaOpponentPetToSlot(const WOWGUID& petGuid, const 
 // VERIFY: a9f9f494 manual
 // OFFSET: 0x0054D100
 void CGBattlefieldInfo::AddArenaOpponent(const WOWGUID& guid) {
+    if (MatchEnd::IsStandIn(guid)) { // Centurion
+        return;
+    }
+
     for (uint32_t i = 0; i < 5; i++) {
         if (CGBattlefieldInfo::m_arenaOpponentPets[i][1] == guid) {
             CGUnit_C* pet = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGBattlefieldInfo::m_arenaOpponentPets[i][0], TYPEMASK_UNIT, __FILE__, __LINE__));
@@ -1960,6 +1968,10 @@ void CGBattlefieldInfo::AddArenaOpponent(const WOWGUID& guid) {
 // VERIFY: 93acc678 manual
 // OFFSET: 0x0054D1C0
 void CGBattlefieldInfo::AddArenaOpponentPet(const WOWGUID& petGuid, const WOWGUID& ownerGuid) {
+    if (MatchEnd::IsStandIn(petGuid) || MatchEnd::IsStandIn(ownerGuid)) { // Centurion
+        return;
+    }
+
     for (uint32_t i = 0; i < 5; i++) {
         if (CGBattlefieldInfo::m_arenaOpponents[i] == ownerGuid) {
             CGBattlefieldInfo::AddArenaOpponentPetToSlot(petGuid, ownerGuid, i, 0);

@@ -2,6 +2,7 @@
 #include "Engine/Source/Model2/M2Model.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
 
 // INLINED
@@ -47,6 +48,10 @@ void CharacterSelectionDisplay::SetCharacterFacing(float rotation) {
 
     if (CCharacterSelection::s_characterList.Count() <= 0) {
         return;
+    }
+
+    if (CharacterRoster::Shown()) {
+        return; // Claude ROSTER: the group places and turns everybody
     }
 
     CharacterSelectionDisplay& display = CCharacterSelection::s_characterList[CCharacterSelection::s_selectionIndex];

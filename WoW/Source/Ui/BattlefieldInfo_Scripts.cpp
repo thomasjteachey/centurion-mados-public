@@ -30,6 +30,7 @@
 #include "WoW/Source/Object/Movement.h"
 #include "WoW/Source/Ui/WorldMap.h"
 #include "WoW/Source/Ui/UILCD/LCD.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 
 // VERIFY: 0203d343 manual
 // OFFSET: 0x00549E80
@@ -41,7 +42,7 @@ static int32_t Script_GetNumBattlefieldScores(lua_State* L) {
 // VERIFY: b4f9fa30 manual
 // OFFSET: 0x00549F20
 static int32_t Script_GetNumBattlefieldStats(lua_State* L) {
-    lua_pushnumber(L, CGBattlefieldInfo::m_numWorldStateStats);
+    lua_pushnumber(L, CGBattlefieldInfo::m_numWorldStateStats + VictoryPodium::ExtraColumns()); // Centurion: hard control column
     return 1;
 }
 
@@ -513,6 +514,11 @@ static int32_t Script_GetBattlefieldStatInfo(lua_State* L) {
     }
 
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
+
+    if (index == CGBattlefieldInfo::m_numWorldStateStats && VictoryPodium::ExtraColumns()) { // Centurion: hard control column
+        return VictoryPodium::PushColumnInfo(L);
+    }
+
     int32_t id = index < CGBattlefieldInfo::m_numWorldStateStats ? CGBattlefieldInfo::m_worldStateStats[index] : 0;
     WorldStateUIRec* rec = g_worldStateUIDB.GetRecord(id);
 

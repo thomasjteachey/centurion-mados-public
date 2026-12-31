@@ -49,6 +49,10 @@
 #include "WoW/Source/Game/GameClient/FFXEffects.h"
 #include "WoW/Source/Game/ValidateName.h"
 #include "WoW/Source/Glue/CenturionCharacterBody.h"
+#include "WoW/Source/Glue/CenturionCharacterFight.h"
+#include "WoW/Source/Glue/CenturionCharacterRoster.h"
+#include "WoW/Source/Glue/CharacterFight.h"
+#include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CenturionCharacterModes.h"
 #include "WoW/Source/Glue/CenturionCharacterNames.h"
 #include "WoW/Source/Glue/CenturionCharacterRaces.h"
@@ -720,6 +724,7 @@ void CGlueMgr::Resume() {
     RegisterSimpleFrameScriptMethods();
     GlueScriptEventsRegisterFunctions();
     CharSelectRegisterScriptFunctions();
+    CharacterRoster::Register(); // Claude ROSTER
     CharacterCreateRegisterScriptFunctions();
     RealmListRegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
@@ -775,6 +780,8 @@ void CGlueMgr::Resume() {
             FrameScript_Execute(CenturionClient::CharacterModesScript, "CenturionCharacterModes", nullptr);
             FrameScript_Execute(CenturionClient::CharacterNamesScript, "CenturionCharacterNames", nullptr);
             FrameScript_Execute(CenturionClient::CharacterBodyScript, "CenturionCharacterBody", nullptr);
+            FrameScript_Execute(CenturionClient::CharacterRosterScript, "CenturionCharacterRoster", nullptr);
+            FrameScript_Execute(CenturionClient::CharacterFightScript, "CenturionCharacterFight", nullptr); // Claude FIGHT
             CenturionGraphicsProfile::EnsureCVars();
             BodyShape::RegisterCVars(); // Claude SOFT: the character screens show it too
             FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
@@ -1695,6 +1702,7 @@ void CGlueMgr::ChangeRealm(REALM_INFO* realm) {
 // OFFSET: 0x004D8930
 void CGlueMgr::Suspend() {
     CGlueMgr::m_suspended = 1;
+    CharacterFight::Stop();             // Claude FIGHT: its map goes before the next world comes
 
     if (CGlueMgr::m_ffxActive) {
         CGlueMgr::m_ffxActive = 0;
@@ -1727,6 +1735,7 @@ void CGlueMgr::Suspend() {
     UnregisterSimpleFrameScriptMethods();
     GlueScriptEventsUnregisterFunctions();
     CharSelectUnregisterScriptFunctions();
+    CharacterRoster::Unregister(); // Claude ROSTER
     CharacterCreateUnregisterScriptFunctions();
     RealmListUnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();

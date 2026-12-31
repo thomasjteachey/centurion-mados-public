@@ -1,5 +1,6 @@
 #include "GameUI.h"
 #include "WoW/Source/Ui/CombatInput.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -484,6 +485,7 @@ void CGGameUI::RegisterGameCVars() {
     g_blockTradesCVar = CVar::Register("blockTrades", "Whether to automatically block trade requests", 0x20, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_lootUnderMouseCVar = CVar::Register("lootUnderMouse", "Whether the loot window should open under the mouse", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     CombatInput::RegisterCVars();
+    VictoryPodium::RegisterCVars(); // Centurion: victory podium
     // Centurion: WoW Forever's cooldown numbers, spell alerts and loss-of-control alert, with Forever's defaults.
     CVar::Register("countdownForCooldowns", "Whether to use number countdown instead of radial swipe for action button cooldowns or not.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("displaySpellActivationOverlays", "Whether to display Spell Activation Overlays (a.k.a. Spell Alerts)", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
@@ -499,6 +501,7 @@ void CGGameUI::RegisterGameCVars() {
     CVar::Register("cooldownViewerShowUnlearned", "Whether the Cooldown Manager settings list spells this character has not learned.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("damageMeterEnabled", "Show the damage meter windows.", 0x20, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("damageMeterResetOnNewInstance", "Clear the damage meter whenever you enter a new instance.", 0x20, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("matchMusic", "Whether battleground and arena music follows how the match is going", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false); // Centurion: match music
     g_rightClickAutoShotCVar = CVar::Register("rightClickAutoShot", "Whether right-clicking an enemy outside melee range starts Auto Shot", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     g_autoLootDefaultCVar = CVar::Register("autoLootDefault", "Automatically loot items when the loot window opens", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
     CVar::Register("alwaysCompareItems", "Always show item comparison tooltips", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);

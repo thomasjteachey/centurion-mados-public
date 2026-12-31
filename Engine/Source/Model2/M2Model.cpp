@@ -40,6 +40,7 @@
 #include "Engine/Source/Model2/M2FacePose.h"
 #include "Engine/Source/Model2/M2ModelLight.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
+#include "Engine/Source/Model2/M2LooseItem.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Camera.h"
@@ -1968,6 +1969,35 @@ void CM2Model::SetRagdoll(CM2Ragdoll* ragdoll) {
     this->m_ragdoll = ragdoll;
 }
 
+// Claude KILLCAM: see M2Model.h.
+uint32_t CM2Model::s_poseEpoch = 0;
+
+void CM2Model::SetPose(const C44Matrix* world, uint32_t count) {
+    this->m_pose = world;
+    this->m_poseCount = count;
+    this->m_poseEpoch = CM2Model::s_poseEpoch;
+}
+
+// Claude LOOSE: see M2LooseItem.h.
+void CM2Model::SetLoose(CM2LooseItem* loose) {
+    if (this->m_loose == loose) {
+        return;
+    }
+
+    delete this->m_loose;
+    this->m_loose = loose;
+}
+
+// Only with a limp body: whatever else draws the unit's own bones has the item in its hand.
+const C44Matrix* CM2Model::LooseView(const C44Matrix* view, C44Matrix& store) const {
+    if (!this->m_loose || !this->m_attachParent || !this->m_attachParent->m_ragdoll || this->m_attachParent->Posed()) {
+        return view;
+    }
+
+    store = this->m_loose->Hand() * this->m_scene->m_view;
+    return &store;
+}
+
 // Claude CLOTH: see M2Cloth.h.
 void CM2Model::SetCloth(CM2Cloth* cloth) {
     if (this->m_cloth == cloth) {
@@ -2014,6 +2044,8 @@ C3Vector CM2Model::GetAttachmentPivot(uint32_t id) {
 // VERIFY: dca38176 manual
 // OFFSET: 0x008274F0
 void CM2Model::DetachFromParent() {
+    this->SetLoose(nullptr); // Claude LOOSE
+
     if (this->m_attachPrev) {
         *this->m_attachPrev = this->m_attachNext;
     }
@@ -2045,6 +2077,8 @@ void CM2Model::DetachAllChildrenById(uint32_t id) {
         CM2Model* next = model->m_attachNext;
 
         if (model->m_attachmentId == id) {
+            model->SetLoose(nullptr); // Claude LOOSE
+
             if (model->m_attachPrev) {
                 *model->m_attachPrev = model->m_attachNext;
             }
@@ -5036,6 +5070,8 @@ void CM2Model::AnimateMTSimple(const C44Matrix* view, const C3Vector& diffuse, c
         this->m_loops[i] = time;
     }
 
+    C44Matrix looseView; // Claude LOOSE
+    view = this->LooseView(view, looseView);
     this->m_matrixF4 = this->m_worldTransform * *view;
 
     CM2Model* attachParent = this->m_attachParent;
@@ -5457,6 +5493,8 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         this->m_loops[i] = time;
     }
 
+    C44Matrix looseView; // Claude LOOSE
+    view = this->LooseView(view, looseView);
     this->m_matrixF4 = this->m_worldTransform * *view;
 
     CM2Model* attachParent = this->m_attachParent;
@@ -5488,7 +5526,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                 bone->m_sequence.m_endTime += delta;
             }
 
-            uint32_t now = this->m_scene->m_time;
+            uint32_t now = this->m_poseHold.Drawn(this->m_scene->m_time, !i, bone->m_sequence.m_startTime); // Claude CRUNCH
             M2Sequence* sequence = &data->m_sequences[bone->m_sequence.m_sequenceIndex];
             uint32_t time;
 
@@ -5560,7 +5598,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             }
 
             M2Sequence* sequence = &data->m_sequences[bone->m_secondarySequence.m_sequenceIndex];
-            uint32_t now = this->m_scene->m_time;
+            uint32_t now = this->m_poseHold.Drawn(this->m_scene->m_time, !i, bone->m_secondarySequence.m_startTime); // Claude CRUNCH
             uint32_t time;
 
             if ((sequence->m_flags & 0x80) && static_cast<int32_t>(bone->m_secondarySequence.m_endTime - now) <= 0) {
@@ -5591,7 +5629,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
             bone->m_secondarySequence.m_currentTime = time;
             bone->m_secondarySequence.m_animIndex = bone->m_secondarySequence.m_sequenceIndex;
 
-            if (static_cast<int32_t>(this->m_scene->m_time - bone->m_blendEndTime) >= 0) {
+            if (static_cast<int32_t>(this->m_poseHold.Drawn(this->m_scene->m_time, !i) - bone->m_blendEndTime) >= 0) { // Claude CRUNCH
                 bone->m_secondarySequence.m_sequenceIndex = 0xFFFF;
             }
         }
@@ -5607,7 +5645,7 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
                 bone->m_blendFactor = 0.0f;
             }
         } else {
-            int32_t remaining = bone->m_blendEndTime - this->m_scene->m_time;
+            int32_t remaining = bone->m_blendEndTime - this->m_poseHold.Drawn(this->m_scene->m_time, !i); // Claude CRUNCH
 
             if (remaining <= 0 || (bone->m_sequence.m_currentTime == bone->m_secondarySequence.m_currentTime && bone->m_sequence.m_animIndex == bone->m_secondarySequence.m_animIndex)) {
                 bone->m_blendFactor = 0.0f;
@@ -5911,6 +5949,13 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         this->m_soft->Apply(this, rig->m_soft, this->m_boneMatrices, this->m_matrixF4, this->m_scene->m_view, this->m_scene->m_viewInv);
     }
 
+    // Claude KILLCAM: a recorded pose stands for all of the above.
+    if (this->Posed() && this->m_poseCount == data->m_bones.m_count) {
+        for (uint32_t i = 0; i < this->m_poseCount; i++) {
+            this->m_boneMatrices[i] = this->m_pose[i] * *view;
+        }
+    }
+
     if (this->m_cloth && !this->m_ragdoll) {
         // Claude CLOTH: after everything else that moves a bone; a limp body keeps its cloth as it is.
         this->m_cloth->Apply(this->m_boneMatrices, this->m_matrixF4, this->m_scene->m_view, this->m_scene->m_viewInv);
@@ -6190,6 +6235,11 @@ void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
 
     C44Matrix transform = this->m_boneMatrices[particleData->m_boneIndex];
     transform.Translate(particleData->m_position);
+
+    if (this->m_emitAtRoot) { // Claude CRUNCH: sparks start at the blow
+        transform = this->m_matrixF4;
+    }
+
     transform *= this->m_scene->m_viewInv;
 
     static C44Matrix s_emitterRotation(0.0f, 1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -6579,7 +6629,7 @@ void CM2Model::AnimateSM() {
         return;
     }
 
-    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load() || this->m_ragdoll || this->m_cloth) {
+    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load() || this->m_ragdoll || this->Posed() || this->m_cloth) {
         this->Animate();
         return;
     }
@@ -7047,6 +7097,7 @@ CM2Model::~CM2Model() {
             child->m_attachNext->m_attachPrev = child->m_attachPrev;
         }
 
+        child->SetLoose(nullptr); // Claude LOOSE
         child->m_fFlags &= ~0x40000u;
         bool release = child->m_refCount-- == 1;
         child->m_attachPrev = nullptr;
@@ -7081,6 +7132,7 @@ CM2Model::~CM2Model() {
 
     this->UnoptimizeVisibleGeometry();
     this->SetRagdoll(nullptr);
+    this->SetLoose(nullptr); // Claude LOOSE
     delete this->m_cloth;
     this->m_cloth = nullptr;
     delete this->m_soft;
@@ -8446,7 +8498,7 @@ bool CM2Model::HdGpuFixedCpuOk() const {
 
 // Claude B4: AnimateMT's time of bone 0 and of the loops, read only.
 bool CM2Model::HdGpuAnimFrame(uint32_t* words) const {
-    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->m_cloth) return false;
+    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->Posed() || this->m_cloth || this->m_poseHold.Busy(this->m_scene->m_time)) return false;
     const M2Data* data = this->m_shared->m_data;
     const M2ModelBoneSeq& seq = this->m_bones[0].m_sequence;
     if (seq.m_sequenceIndex >= data->m_sequences.m_count || this->m_bones[0].m_secondarySequence.m_sequenceIndex != 0xFFFF) return false;
@@ -8604,7 +8656,7 @@ bool CM2Model::HdGpuFixedBatches(uint16_t* batches, uint8_t* textured, CTexture*
     const CM2Shared* shared = this->m_shared;
     if (!shared || !shared->m_data || !shared->m_skinData || !shared->m_skinSections || !shared->m_cache || HdIsInvisibleMarker(shared)) { g_hdGpuFixedReason = 1; return false; }
     // (2 flags, 23 optimised geometry, 24 attached, 25 billboards: the registry's log)
-    if (!(this->m_fFlags & 1) || this->m_ragdoll || this->m_cloth) { g_hdGpuFixedReason = 2; return false; }
+    if (!(this->m_fFlags & 1) || this->m_ragdoll || this->Posed() || this->m_cloth) { g_hdGpuFixedReason = 2; return false; }
     if (this->m_optGeo) { g_hdGpuFixedReason = 23; return false; }
     if (this->m_attachParent || this->m_attachList) { g_hdGpuFixedReason = 24; return false; }
     if (bones ? !shared->m_billboardBoneCount || (this->m_fFlags & 0x1000) != 0 : shared->m_billboardBoneCount != 0) { g_hdGpuFixedReason = 25; return false; }

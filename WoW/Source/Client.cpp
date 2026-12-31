@@ -73,6 +73,11 @@
 #include "WoW/Source/Object/ObjectClient/Effect_C.h"
 #include "WoW/Source/Object/ObjectClient/GameObject_C.h"
 #include "WoW/Source/Object/ObjectClient/Item_C.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
+#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
+#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/LootRoll.h"
 #include "WoW/Source/Object/ObjectClient/Missile_C.h"
 #include "WoW/Source/Object/ObjectClient/Movement_C.h"
@@ -900,6 +905,9 @@ void StartupReport(bool firstRun) {
 // VERIFY: 2b64aabf manual
 // OFFSET: 0x00403B70
 static int32_t LoadNewWorld(const void* data, void* param) {
+    VictoryPodium::Leave(); // Centurion: victory podium
+    KillCam::Leave(); // Claude KILLCAM
+    PlayOfTheGame::Leave(); // Claude POTG
     ClientServices::Connection()->CharacterSetInGame(0);
     MovementDestroy();
     EventUnregister(EVENT_ID_IDLE, MovementIdleMoveUnits);
@@ -1579,6 +1587,11 @@ void ClientDestroyGame(int32_t charSelect, int32_t resumeGlue, int32_t worldLogi
         return;
     }
 
+    VictoryPodium::Leave(); // Centurion: victory podium
+    KillCam::Leave(); // Claude KILLCAM
+    PlayOfTheGame::Leave(); // Claude POTG
+    UnitBattleWear::Leave(); // Claude WEAR
+    UnitBloodSpray::Leave(); // Claude SPRAY
     s_botCheckEnabled = 0;
     EventUnregister(EVENT_ID_IDLE, ClientIdle);
     ClientServices::ClearMessageHandler(SMSG_NOTIFICATION);

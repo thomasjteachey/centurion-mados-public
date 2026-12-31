@@ -1,0 +1,46 @@
+#ifndef WOW_SOURCE_GLUE_CHARACTERFIGHTLOOKS_H
+#define WOW_SOURCE_GLUE_CHARACTERFIGHTLOOKS_H
+
+#include <cstdint>
+#include "WoW/Source/Glue/CharacterFightScene.h"
+
+class CCharacterComponent;
+class CHARACTER_INFO;
+
+// Claude FIGHT: what a fighter looks like. An account's own characters come as the server lists them, made-up ones are
+// written in the same form, and both are dressed here.
+namespace CharacterFightLooks {
+    // How the weapon is held, which decides the animations.
+    enum Hold { HOLD_FISTS, HOLD_ONE, HOLD_PAIR, HOLD_TWO, HOLD_LONG, HOLD_BOW, HOLD_GUN };
+
+    struct Body {
+        CCharacterComponent* component;
+        CharacterFightScene::Thing thing;
+        Hold hold;
+        bool bullets;           // a gun, not a crossbow, which is held like one
+        float scale;
+        float radius;
+        float height;
+        bool complete;          // nothing of it is missing any more
+        bool tabard;            // its guild's colours have not come from the server yet
+        uint32_t asked;         // when they were last looked for
+        uint32_t started;
+    };
+
+    bool IsHorde(int32_t race);
+
+    // Somebody who might fight on a side: race, class, gear of the class and a face of its own. The same seed is the
+    // same one again.
+    void Invent(CHARACTER_INFO& info, bool horde, int32_t classID, uint32_t seed);
+
+    bool Build(Body& body, const CHARACTER_INFO& info, bool invented);
+
+    // True once it can be shown; it is put together by the component thread.
+    bool Complete(Body& body);
+
+    // Every frame: the guild's colours as soon as they are there, and whatever has changed is painted on the body.
+    void Refresh(Body& body, const CHARACTER_INFO& info);
+    void Free(Body& body);
+}
+
+#endif

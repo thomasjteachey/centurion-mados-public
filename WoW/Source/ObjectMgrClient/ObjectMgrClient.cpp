@@ -229,6 +229,11 @@ CGObject_C* ClntObjMgrObjectPtr(WOWGUID guid, TypeMask mask, const char* fileNam
 // VERIFY: a72ee853 manual
 // OFFSET: 0x004D4B30
 int32_t ClntObjMgrEnumVisibleObjects(OBJECTENUMFUNC func, void* param) {
+    // Claude FIGHT: the map behind the character screen is drawn with nobody logged in.
+    if (!s_curMgr) {
+        return 1;
+    }
+
     for (CGObject_C* object = s_curMgr->m_visibleObjects.Head(); object; object = s_curMgr->m_visibleObjects.Next(object)) {
         if (!func(object->m_key.m_guid, param)) {
             return 0;
