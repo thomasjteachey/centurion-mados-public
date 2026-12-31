@@ -1,4 +1,4 @@
--- Gear paint: the window the transmogrifier opens to paint your own armor. The brush, the picture and the
+-- Gear paint: the window the transmogrifier opens to paint your own gear: all you wear at once, and each weapon alone. The brush, the picture and the
 -- way to the realm are in the client (WorldClient/GearPainting.cpp); the realm says when to open and takes
 -- the price. A realm without it never opens this.
 
@@ -19,8 +19,8 @@ local REFUSED = {
     far = "You are too far away from the transmogrifier.",
     poor = "You do not have enough to pay for that.",
     bad = "That did not arrive. Try again.",
-    empty = "There is no paint on your armor yet.",
-    same = "Your armor already looks like that.",
+    empty = "There is no paint on your gear yet.",
+    same = "Your gear already looks like that.",
     big = "That is too much detail. Use fewer colors or larger areas.",
     busy = "Still sending. Try again in a moment.",
 }
@@ -28,6 +28,9 @@ local REFUSED = {
 local window
 local price, token = 0, ""
 local color, erasing = COLORS[7], false
+local view = 0                                  -- 0 all that is worn, or the weapon in a hand: 1 main, 2 off, 3 ranged
+local worn = { helm = true, shoulders = true, cape = true }     -- shown over the armor
+local VIEWS = { [0] = "Armor", "Main hand", "Off hand", "Ranged" }
 
 local function Refuse(why)
     UIErrorsFrame:AddMessage(REFUSED[why] or REFUSED.bad, 1.0, 0.1, 0.1, 1.0)
@@ -58,11 +61,32 @@ end
 
 local function Dress()
     local model = window.model
+    local has = { [0] = true, CenturionPaint_Hands() }
+    if not has[view] then view = 0 end
     model:SetPosition(0, 0, 0)      -- SetUnit places the camera by where the model stands then
-    model:SetUnit("player")
+    if view == 0 or not CenturionPaint_Item(model, view) then
+        view = 0
+        model:SetUnit("player")
+        CenturionPaint_Bare(model, worn.helm, worn.shoulders, worn.cape)
+    end
     model:SetFacing(model.facing)
     model:SetPosition(model.zoom, 0, model.height)
-    CenturionPaint_Bare(model)
+    for i = 0, #VIEWS do
+        local button = window.views[i]
+        if has[i] then button:Enable() else button:Disable() end
+        if i == view then button:LockHighlight() else button:UnlockHighlight() end
+    end
+    for _, check in pairs(window.worn) do
+        check:SetChecked(worn[check.piece])
+        if view == 0 then check:Show() else check:Hide() end
+    end
+end
+
+local function Look(at)
+    local model = window.model
+    view = at
+    model.facing, model.zoom, model.height = 0, 0, 0
+    Dress()
 end
 
 local function Cursor(model)
@@ -142,7 +166,7 @@ local function PickColor()
 end
 
 StaticPopupDialogs.CENTURION_GEAR_PAINT = {
-    text = "Paint your armor like this?\n\nCost: %s",
+    text = "Paint your gear like this?\n\nCost: %s",
     button1 = ACCEPT,
     button2 = CANCEL,
     OnAccept = function()
@@ -159,7 +183,7 @@ StaticPopupDialogs.CENTURION_GEAR_PAINT = {
 local function MakeWindow()
     window = CreateFrame("Frame", "CenturionGearPaintFrame", UIParent)
     window:SetWidth(MODEL_WIDTH + COLUMNS * SWATCH + 82)
-    window:SetHeight(MODEL_HEIGHT + 96)
+    window:SetHeight(MODEL_HEIGHT + 120)
     window:SetPoint("CENTER", 0, 20)
     window:SetFrameStrata("DIALOG")
     window:SetToplevel(true)
@@ -185,7 +209,7 @@ local function MakeWindow()
     header:SetPoint("TOP", 0, 12)
     local title = window:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     title:SetPoint("TOP", header, "TOP", 0, -14)
-    title:SetText("Paint your armor")
+    title:SetText("Paint your gear")
     CreateFrame("Button", nil, window, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
 
     local ground = CreateFrame("Frame", nil, window)
@@ -220,8 +244,18 @@ local function MakeWindow()
     window.model = model
 
     local hint = window:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    hint:SetPoint("TOP", ground, "BOTTOM", 0, -5)
+    hint:SetPoint("TOP", ground, "BOTTOM", 0, -31)
     hint:SetText("Left: paint     Right: turn     Wheel: zoom")
+
+    window.views = {}
+    for i = 0, #VIEWS do
+        local button = PanelButton(VIEWS[i], MODEL_WIDTH / 4 - 2, function()
+            PlaySound("igMainMenuOptionCheckBoxOn")
+            Look(i)
+        end)
+        button:SetPoint("TOPLEFT", ground, "BOTTOMLEFT", 1 + i * MODEL_WIDTH / 4, -4)
+        window.views[i] = button
+    end
 
     window.swatches = {}
     for i, rgb in ipairs(COLORS) do
@@ -278,11 +312,27 @@ local function MakeWindow()
         ShowUndo(1)
     end):SetPoint("LEFT", window.undo, "RIGHT", 4, 0)
 
+    -- What hides the armor under it can be put away; the weapons are not on the body at all here.
+    window.worn = {}
+    for i, one in ipairs({ { "Helm", "helm" }, { "Shoulders", "shoulders" }, { "Cape", "cape" } }) do
+        local name = "CenturionGearPaint" .. one[1]
+        local check = CreateFrame("CheckButton", name, window, "InterfaceOptionsSmallCheckButtonTemplate")
+        check:SetPoint("TOPLEFT", ground, "TOPRIGHT", 10, below - 154 - (i - 1) * 22)
+        _G[name .. "Text"]:SetText("Show " .. one[2])
+        check.piece = one[2]
+        check:SetScript("OnClick", function(self)
+            PlaySound("igMainMenuOptionCheckBoxOn")
+            worn[self.piece] = self:GetChecked() and true or false
+            Dress()
+        end)
+        window.worn[i] = check
+    end
+
     local note = window:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    note:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 160)
+    note:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 226)
     note:SetWidth(COLUMNS * SWATCH)
     note:SetJustifyH("LEFT")
-    note:SetText("Paint sticks to armor, not to skin. Both sides of your body look the same.\n\nPlayers with transmog on can see it.")
+    note:SetText("Paint does not stick to skin. Left and right look the same.")
 
     window.save = PanelButton("Paint", COLUMNS * SWATCH - 2, function()
         PlaySound("igMainMenuOption")
@@ -309,9 +359,10 @@ function CenturionGearPaint_Open(cost, name)
     if window:IsShown() then window:Hide() end
     local model = window.model
     model.facing, model.zoom, model.height = 0, 0, 0
+    view = 0
     local opened, why = CenturionPaint_Open(model)
     if not opened then
-        UIErrorsFrame:AddMessage(why == "loading" and REFUSED.busy or "You can only paint your armor in your own shape.", 1.0, 0.1, 0.1, 1.0)
+        UIErrorsFrame:AddMessage(why == "loading" and REFUSED.busy or "You can only paint your gear in your own shape.", 1.0, 0.1, 0.1, 1.0)
         return
     end
     window.save:Enable()
@@ -338,7 +389,7 @@ events:SetScript("OnEvent", function(_, event, prefix, message, channel, sender)
             CenturionGearPaint_Open(tonumber(cost), name)
         elseif what == "SAVED" then
             if window then window:Hide() end
-            UIErrorsFrame:AddMessage("Your armor has been painted.", 1.0, 0.82, 0, 1.0)
+            UIErrorsFrame:AddMessage("Your gear has been painted.", 1.0, 0.82, 0, 1.0)
         elseif what == "NO" then
             Refuse(rest)
             if window then
@@ -361,6 +412,6 @@ do
     local home = CenturionOptions.home
     local section = home.sections.world
     if section then
-        section:CVarCheck("CenturionGearPaintOthers", "gearPaintShowOthers", "Show other players' painted armor")
+        section:CVarCheck("CenturionGearPaintOthers", "gearPaintShowOthers", "Show other players' painted gear")
     end
 end

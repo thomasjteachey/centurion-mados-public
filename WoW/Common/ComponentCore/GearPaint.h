@@ -9,23 +9,46 @@
 #include "Engine/Source/BLPFile/Types.h"
 #include "Engine/Source/Tempest/C2iVector.h"
 
-// Gear paint: what a player painted on their own armor.
+// Gear paint: what a player painted on their own gear.
 //
 // The canvas covers the square texture the client puts together for a character's body and armor (skin,
 // then a layer for each worn piece). Paint goes on top of that, and only as far as armor covers the skin.
-// Helm, shoulders, cape and weapons have textures of their own and are not painted. The left and the right
-// of a body share their part of the texture, so both sides always look the same.
+// The left and the right of a body share their part of the texture, so both sides always look the same.
+//
+// Helm, shoulders, cape and weapons have a texture file each: a piece is a small canvas for one of those files,
+// so its paint shows on that look alone, and on everything that wears it (both shoulders, two like swords).
+// Every cape lies on the body in the same way: there is one piece for all of them.
 namespace GearPaint {
 constexpr int32_t kSize = 256;              // cells across the whole texture
+constexpr int32_t kPieceSize = 128;         // cells across the texture of a piece
+constexpr size_t kPieces = 12;              // pieces in one painting: what is worn, and some that are not worn now
 constexpr int32_t kColors = 64;             // different colors in one painting
-constexpr size_t kMaxPacked = 12000;        // bytes a painting may take, packed
+constexpr size_t kMaxPacked = 24000;        // bytes a painting may take, packed
+constexpr size_t kMaxPackedOld = 12000;     // on a realm from before the pieces
+constexpr uint32_t kCape = 1;               // the piece for every cape
+
+// Which piece a texture file is: never 0, that is the body.
+uint32_t PieceKey(const char* texture);
+
+struct Piece {
+    uint32_t key = 0;
+    std::array<uint8_t, kPieceSize * kPieceSize> cells = {};
+
+    bool Empty() const;
+    bool operator==(const Piece& other) const { return this->key == other.key && this->cells == other.cells; }
+};
 
 // What is edited and sent: a palette and a cell each, 0 = no paint, else the color's number plus one.
 struct Painting {
     std::vector<uint32_t> colors;                       // 0xRRGGBB
     std::array<uint8_t, kSize * kSize> cells = {};
+    std::vector<Piece> pieces;                          // the oldest first
 
     bool Empty() const;
+    bool BodyEmpty() const;
+    const Piece* Find(uint32_t key) const;
+    Piece* Find(uint32_t key);
+    void DropEmptyPieces();
     // The cell value for a color. A full palette first drops what is not used any more, then takes the nearest.
     uint8_t ColorCell(uint32_t rgb);
 };
@@ -34,8 +57,26 @@ std::vector<uint8_t> Pack(const Painting& painting);
 // Takes what another player's client made: false for anything that is not a whole, sane painting.
 bool Unpack(const uint8_t* data, size_t size, Painting& painting);
 
-// What is drawn: the painting as a premultiplied picture with its smaller sizes. Never changes once made,
-// so the component worker may read it while the game thread makes the next one.
+// Cells as a premultiplied picture with its smaller sizes. Never changes once made, so the component worker may
+// read it while the game thread makes the next one.
+class Picture {
+    public:
+    struct Texel {
+        float r, g, b, a;
+    };
+
+    // `cells`: size * size of them.
+    Picture(const uint8_t* cells, int32_t size, const std::vector<uint32_t>& colors);
+    // The paint for one texel of a texture of any size: read off where the sizes meet, smoothed between them.
+    Texel Sample(int32_t x, int32_t y, int32_t width, int32_t height) const;
+    const std::vector<uint32_t>& Full() const { return this->m_mips[0]; }
+
+    private:
+    int32_t m_size;
+    std::vector<std::vector<uint32_t>> m_mips;          // size, size / 2, ... 1; AARRGGBB, premultiplied
+};
+
+// The paint on the body.
 class Canvas {
     public:
     explicit Canvas(const Painting& painting);
@@ -46,12 +87,31 @@ class Canvas {
     void Blend(MipBits* target, const MipBits* black, const MipBits* white, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels) const;
 
     private:
-    struct Texel {
-        float r, g, b, a;
-    };
-    Texel Sample(int32_t x, int32_t y, int32_t size) const;
+    Picture m_picture;
+};
 
-    std::vector<std::vector<uint32_t>> m_mips;          // 256, 128, ... 1; AARRGGBB, premultiplied
+// A part of a piece, in cells.
+struct Cells {
+    int32_t left = kPieceSize, top = kPieceSize, right = 0, bottom = 0;
+
+    static Cells All() { return { 0, 0, kPieceSize, kPieceSize }; }
+    bool Empty() const { return this->left >= this->right || this->top >= this->bottom; }
+    void Add(int32_t x, int32_t y);
+    void Add(const Cells& other);
+    // The part of a texture this shows on, with some room and on even corners, so that its smaller sizes fit too.
+    void OnTexture(int32_t width, int32_t height, int32_t (&rect)[4]) const;
+};
+
+// The paint on a piece.
+class PieceCanvas {
+    public:
+    PieceCanvas(const Piece& piece, const std::vector<uint32_t>& colors);
+    // `plain` is the texture as it comes, `target` gets it with the paint, within `cells`. Its transparency stays:
+    // that is the shape of a torn cape, or where a blade shines.
+    void Blend(MipBits* target, const MipBits* plain, int32_t width, int32_t height, uint32_t levels, const Cells& cells) const;
+
+    private:
+    Picture m_picture;
 };
 
 void Fill(MipBits* target, const C2iVector& pos, const C2iVector& extent, int32_t size, uint32_t levels, uint8_t value);

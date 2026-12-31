@@ -27,6 +27,8 @@ class CSimpleModel : public CSimpleFrame {
     static const char* s_objectTypeName;
     // Gear paint: told after each frame is drawn, with the projection it was drawn with; or null.
     static void (*s_drawnCallback)(const CSimpleModel* frame, const C44Matrix& projection);
+    // Gear paint: just before a frame is drawn, when its model stands where the frame wants it.
+    static void (*s_placeCallback)(const CSimpleModel* frame, const C44Matrix& projection);
 
     static void operator delete(void* ptr);
     static void CreateScriptMetaTable();

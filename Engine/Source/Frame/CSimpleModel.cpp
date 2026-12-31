@@ -34,6 +34,7 @@
 const char* CSimpleModel::s_objectTypeName = "Model";
 
 void (*CSimpleModel::s_drawnCallback)(const CSimpleModel* frame, const C44Matrix& projection) = nullptr;
+void (*CSimpleModel::s_placeCallback)(const CSimpleModel* frame, const C44Matrix& projection) = nullptr;
 
 // STATIC: 0x00DCE428
 int32_t CSimpleModel::s_objectType;
@@ -480,6 +481,10 @@ void CSimpleModel::RenderModel(void* arg) {
 
     CShaderEffect::UpdateProjMatrix();
     simpleModel->UpdateModel();
+
+    if (CSimpleModel::s_placeCallback) {
+        CSimpleModel::s_placeCallback(simpleModel, g_theGxDevicePtr->m_projection);
+    }
 
     if (simpleModel->m_pendingCameraIndex == 0xFFFFFFFF) {
         simpleModel->GetScene()->Animate(cameraPos);
