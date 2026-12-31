@@ -39,6 +39,7 @@
 #include "Engine/Source/Model2/M2Cloth.h"
 #include "Engine/Source/Model2/M2FacePose.h"
 #include "Engine/Source/Model2/M2ModelLight.h"
+#include "Engine/Source/Model2/M2Gesture.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
 #include "Engine/Source/Model2/M2LooseItem.h"
 #include "Engine/Source/Model2/M2Scene.h"
@@ -2042,6 +2043,19 @@ void CM2Model::SetRagdoll(CM2Ragdoll* ragdoll) {
 
     delete this->m_ragdoll;
     this->m_ragdoll = ragdoll;
+}
+
+// Claude GESTURE: see M2Gesture.h.
+CM2Gesture* CM2Model::Gesture() {
+    if (!this->m_gesture && (this->m_fFlags & 1) && this->m_shared && this->m_shared->m_data) {
+        this->m_gesture = CM2Gesture::Create(*this->m_shared->m_data);
+    }
+
+    return this->m_gesture;
+}
+
+bool CM2Model::Gesturing() const {
+    return this->m_gesture && this->m_gesture->Busy(this->m_scene->m_time);
 }
 
 // Claude KILLCAM: see M2Model.h.
@@ -6006,6 +6020,11 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         pose->Apply(this->m_boneMatrices);
     }
 
+    // Claude GESTURE: on the animated bones, before all that hangs on them or takes their place.
+    if (this->Gesturing()) {
+        this->m_gesture->Apply(this->m_boneMatrices, this->m_matrixF4, this->m_scene->m_time);
+    }
+
     // Claude RAGDOLL: a limp body takes every bone over (its matrices are bind pose -> world).
     if (const CM2Ragdoll* ragdoll = this->m_ragdoll; ragdoll && ragdoll->BoneCount() == data->m_bones.m_count) {
         const C44Matrix* world = ragdoll->World();
@@ -6704,7 +6723,7 @@ void CM2Model::AnimateSM() {
         return;
     }
 
-    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load() || this->m_ragdoll || this->Posed() || this->m_cloth) {
+    if (this->m_attachParent || this->m_shared->m_billboardBoneCount || this->m_facePose.load() || this->m_ragdoll || this->Posed() || this->m_cloth || this->Gesturing()) {
         this->Animate();
         return;
     }
@@ -7208,6 +7227,8 @@ CM2Model::~CM2Model() {
     this->UnoptimizeVisibleGeometry();
     this->SetRagdoll(nullptr);
     this->SetLoose(nullptr); // Claude LOOSE
+    delete this->m_gesture; // Claude GESTURE
+    this->m_gesture = nullptr;
     delete this->m_cloth;
     this->m_cloth = nullptr;
     delete this->m_soft;
@@ -8574,7 +8595,7 @@ bool CM2Model::HdGpuFixedCpuOk() const {
 
 // Claude B4: AnimateMT's time of bone 0 and of the loops, read only.
 bool CM2Model::HdGpuAnimFrame(uint32_t* words) const {
-    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->Posed() || this->m_cloth || this->m_poseHold.Busy(this->m_scene->m_time)) return false;
+    if (this->m_lastAnimTime || (this->m_fFlags & 0x1000) || this->m_ragdoll || this->Posed() || this->m_cloth || this->Gesturing() || this->m_poseHold.Busy(this->m_scene->m_time)) return false;
     const M2Data* data = this->m_shared->m_data;
     const M2ModelBoneSeq& seq = this->m_bones[0].m_sequence;
     if (seq.m_sequenceIndex >= data->m_sequences.m_count || this->m_bones[0].m_secondarySequence.m_sequenceIndex != 0xFFFF) return false;
@@ -8732,7 +8753,7 @@ bool CM2Model::HdGpuFixedBatches(uint16_t* batches, uint8_t* textured, CTexture*
     const CM2Shared* shared = this->m_shared;
     if (!shared || !shared->m_data || !shared->m_skinData || !shared->m_skinSections || !shared->m_cache || HdIsInvisibleMarker(shared)) { g_hdGpuFixedReason = 1; return false; }
     // (2 flags, 23 optimised geometry, 24 attached, 25 billboards: the registry's log)
-    if (!(this->m_fFlags & 1) || this->m_ragdoll || this->Posed() || this->m_cloth) { g_hdGpuFixedReason = 2; return false; }
+    if (!(this->m_fFlags & 1) || this->m_ragdoll || this->Posed() || this->m_cloth || this->Gesturing()) { g_hdGpuFixedReason = 2; return false; }
     if (this->m_optGeo) { g_hdGpuFixedReason = 23; return false; }
     if (this->m_attachParent || this->m_attachList) { g_hdGpuFixedReason = 24; return false; }
     if (bones ? !shared->m_billboardBoneCount || (this->m_fFlags & 0x1000) != 0 : shared->m_billboardBoneCount != 0) { g_hdGpuFixedReason = 25; return false; }
