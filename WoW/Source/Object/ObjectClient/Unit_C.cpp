@@ -19223,6 +19223,10 @@ void CGUnit_C::CreateMissile(const WOWGUID* target, PendingSpellCastData* data, 
         } else if (data->m_targetFlags & 0x40) {
             missile->m_impactPos = data->m_destPos;
             missile->m_transportGuid = data->m_destTarget;
+
+            if (data->m_missilePath && !data->m_destTarget) {
+                missile->SetPath(*data->m_missilePath);
+            }
         } else if (data->m_targetFlags & 0x20) {
             missile->m_impactPos = data->m_sourcePos;
             missile->m_transportGuid = data->m_sourceTarget;
