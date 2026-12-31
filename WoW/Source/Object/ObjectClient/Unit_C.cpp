@@ -4565,7 +4565,8 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
             const uint32_t flip = JumpFlipVariation(*this->GetObjectModel());
             if (flip != 0xFFFFFFFF) {
                 constexpr uint32_t nightElf = 4;
-                if (wyvern || UnitMountFlip::Roll(*this)) {
+                const auto chance = this->m_unit->m_unitFieldBytes0[2] == 1 ? 50 : 25;
+                if (wyvern || rand() % 100 < chance) {
                     variation = flip;
                 } else if (this->m_unit->m_unitFieldBytes0[0] == nightElf) {
                     variation = 0;
@@ -4573,7 +4574,7 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
             }
         }
     } else if (animId == ANIM_JUMP_START && this->m_mountModel && this->HasAuraBySpellId(CenturionMovement::AcrobaticsAura) &&
-        UnitMountFlip::Roll(*this)) {
+        UnitMountFlip::Roll()) {
         UnitMountFlip::Start(*this);
     }
 
