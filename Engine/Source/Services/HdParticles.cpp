@@ -52,6 +52,11 @@ bool HasAny(const char* text, std::initializer_list<const char*> words) {
 // Whether a model is a fire spell. Only those make hot air (the owner, 2026-12-31): with every flame and portal of the
 // world, the glow on weapons and whatever else wears a fire texture, the air was moving everywhere.
 bool IsFireSpell(const char* model) {
+    // The Eternity realm's own models lie in a folder of their own.
+    if (!SStrCmpI(model, "eternity\\", 9)) {
+        model += 9;
+    }
+
     if (SStrCmpI(model, "spells\\", 7) || Has(model, "\\enchantments\\")) {
         return false;
     }
@@ -92,6 +97,11 @@ uint8_t KindOf(const CParticleEmitter2* emitter, const CM2Model* model) {
 
     if (Has(name, "firefl") || Has(name, "smoke") || Has(name, "frost") || Has(name, "spark")) {
         return 1;
+    }
+
+    // Textures put together for the Eternity realm have numbers for a name. In a fire spell what glows is fire, the rest smoke.
+    if (blend != GxBlend_Alpha && !SStrCmpI(name, "mix_", 4)) {
+        return 2;
     }
 
     static const char* const kHot[] = { "fire", "flame", "lava", "magma", "explo" };
