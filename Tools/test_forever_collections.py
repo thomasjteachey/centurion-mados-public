@@ -101,14 +101,16 @@ function PickupCompanion(kind, i) picked = GetCompanionInfo(kind, i) end
 SlashCmdList, CANCEL = {}, "Cancel"
 function CloseDropDownMenus() menu = nil end
 function EasyMenu(items) menu = items end
-unusable, flyers = {}, {}
-function GetCompanionUsable(kind, i)
-    local id = GetCompanionInfo(kind, i)
-    return not unusable[id] and 1 or nil, flyers[id] and 1 or nil
+unusable = {}
+function GetCompanionUsable(kind, i) return not unusable[GetCompanionInfo(kind, i)] and 1 or nil end
+-- The client's own: the pick itself is C++ (CGSpellBook::PickRandomMount), tested in the game.
+function SummonMount(spell)
+    if counts.MOUNT == 0 then return nil end
+    if current and (not spell or current == spell - 1000) then current = nil; dismissed = "MOUNT"; return 0 end
+    current = (spell or 1101) - 1000
+    return spell or 1101
 end
 function SetFavoriteMounts(list) favorites = list; fire("COMPANION_UPDATE") end
-function IsMounted() return riding end
-function Dismount() riding = nil end
 UIErrorsFrame = {AddMessage=function(_, text) complaint = text end}
 """
 
@@ -213,41 +215,11 @@ def test_forever_collections():
 def test_random_mount():
     run_pane_checks("""
 local M = CenturionMounts
-local function picks()
-    local seen, count = {}, 0
-    for _ = 1, 300 do
-        current = nil
-        M.SummonRandom()
-        if not seen[current] then seen[current] = true; count = count + 1 end
-    end
-    current = nil
-    return seen, count
-end
 M.SummonRandom()
 assert(complaint == "You have no mounts." and not current)
 counts.MOUNT = 5
-local seen, count = picks()
-assert(count == 5)
 M.SetFavorite(1102, true)
-M.SetFavorite(1104, true)
-seen, count = picks()
-assert(count == 2 and seen[102] and seen[104])
-flyers = {[104]=true, [105]=true}
-seen, count = picks()
-assert(count == 1 and seen[104])
-unusable = {[104]=true}
-seen, count = picks()
-assert(count == 1 and seen[102])
-unusable = {[102]=true, [104]=true}
-seen, count = picks()
-assert(count == 1 and seen[105])
--- Nothing works here: one is still tried, for the game's own message.
-unusable = {true, [101]=true, [102]=true, [103]=true, [104]=true, [105]=true}
-M.SummonRandom()
-assert(current == 101)
-current, riding = nil, true
-M.SummonRandom()
-assert(not riding and not current)
+assert(favorites[1102])
 SlashCmdList.CENTURIONRANDOMMOUNT("")
 assert(current == 101)
 -- The saved table replaces the default one after this file has run.

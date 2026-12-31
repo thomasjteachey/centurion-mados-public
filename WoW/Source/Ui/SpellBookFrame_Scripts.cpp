@@ -907,8 +907,7 @@ static int32_t Script_GetCompanionCooldown(lua_State* L) {
     return 3;
 }
 
-// Centurion: GetCompanionUsable(type, index) returns whether it can be summoned here and now, and
-// whether it flies.
+// Centurion: GetCompanionUsable(type, index) returns whether it can be summoned here and now.
 static int32_t Script_GetCompanionUsable(lua_State* L) {
     int32_t type;
 
@@ -920,29 +919,74 @@ static int32_t Script_GetCompanionUsable(lua_State* L) {
     uint32_t index = static_cast<uint32_t>(lua_tointeger(L, 2)) - 1;
     SpellRec spell;
 
-    if (index >= CGSpellBook::m_companions[type].m_count || !g_spellDB.GetRecord(CGSpellBook::m_companions[type].m_data[index], &spell)) {
-        return 0;
-    }
-
-    bool flying = false;
-
-    for (int32_t aura : spell.m_effectAura) {
-        flying |= aura == 207; // SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED
-    }
-
-    if (Spell_C_IsUsableAction(ClntObjMgrGetActivePlayerObj(), &spell, WOWGUID{ 0 }, nullptr, false)) {
+    if (index < CGSpellBook::m_companions[type].m_count && g_spellDB.GetRecord(CGSpellBook::m_companions[type].m_data[index], &spell)
+        && Spell_C_IsUsableAction(ClntObjMgrGetActivePlayerObj(), &spell, WOWGUID{ 0 }, nullptr, false)) {
         lua_pushnumber(L, 1.0);
     } else {
         lua_pushnil(L);
     }
 
-    if (flying) {
-        lua_pushnumber(L, 1.0);
+    return 1;
+}
+
+// Centurion: GetRandomFavoriteMount() returns the spell SummonMount() would cast: a random favorite
+// that can be used here, else any mount that can.
+static int32_t Script_GetRandomFavoriteMount(lua_State* L) {
+    lua_pushnumber(L, CGSpellBook::PickRandomMount());
+    return 1;
+}
+
+// Centurion: SummonMount([spellID]) mounts up, or gets off when that mount (without a spell: any
+// mount) is out. Without a spell it takes a random favorite. Returns nil when there is no such mount.
+// CastSpell refuses tainted Lua, and the favorites come from SavedVariables, which taint whoever
+// reads them. Like retail's C_MountJournal.SummonByID this is open to any caller: it can only mount.
+static int32_t Script_SummonMount(lua_State* L) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    int32_t wanted = lua_isnumber(L, 1) ? lua_tointeger(L, 1) : 0;
+
+    if (!player || (wanted && CGSpellBook::FindCompanionSlotByID(wanted, 1) < 0)) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    const char* taint = lua_tainted;
+    lua_tainted = nullptr;
+    int32_t spellId = 0;
+    bool dismounted = false;
+
+    for (uint32_t i = 0; i < CGSpellBook::m_companions[1].m_count && !dismounted; i++) {
+        SpellRec spell;
+
+        if ((!wanted || CGSpellBook::m_companions[1].m_data[i] == wanted) && g_spellDB.GetRecord(CGSpellBook::m_companions[1].m_data[i], &spell)
+            && Spell_C_IsActiveSpell(&spell, player)) {
+            Spell_C_CancelAura(&spell, player, -1);
+            dismounted = true;
+        }
+    }
+
+    // On a mount that is not in the list, such as one from an item.
+    if (!dismounted && !wanted && player->m_mountDisplayId > 0 && !(player->m_clientFlags & 0x10000000)) {
+        player->Dismount();
+        dismounted = true;
+    }
+
+    if (!dismounted) {
+        spellId = wanted ? wanted : CGSpellBook::PickRandomMount();
+
+        if (spellId) {
+            Spell_C::CastSpell(spellId, nullptr, WOWGUID{ 0 }, false);
+        }
+    }
+
+    lua_tainted = taint;
+
+    if (dismounted || spellId) {
+        lua_pushnumber(L, spellId);
     } else {
         lua_pushnil(L);
     }
 
-    return 2;
+    return 1;
 }
 
 // Centurion: SetFavoriteMounts({ [spellID] = true, ... }) replaces the favorites.
@@ -1367,6 +1411,8 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "FindSpellBookSlotByID", &Script_FindSpellBookSlotByID },
     { "SummonRandomCritter", &Script_SummonRandomCritter },
     { "GetCompanionUsable", &Script_GetCompanionUsable },
+    { "GetRandomFavoriteMount", &Script_GetRandomFavoriteMount },
+    { "SummonMount", &Script_SummonMount },
     { "SetFavoriteMounts", &Script_SetFavoriteMounts },
 };
 
