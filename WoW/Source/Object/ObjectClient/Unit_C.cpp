@@ -5,6 +5,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/UnitLoose.h"
+#include "WoW/Source/Object/ObjectClient/UnitMountFlip.h"
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -4564,14 +4565,16 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
             const uint32_t flip = JumpFlipVariation(*this->GetObjectModel());
             if (flip != 0xFFFFFFFF) {
                 constexpr uint32_t nightElf = 4;
-                const auto chance = this->m_unit->m_unitFieldBytes0[2] == 1 ? 50 : 25;
-                if (wyvern || rand() % 100 < chance) {
+                if (wyvern || UnitMountFlip::Roll(*this)) {
                     variation = flip;
                 } else if (this->m_unit->m_unitFieldBytes0[0] == nightElf) {
                     variation = 0;
                 }
             }
         }
+    } else if (animId == ANIM_JUMP_START && this->m_mountModel && this->HasAuraBySpellId(CenturionMovement::AcrobaticsAura) &&
+        UnitMountFlip::Roll(*this)) {
+        UnitMountFlip::Start(*this);
     }
 
     M2SequenceInfo info;
@@ -8324,6 +8327,11 @@ C3Vector CGUnit_C::GetNamePosition() const {
         return this->m_worldModel->m_ragdoll->Label();
     }
 
+    C3Vector steady;
+    if (UnitMountFlip::NamePosition(*this, steady)) {
+        return steady;
+    }
+
     if (this->m_worldModel->IsLoaded(0, 0)) {
         if (this->m_mountDisplayId > 0 && !(this->m_clientFlags & 0x10000000) && this->m_worldModel->HasAttachment(29)) {
             return this->m_worldModel->GetAttachmentPosition(29);
@@ -9358,6 +9366,7 @@ void CGUnit_C::UpdateWorldTransform(float elapsed) {
         float scale = this->GetTrueScale();
         float facing = this->GetRenderFacing();
         model->SetWorldTransform(this->GetPosition(), facing, scale, this->m_groundNormal, 0xFFFFFFFF);
+        UnitMountFlip::Apply(*this, elapsed);
     }
 }
 
