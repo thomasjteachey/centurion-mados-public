@@ -300,6 +300,24 @@ int32_t Script_Emote(lua_State* L) {
     return 0;
 }
 
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+// Self-test harness. MadosQAVictoryPodium(x, y, z, facing): a podium without anything on it there, on the map the player
+// is on, to look at a spot; without arguments: it goes again.
+int32_t Script_QaVictoryPodium(lua_State* L) {
+    TakeDown();
+    s_scene = Scene();
+    s_wanted = lua_isnumber(L, 4) != 0;
+
+    if (s_wanted) {
+        s_scene.spot = C3Vector(static_cast<float>(lua_tonumber(L, 1)), static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)));
+        s_scene.facing = static_cast<float>(lua_tonumber(L, 4));
+        s_scene.places.resize(1);
+    }
+
+    return 0;
+}
+#endif
+
 }
 
 void Read(CDataStore* msg, bool matchOver) {
@@ -457,6 +475,9 @@ void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("CenturionPodium_SetView", &Script_SetView);
     FrameScript_RegisterFunction("CenturionPodium_GetAnchor", &Script_GetAnchor);
     FrameScript_RegisterFunction("CenturionPodium_Emote", &Script_Emote);
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_RegisterFunction("MadosQAVictoryPodium", &Script_QaVictoryPodium);
+#endif
 }
 
 void UnregisterScriptFunctions() {
@@ -467,5 +488,8 @@ void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("CenturionPodium_SetView");
     FrameScript_UnregisterFunction("CenturionPodium_GetAnchor");
     FrameScript_UnregisterFunction("CenturionPodium_Emote");
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_UnregisterFunction("MadosQAVictoryPodium");
+#endif
 }
 }
