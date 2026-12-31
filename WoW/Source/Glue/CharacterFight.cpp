@@ -145,10 +145,12 @@ struct Missile {
     float scale;
     int32_t target;
     float left;                             // seconds until it is there
+    float patience;                         // how long it waits for its model
 };
 
 Fighter s_fighters[FIGHTERS];
 std::vector<Missile> s_missiles;
+CM2Model* s_quiver[2];                      // an arrow and a bullet that stay loaded: a shot is over sooner than one is read
 CharacterFightScene::Thing s_banner;
 CVar* s_fieldOption;                        // 0 = any, 1 to 3 = one kind, from 10 on a certain field (for the self-test)
 C3Vector s_overlook;                         // for the self-test: how far, from where (off the first team's side) and how high
@@ -188,6 +190,7 @@ struct Tally {
     int32_t thrown;         // spells that fly
     int32_t shots;          // of bows, crossbows and guns, with what the quiver holds
     int32_t bare;           // of these, those without anything to be seen
+    int32_t late;           // whose model never came
     float time;
 };
 
@@ -691,8 +694,15 @@ bool StaysBehind(int32_t slot) {
     }
 }
 
+CM2Model* Ammunition(const Fighter& fighter);
+
 void ComeIn(int32_t slot, bool first) {
     Fighter& fighter = s_fighters[slot];
+
+    if (Shoots(fighter) && !s_quiver[fighter.body.bullets]) {
+        s_quiver[fighter.body.bullets] = Ammunition(fighter);
+    }
+
     const int32_t team = TeamOf(slot);
     const int32_t number = slot % TEAM_MOST;
     const int32_t classID = fighter.info.m_classID;
@@ -824,10 +834,24 @@ void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
     missile.thing = spell.missile ? CharacterFightScene::Add(spell.missile) : CharacterFightScene::Thing{Ammunition(fighter), nullptr};
     missile.scale = spell.missile ? spell.missileScale : 1.0f;
     missile.at = Chest(fighter);
-    missile.at.x += std::cos(fighter.facing) * 0.8f;
-    missile.at.y += std::sin(fighter.facing) * 0.8f;
+    float ahead = 0.8f;
+
+    // Out of the weapon, not out of the chest: from behind, the body would hide it.
+    if (const uint32_t hand = fighter.body.hold == HOLD_BOW ? 2 : 1; Shoots(fighter) && !fighter.turned && Model(fighter)->IsLoaded(0, 0) && Model(fighter)->HasAttachment(hand)) {
+        const C44Matrix held = Model(fighter)->GetAttachmentWorldTransform(hand);
+        const C3Vector at(held.d0, held.d1, held.d2);
+
+        if ((at - missile.at).SquaredMag() < 9.0f) {
+            missile.at = at;
+            ahead = 0.5f;
+        }
+    }
+
+    missile.at.x += std::cos(fighter.facing) * ahead;
+    missile.at.y += std::sin(fighter.facing) * ahead;
     missile.target = target;
     missile.left = seconds;
+    missile.patience = 0.6f;
 
     s_tally.thrown += spell.missile != nullptr;
     s_tally.shots += !spell.missile;
@@ -841,6 +865,14 @@ void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
 void Fly(float elapsed) {
     for (size_t i = s_missiles.size(); i-- > 0;) {
         Missile& missile = s_missiles[i];
+
+        // It sets out when its model is there; else it would have arrived before it could be seen.
+        if (missile.patience > 0.0f && !missile.thing.model->IsLoaded(0, 0)) {
+            missile.patience -= elapsed;
+            s_tally.late += missile.patience <= 0.0f;
+            continue;
+        }
+
         const float part = elapsed / std::max(0.001f, missile.left);
         missile.left -= elapsed;
         const bool lost = missile.target < 0 || missile.left <= 0.0f || !InField(missile.target);
@@ -1998,8 +2030,8 @@ const char* CharacterFight::Report() {
         }
     }
 
-    length += std::snprintf(text + length, sizeof(text) - length, ", thrown %d, shots %d, bare %d, flying %d, loaded %d, seen %d (%s)",
-        s_tally.thrown, s_tally.shots, s_tally.bare, static_cast<int32_t>(s_missiles.size()), loaded, seen, flying);
+    length += std::snprintf(text + length, sizeof(text) - length, ", thrown %d, shots %d, bare %d, late %d, flying %d, loaded %d, seen %d (%s)",
+        s_tally.thrown, s_tally.shots, s_tally.bare, s_tally.late, static_cast<int32_t>(s_missiles.size()), loaded, seen, flying);
 
     if (s_watched >= 0 && PlayerbotFight::There(s_watched)) {
         length += std::snprintf(text + length, sizeof(text) - length, ", watched %s %.0f%%: %.80s", PlayerbotFight::TreeOf(s_watched), 100.0f * s_fighters[s_watched].state.health, PlayerbotFight::Thought(s_watched));
@@ -2028,6 +2060,13 @@ void CharacterFight::Stop() {
     }
 
     s_missiles.clear();
+
+    for (CM2Model*& kept : s_quiver) {
+        if (kept) {
+            kept->Release();
+            kept = nullptr;
+        }
+    }
 
     for (int32_t slot = 0; slot < FIGHTERS; slot++) {
         Dismiss(slot);
