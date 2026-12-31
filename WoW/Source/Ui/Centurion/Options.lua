@@ -5,6 +5,7 @@
 --   Centurion          Edit Mode; WoW Forever style windows; what is drawn in the world
 --     Combat           timers and meters for a fight: swing timer, Auto Shot; how hits feel; kill cam
 --                      (the Cooldown Manager and Damage Meter switches belong here too)
+--     Battlegrounds    what a match brings with it: its music, Play of the Game, the victory podium
 --     Unit Frames      what is drawn on unit frames: combo points, diminishing returns icons
 --     Graphics         the HD packs and the HD interface switches
 --     Sprays           CenturionSprays.lua, on a realm that has them (it joins the list after login)
@@ -486,6 +487,12 @@ do
         function(value) SetCVar("crunch", format("%.2f", value / 100)) end)
     slider.tooltipText = "How heavy critical hits for more than 1000 feel: a melee hit stands still for an instant, one you deal or take nudges the camera, and metal on metal sparks. The more damage, the heavier."
 end
+
+-- ------------------------------------------------------------------ Battlegrounds
+-- match: CenturionMatchMusic.lua, CenturionPlayOfTheGame.lua, CenturionVictoryPodium.lua.
+local match = O.Page("CenturionMatchOptionsPanel", "Battlegrounds", 15,
+    "What battlegrounds and arenas bring with them.")
+O.Slots(match, { "match" })
 
 -- ------------------------------------------------------------------ Unit Frames
 -- comboPoints: ComboPoints.lua. diminish: CENTURION_Options.lua (the Diminish module).

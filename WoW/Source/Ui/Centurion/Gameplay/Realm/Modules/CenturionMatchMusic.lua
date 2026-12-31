@@ -289,7 +289,7 @@ frame:RegisterEvent("PLAYER_LEAVING_WORLD");
 -- Interface > Centurion. The section is shared with whatever else belongs to a match.
 ------------------------------------------------------------------------------------------------
 if ( CenturionOptions ) then
-	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
+	local section = CenturionOptions.Section(CenturionMatchOptionsPanel, "match");
 	section:CVarCheck("CenturionMatchMusicCheck", "matchMusic", "Match music",
 		"In battlegrounds and arenas the music picks up when your side carries the flag or the score is close, and again when one side is about to win. It plays at your Music volume, and not at all with Music turned off.");
 end

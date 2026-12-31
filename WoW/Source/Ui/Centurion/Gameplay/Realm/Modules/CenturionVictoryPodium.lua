@@ -376,7 +376,7 @@ watcher:SetScript("OnUpdate", function()
 end);
 
 if ( CenturionOptions ) then
-	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
+	local section = CenturionOptions.Section(CenturionMatchOptionsPanel, "match");
 	section:CVarCheck("CenturionVictoryPodiumCheck", "victoryPodium", "Victory podium",
 		"When a battleground or arena ends, see the three best players of the winning side on a podium before the final scores. You can skip it at any time.",
 		function()
