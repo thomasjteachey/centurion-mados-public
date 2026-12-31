@@ -4,6 +4,7 @@ if not CenturionOptions then return end;
 
 local LEFT_WIDTH, RIGHT_WIDTH, HEIGHT = 398, 233, 488;
 local ROW_WIDTH, ROW_HEIGHT = 193, 22;
+local WILDFORGED_ROWS = 11;		-- as many as BCS.Wildforged.Rows() can give
 local TOP_CONTROL_Y = -16;
 local SIDEBAR_TAB_SIZE = 42;
 local MODE_TAB_WIDTH = 55;
@@ -220,6 +221,8 @@ local function RefreshStats()
 	if CENTURION_FOREVER_ITEM_STATS and spell[4].tooltip2 then
 		critDetail = critDetail.."\n"..spell[4].tooltip2;
 	end
+	local critNote = BCS.Wildforged.CritNote();
+	if critNote then critDetail = critDetail.."\n"..critNote; end
 	local isCaster = class == "MAGE" or class == "PRIEST" or class == "WARLOCK";
 	local hitCap = isHunter and ranged[4].tooltip2 or isCaster and spell[3].tooltip2 or melee[4].tooltip2;
 	SetStat(meters.hit, "Hit Chance", isHunter and rangedHit or isCaster and spellHit or meleeHit,
@@ -306,6 +309,13 @@ local function RefreshStats()
 			SetStat(row, _G["RESISTANCE"..school.."_NAME"], resistance, BCS:ResistanceDetail(resistance));
 			add(row, resistance > 0);
 		end
+	end
+	local wildforged = BCS.Wildforged.Rows();
+	ShowWhen(meters.Wildforged, #wildforged > 0);
+	if #wildforged > 0 then category("Wildforged"); end
+	for i, row in ipairs(rows.wildforged) do
+		BCS.Wildforged.SetRow(row, wildforged[i]);
+		add(row, wildforged[i] ~= nil);
 	end
 	SetSizeAndScroll(y + 6);
 end
@@ -567,6 +577,10 @@ local function CreateStats()
 			rows[group][i] = MakeStat(statContent, "CenturionForever"..group..i);
 		end
 	end
+	rows.wildforged = {};
+	for i = 1, WILDFORGED_ROWS do
+		rows.wildforged[i] = MakeStat(statContent, "CenturionForeverWildforged"..i);
+	end
 	meters = {};
 	if CENTURION_FOREVER_ITEM_STATS then
 		for school = 2, 6 do
@@ -576,7 +590,7 @@ local function CreateStats()
 	for _, key in ipairs({ "health", "power", "offhand", "hit", "crit", "haste", "expertise", "armorPen" }) do
 		meters[key] = MakeStat(statContent, "CenturionForeverStat"..key);
 	end
-	for _, name in ipairs({ "General", "Attributes", "Weapons", "Modifiers", "Defense" }) do
+	for _, name in ipairs({ "General", "Attributes", "Weapons", "Modifiers", "Defense", "Wildforged" }) do
 		meters[name] = Heading(statContent, name);
 	end
 	sidebar.fade = Sprite(sidebar, "StatFade", "OVERLAY", ROW_WIDTH, 24, "BOTTOMLEFT", 13, 16);
