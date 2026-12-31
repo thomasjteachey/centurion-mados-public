@@ -875,7 +875,7 @@ do
     section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits (restart required)")
 
     -- SillyGraphics.cpp
-    section = O.Section(graphics, "silly", "Silly graphics")
+    section = O.Section(graphics, "silly", "Filters")
     local silly = section:DropDown("CenturionSillyGraphicsDropDown", 130, {
         { "0", "Off" },
         { "1", "PlayStation 1" },
