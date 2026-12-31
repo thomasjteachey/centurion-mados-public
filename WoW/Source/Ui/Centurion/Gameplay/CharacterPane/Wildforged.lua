@@ -1,4 +1,4 @@
--- What the Wildforged gear you wear adds up to, for the character window: a "Wildforged" entry in the stock window's stat
+-- What the Wildforged gear you wear adds up to, for the character window, and nothing at all without such gear: a "Wildforged" entry in the stock window's stat
 -- dropdowns, the rows of the section with that name in the Forever window (ExpandedCharacterPane.lua), and a line in the
 -- tooltips of the stats that count the gear already (attributes, critical strikes, dodge and so on).
 -- The numbers come from the client's GetWildforgedBonuses(), which adds the gear up the way the realm does.
@@ -82,7 +82,7 @@ end
 
 -- Fills a stat row of either window; nil empties it.
 function W.SetRow(frame, row, short)
-	_G[frame:GetName().."Label"]:SetText(row and (short and row.short or row.label)..(row.value ~= "" and ":" or "") or "");
+	_G[frame:GetName().."Label"]:SetText(row and (short and row.short or row.label)..":" or "");
 	_G[frame:GetName().."StatText"]:SetText(row and (short and row.shortValue or row.value) or "");
 	frame.tooltip = row and Title(row.label, row.value) or nil;
 	frame.tooltip2 = row and row.detail or nil;
@@ -98,11 +98,32 @@ function W.CritNote()
 	return #notes > 0 and GEAR..table.concat(notes, ", ") or nil;
 end
 
-local function SetCategory(prefix)
-	local list = W.Rows();
-	if #list == 0 then
-		table.insert(list, { short = "None worn", label = "Wildforged", value = "", shortValue = "", detail = "Bonuses of the Wildforged gear you wear that no other stat shows." });
+-- What the stock window shows in place of the category while there is nothing to show in it. The player's choice is kept.
+local function Instead(prefix)
+	if prefix ~= "PlayerStatFrameRight" then return "PLAYERSTAT_BASE_STATS"; end
+	local _, class = UnitClass("player");
+	if class == "HUNTER" then return "PLAYERSTAT_RANGED_COMBAT"; end
+	local caster = class == "MAGE" or class == "PRIEST" or class == "WARLOCK" or class == "DRUID";
+	return caster and "PLAYERSTAT_SPELL_COMBAT" or "PLAYERSTAT_MELEE_COMBAT";
+end
+
+-- The dropdowns offer the category only while the gear worn has something for it.
+local function Offer()
+	local options, wanted, at = PLAYERSTAT_DROPDOWN_OPTIONS, #W.Rows() > 0;
+	for i, option in ipairs(options) do if option == CATEGORY then at = i; end end
+	if wanted and not at then table.insert(options, CATEGORY); elseif at and not wanted then table.remove(options, at); end
+	for _, side in ipairs({ "Left", "Right" }) do
+		if GetCVar("playerStat"..side.."Dropdown") == CATEGORY then
+			local prefix = "PlayerStatFrame"..side;
+			UIDropDownMenu_SetText(_G[prefix.."DropDown"], _G[wanted and CATEGORY or Instead(prefix)]);
+		end
 	end
+	return wanted;
+end
+
+local function SetCategory(prefix)
+	if not Offer() then return UpdatePaperdollStats(prefix, Instead(prefix)); end
+	local list = W.Rows();
 	-- More than fit: the last row names the others in its tooltip.
 	if #list > SLOTS then
 		local rest = {};
@@ -158,7 +179,10 @@ end);
 -- Eternity has no Wildforged gear.
 if not CENTURION_FOREVER_ITEM_STATS then
 	PLAYERSTAT_WILDFORGED = "Wildforged";
-	table.insert(PLAYERSTAT_DROPDOWN_OPTIONS, CATEGORY);
+	hooksecurefunc("PaperDollFrame_UpdateStats", Offer);
+	-- These name the player's choice again when they show, before or after the stats are filled.
+	PlayerStatFrameLeftDropDown:HookScript("OnShow", Offer);
+	PlayerStatFrameRightDropDown:HookScript("OnShow", Offer);
 end
 
 -- Most of these bonuses change nothing else the window listens to. An orb changes a piece without taking it off.
