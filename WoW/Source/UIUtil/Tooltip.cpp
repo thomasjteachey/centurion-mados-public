@@ -4164,6 +4164,12 @@ static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32
 
     const CImVector* nameColor = destroyGem ? &grayColor : reinterpret_cast<const CImVector*>(&quality);
     tooltip->AddLine(name, nullptr, *nameColor, *nameColor, 0);
+
+    // Centurion: what this gear is called, in the shade of its rarity
+    if (RolledGear::IsRolled(itemId)) {
+        tooltip->AddLine(RolledGear::GEAR_NAME, nullptr, *nameColor, *nameColor, 0);
+    }
+
     CVar* colorblindMode = CVar::Lookup("colorblindMode");
 
     if (colorblindMode && colorblindMode->m_intValue) {
