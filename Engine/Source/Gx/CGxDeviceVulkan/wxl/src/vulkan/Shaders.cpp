@@ -16,6 +16,7 @@
 
 #include "vulkan/Shaders.hpp"
 #include "vulkan/TerrainLayers.hpp"
+#include "vulkan/BattleWear.hpp"
 
 #include "common/ModulePath.hpp"
 #include "vulkan/Context.hpp"
@@ -194,7 +195,8 @@ namespace
      * @param string relative : the file under the extension's folder, with "shaders\\" prefixed
      * @return VkShaderModule module : VK_NULL_HANDLE on any refusal, each logged once per key
      */
-    VkShaderModule Load(const char* key, const char* relative, bool extendedTerrain = false)
+    VkShaderModule Load(const char* key, const char* relative, bool extendedTerrain = false,
+                        bool (*patch)(std::vector<uint32_t>&) = nullptr)
     {
         if (Entry* e = Find(key)) return e->module; // VK_NULL_HANDLE when it failed before
 
@@ -273,6 +275,11 @@ namespace
         if (extendedTerrain && !wxlvk::vk::terrain::Extend(words))
         {
             wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: unsupported extended terrain shader %s", key);
+            return VK_NULL_HANDLE;
+        }
+        if (patch && !patch(words))
+        {
+            wxl::ScriptMgr::Log(WXL_LOG_DEBUG, "vulkan: shaders: no battle wear on \"%s\", drawn clean", key);
             return VK_NULL_HANDLE;
         }
         VkShaderModuleCreateInfo info = {};
@@ -377,5 +384,14 @@ namespace wxlvk::vk::shaders
         char key[kMaxName + 1];
         std::snprintf(key, sizeof key, "mcl8:%s", path);
         return Load(key, relative, true);
+    }
+
+    VkShaderModule GetWornPath(const char* path, bool pixel)
+    {
+        if (!s.ready || !path || !*path || std::strlen(path) + 5 > kMaxName) return VK_NULL_HANDLE;
+        char relative[8 + kMaxName + 1], key[kMaxName + 1];
+        std::snprintf(relative, sizeof relative, "shaders\\%s", path);
+        std::snprintf(key, sizeof key, "wear:%s", path);
+        return Load(key, relative, false, pixel ? &wxlvk::vk::wear::PatchPixel : &wxlvk::vk::wear::PatchVertex);
     }
 }

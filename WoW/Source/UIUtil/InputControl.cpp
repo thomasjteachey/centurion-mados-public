@@ -1,4 +1,5 @@
 #include <cmath>
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include <cstdint>
 #include <new>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -870,6 +871,11 @@ int32_t CGInputControl::SetControlBit(uint32_t bit, uint32_t time) {
     int32_t wasMouseTurn = (flags & 0x2000001) && (flags & 0x300);
 
     this->m_flags = flags | bit;
+
+    // Claude KILLCAM: any new step, turn, jump or autorun. A key held since before the death is no new one.
+    if ((bit & 0x73F0) || (!wasBothButtons && (this->m_flags & 0x3) == 0x3)) {
+        KillCam::OnMove();
+    }
 
     if (!wasLooking && (this->m_flags & 0x6000003)) {
         this->m_dragAccumX = 0.0f;

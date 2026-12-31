@@ -9,6 +9,7 @@
 // Claude RAGDOLL: see M2Ragdoll.h.
 
 uint32_t CM2Ragdoll::s_active = 0;
+uint32_t CM2Ragdoll::s_frameRays = CM2Ragdoll::kFrameRays;
 
 namespace {
 
@@ -18,7 +19,9 @@ constexpr float kMinShare = 0.004f;        // a bone carrying less of the mesh t
 constexpr float kRootShare = 0.02f;
 constexpr float kCarrySpeed = 0.6f;        // yd/s: the anchor moving faster than this carries the body with it
 constexpr float kCalmSpeedSq = 0.02f;      // (yd/s)^2
-constexpr uint32_t kGroundBudget = 12;     // ground rays a frame once the body is made
+constexpr uint32_t kGroundBudget = 12;     // ground rays a frame for one body, where all of them together leave it so many
+constexpr uint32_t kLeastRays = 6;         // and at least this many: fewer, and limbs stretch on a hillside
+constexpr float kUnseen = 1.0e4f;          // yd off: "the ground was looked up over there" has it looked up again
 constexpr float kMaxSize = 12.0f;          // yd: anything bigger falls by its own animation
 constexpr float kLaunchShare = 0.8f;       // a blow sends the whole body off, not only the hips: this much of the unit's speed
 constexpr float kSlideSpeed = 6.0f;         // yd/s: a body lands no faster than this, or its limbs outrun the hips
@@ -29,6 +32,7 @@ constexpr float kHipFold = -0.17f;         // and between the trunk and a leg (1
 constexpr float kHoldTime = 1.0f;          // s the joints keep their full pull back to the start pose
 constexpr float kLabelPull = 8.0f;          // 1/s: how fast the name goes to its place over the body
 constexpr float kSlackTime = 1.5f;         // s over which that pull then fades to nothing
+constexpr float kShovedAge = 7.0f;         // s: a body at rest that is shoved goes on from this age
 
 float Dot(const C3Vector& a, const C3Vector& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -70,6 +74,10 @@ bool MakeFrame(const C3Vector& a, const C3Vector& b, C3Vector* frame) {
 
 C3Vector CM2Ragdoll::Rot::Apply(const C3Vector& v) const {
     return this->r[0] * v.x + this->r[1] * v.y + this->r[2] * v.z;
+}
+
+void CM2Ragdoll::SetFrameRays(uint32_t rays) {
+    s_frameRays = rays;
 }
 
 uint32_t CM2Ragdoll::ActiveCount() {
@@ -589,10 +597,17 @@ CM2Ragdoll* CM2Ragdoll::Create(CM2Model* model, const M2RagdollParams& params) {
 
     rag->m_time = step;
     rag->m_groundCursor = 0;
-    rag->RefreshGround(rag->m_anchor);
 
-    for (uint32_t i = 0; i < rag->m_particles.size() / kGroundBudget; i++) {
-        rag->RefreshGround(rag->m_anchor);
+    // It still stands, on the ground its unit is on: what lies under the rest of it is looked up as it falls, and not
+    // for a whole crowd at once.
+    for (Particle& particle : rag->m_particles) {
+        particle.groundX = particle.pos.x + kUnseen;
+        particle.groundY = particle.pos.y;
+        particle.groundZ = rag->m_anchor.z;
+        particle.groundSlopeX = 0.0f;
+        particle.groundSlopeY = 0.0f;
+        particle.groundFound = false;
+        particle.groundValid = true;
     }
 
     s_active++;
@@ -605,7 +620,7 @@ void CM2Ragdoll::RefreshGround(const C3Vector& anchor) {
     const float up = std::clamp(0.75f * this->m_size, 0.45f, 1.5f);
     const float stepUp = std::clamp(0.12f * this->m_size, 0.15f, 0.4f);
     const uint32_t count = static_cast<uint32_t>(this->m_particles.size());
-    uint32_t budget = kGroundBudget;
+    uint32_t budget = std::clamp(s_frameRays / std::max(s_active, 1u), kLeastRays, kGroundBudget);
 
     for (uint32_t i = 0; i < count && budget; i++) {
         Particle& particle = this->m_particles[(this->m_groundCursor + i) % count];
@@ -723,6 +738,41 @@ void CM2Ragdoll::Solve(float soft) {
         C3Vector move = delta * (error / (length * (a.invMass + b.invMass)));
         a.pos += move * a.invMass;
         b.pos -= move * b.invMass;
+    }
+}
+
+// Claude LOOSE
+void CM2Ragdoll::Shove(const C3Vector& from, float speed) {
+    if (!Finite(from) || !(speed > 0.0f)) {
+        return;
+    }
+
+    if (this->m_asleep) {
+        this->m_asleep = false;
+        s_active++;
+        this->m_age = kShovedAge;       // slack joints, and a few seconds to come to rest again
+    }
+
+    // Awake and nearly out of time: the same few seconds, or it is put to rest while it is in the air.
+    this->m_age = std::min(this->m_age, kShovedAge);
+
+    this->m_calm = 0;
+    this->m_still = 0;
+    this->m_window = 0.0f;
+    const C3Vector& hips = this->m_particles[0].pos;
+    C3Vector away(hips.x - from.x, hips.y - from.y, 0.0f);
+
+    if (!Unit(away, away)) {
+        away = C3Vector(0.0f, 0.0f, 0.0f);      // right under it: straight up
+    }
+
+    const float distance = hypotf(hips.x - from.x, hips.y - from.y);
+
+    for (Particle& particle : this->m_particles) {
+        // The side towards the explosion gets the most, so the body turns over.
+        const float share = std::clamp(1.0f + 0.35f * (distance - hypotf(particle.pos.x - from.x, particle.pos.y - from.y)) / this->m_size, 0.65f, 1.35f);
+        particle.prev -= (away * 0.6f + C3Vector(0.0f, 0.0f, 0.75f)) * (speed * share * this->m_time);
+        particle.mark = particle.pos;
     }
 }
 
@@ -904,6 +954,18 @@ void CM2Ragdoll::Step(float dt, const C3Vector& anchor) {
         this->m_asleep = true;
         s_active -= s_active ? 1 : 0;
     }
+}
+
+void CM2Ragdoll::Suspend() {
+    if (!this->m_asleep) {
+        this->m_asleep = true;
+        this->m_suspended = true;
+        s_active -= s_active ? 1 : 0;
+    }
+}
+
+bool CM2Ragdoll::Suspended() const {
+    return this->m_suspended;
 }
 
 void CM2Ragdoll::WritePose() {

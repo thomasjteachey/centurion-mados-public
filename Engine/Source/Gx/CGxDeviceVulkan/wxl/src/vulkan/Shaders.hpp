@@ -66,4 +66,13 @@ namespace wxlvk::vk::shaders
      * @return VkShaderModule module : as Get()
      */
     VkShaderModule GetPath(const char* relative, bool extendedTerrain = false);
+
+    /**
+     * Claude WEAR: the same module with battle wear in it (vulkan/BattleWear.hpp), cached beside the plain one.
+     *
+     * @param string relative : as GetPath
+     * @param bool pixel : a pixel module, else a vertex module
+     * @return VkShaderModule module : VK_NULL_HANDLE also when the module is not one the patch knows
+     */
+    VkShaderModule GetWornPath(const char* relative, bool pixel);
 }
