@@ -166,6 +166,7 @@
 #include "WoW/Source/UIUtil/PortraitButton.h"
 #include "WoW/Source/UIUtil/Tooltip.h"
 #include "WoW/Source/WorldClient/Sprays.h"
+#include "WoW/Source/WorldClient/GearPainting.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/WowServices/RealmConnection.h"
 #include "WoW/Source/WowServices/WDataStore.h"
@@ -6579,6 +6580,7 @@ void LoadScriptFunctions() {
     DamageMeter::RegisterScriptFunctions();
     VictoryPodium::RegisterScriptFunctions(); // Centurion: victory podium
     Sprays::RegisterScriptFunctions(); // Sprays
+    GearPainting::RegisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::RegisterScriptFunctions();
     CenturionWarFog::RegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
@@ -6673,6 +6675,7 @@ void UnloadScriptFunctions() {
     DamageMeter::UnregisterScriptFunctions();
     VictoryPodium::UnregisterScriptFunctions(); // Centurion: victory podium
     Sprays::UnregisterScriptFunctions(); // Sprays
+    GearPainting::UnregisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::UnregisterScriptFunctions();
     CenturionWarFog::UnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();

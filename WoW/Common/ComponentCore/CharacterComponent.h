@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include "Engine/Source/BLPFile/Types.h"
 #include "Engine/Source/Gx/Types.h"
 #include "Engine/Source/Services/Types.h"
@@ -11,6 +12,8 @@
 #include "Engine/Source/Tempest/C2iVector.h"
 #include "WoW/Common/ComponentCore/Types.h"
 #include "WoW/Source/Glue/ComponentData.h"
+
+namespace GearPaint { class Canvas; }
 
 class CCharacterComponent;
 class CComponentMipBits;
@@ -63,6 +66,9 @@ class CComponentRequest {
     /* 0100 */ TSLink<CComponentRequest> m_link;
     // Snapshot the face before handing the request to the component worker.
     uint32_t m_eyeRace, m_eyeSex, m_eyeColor;
+    // Gear paint: the picture, and the layers that are underwear and not armor.
+    std::shared_ptr<const GearPaint::Canvas> m_paint;
+    void* m_underwear [2];
 
     void AddLayer(uint8_t section, void* texture);
     void DestroyCachedTextures();
@@ -160,6 +166,7 @@ class CCharacterComponent {
     /* 0458 */ uint32_t m_handItemDisplayID [3];
     /* 0464 */ int32_t m_itemSlotForAttachSlot [50];
     /* 052C */ CComponentRequest* m_request;
+    std::shared_ptr<const GearPaint::Canvas> m_paint; // Gear paint
 
     CCharacterComponent();
     ~CCharacterComponent();
@@ -204,7 +211,9 @@ class CCharacterComponent {
     void* LoadItemComponentTexture(const ItemDisplayInfoRec* displayRec, COMPONENT_SECTIONS section);
     void Prep();
     void PrepSections();
+    void PaintSection(COMPONENT_SECTIONS section); // Gear paint
     void ProcessFinishedRequest();
+    void SetPaint(const std::shared_ptr<const GearPaint::Canvas>& paint); // Gear paint
     void RemoveItem(ITEM_SLOT itemSlot);
     void RemoveItemBySlot(INVENTORY_SLOTS invSlot);
     void RemoveItemByType(INVENTORY_TYPES invType);
