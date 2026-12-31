@@ -115,7 +115,7 @@ namespace wxlvk::native::render::detail
         const size_t oldest = offsetof(WXL_VkRenderPassDesc, MidPass);
         if (point >= WXL_VK_POINT_COUNT || point == WXL_VK_POINT_BEFORE_UI || point == WXL_VK_POINT_AFTER_LIQUIDS || point == WXL_VK_POINT_BEFORE_LIQUIDS
             || point == WXL_VK_POINT_AFTER_WORLD_BEFORE_SPELLS || point == WXL_VK_POINT_AFTER_WORLD_GRADE
-            || point == WXL_VK_POINT_AFTER_WORLD_BLOOM || point == WXL_VK_POINT_AFTER_WORLD_UPSCALE || !desc || desc->structSize < oldest)
+            || point == WXL_VK_POINT_AFTER_WORLD_BLOOM || point == WXL_VK_POINT_AFTER_WORLD_UPSCALE || point == WXL_VK_POINT_AFTER_WORLD_SPELLS || !desc || desc->structSize < oldest)
         {
             wxl::ScriptMgr::Log(WXL_LOG_WARN, "native: render: pass '%s' refused: unknown point %u or an "
                                 "older WXL_VkRenderPassDesc", name ? name : "?", point);

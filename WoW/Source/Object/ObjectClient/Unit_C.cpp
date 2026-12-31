@@ -10179,6 +10179,12 @@ void CGUnit_C::Reenable() {
     CGObject_C::Reenable();
     UnitRagdoll::OnReenable(this); // Claude RAGDOLL
 
+    // A unit that left view before its name came back was skipped by the answer (CreatureQueryCallback finds units in
+    // view only) and nothing asked again: it was "Unknown" for as long as the client kept it.
+    if (!this->m_creatureCacheEntry && this->m_obj->m_type == (TYPEMASK_UNIT | TYPEMASK_OBJECT)) {
+        this->m_creatureCacheEntry = g_creatureDBCache.GetRecord(this->m_obj->m_entryID, this->m_obj->m_guid, &CreatureQueryCallback, nullptr, false);
+    }
+
     if (this->m_nameDesc) {
         PlayerNameDelete(this->m_nameDesc);
     }

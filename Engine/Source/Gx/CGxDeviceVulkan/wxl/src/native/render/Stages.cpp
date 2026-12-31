@@ -30,7 +30,8 @@ namespace wxlvk::native::render::stages
             || (desc->point != WXL_VK_POINT_AFTER_OPAQUE_WORLD && desc->point != WXL_VK_POINT_BEFORE_UI
                 && desc->point != WXL_VK_POINT_AFTER_LIQUIDS && desc->point != WXL_VK_POINT_BEFORE_LIQUIDS
                 && desc->point != WXL_VK_POINT_AFTER_WORLD_BEFORE_SPELLS && desc->point != WXL_VK_POINT_AFTER_WORLD_GRADE
-                && desc->point != WXL_VK_POINT_AFTER_WORLD_BLOOM && desc->point != WXL_VK_POINT_AFTER_WORLD_UPSCALE))
+                && desc->point != WXL_VK_POINT_AFTER_WORLD_BLOOM && desc->point != WXL_VK_POINT_AFTER_WORLD_UPSCALE
+                && desc->point != WXL_VK_POINT_AFTER_WORLD_SPELLS))
         {
             wxl::ScriptMgr::Log(WXL_LOG_WARN, "native: render: stage '%s' refused: a bad description or point",
                                 name ? name : "?");
@@ -59,6 +60,7 @@ namespace wxlvk::native::render::stages
                             : desc->point == WXL_VK_POINT_AFTER_WORLD_GRADE ? "AfterWorldGrade"
                             : desc->point == WXL_VK_POINT_AFTER_WORLD_BLOOM ? "AfterWorldBloom"
                             : desc->point == WXL_VK_POINT_AFTER_WORLD_UPSCALE ? "AfterWorldUpscale"
+                            : desc->point == WXL_VK_POINT_AFTER_WORLD_SPELLS ? "AfterWorldSpells"
                                                                          : "AfterOpaqueWorld",
                             desc->order,
                             (desc->flags & WXL_VK_STAGE_NEEDS_DEPTH) ? ", reads the depth" : "",
