@@ -37,6 +37,7 @@
 #include "WoW/Source/DB/Rec/SpellVisualRec.h"
 #include <cstdio>
 #include <utility>
+#include <vector>
 
 static std::unordered_set<int32_t> s_favoriteMounts;
 
@@ -947,6 +948,45 @@ void CGSpellBook::SetFavoriteMounts(std::unordered_set<int32_t> spells) {
     } else {
         CGSpellBook::UpdateCompanions();
     }
+}
+
+// Centurion: retail's order. A favorite that can be used here, else any mount that can; where flying
+// is allowed a flying mount goes before a ground mount. When none can be used here the first of the
+// list, whose cast then shows the reason. 0 without mounts.
+int32_t CGSpellBook::PickRandomMount() {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    const TSGrowableArray<int32_t>& mounts = CGSpellBook::m_companions[1];
+
+    if (!player || !mounts.m_count) {
+        return 0;
+    }
+
+    const bool flyable = player->IsInFlyableZone(1);
+    std::vector<int32_t> pools[4];
+
+    for (uint32_t i = 0; i < mounts.m_count; i++) {
+        SpellRec spell;
+
+        if (!g_spellDB.GetRecord(mounts.m_data[i], &spell) || !Spell_C_IsUsableAction(player, &spell, WOWGUID{ 0 }, nullptr, false)) {
+            continue;
+        }
+
+        bool flies = false;
+
+        for (int32_t aura : spell.m_effectAura) {
+            flies |= aura == 207; // SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED
+        }
+
+        pools[(s_favoriteMounts.count(spell.m_id) ? 0 : 2) + (flyable && flies ? 0 : 1)].push_back(spell.m_id);
+    }
+
+    for (const std::vector<int32_t>& pool : pools) {
+        if (!pool.empty()) {
+            return pool[rand() % pool.size()];
+        }
+    }
+
+    return mounts.m_data[0];
 }
 
 // VERIFY: 19695381 auto
