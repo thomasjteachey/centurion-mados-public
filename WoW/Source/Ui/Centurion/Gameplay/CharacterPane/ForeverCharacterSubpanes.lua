@@ -144,8 +144,6 @@ function CenturionForeverCreateSubpanes(window, ui)
 	local function UseCompanion(entry)
 		local _, _, spell, _, active = GetCompanionInfo(entry.kind, entry.index);
 		if spell ~= entry.key then Refresh(); return; end
-		-- This window's setting is a saved variable, so CallCompanion may be refused here.
-		if entry.kind == "MOUNT" then SummonMount(spell); return; end
 		if active then DismissCompanion(entry.kind); else CallCompanion(entry.kind, entry.index); end
 	end
 
@@ -574,10 +572,9 @@ function CenturionForeverCreateSubpanes(window, ui)
 		end
 	end, "MENU");
 
-	-- The title bar covers the first 12 units.
-	local random = CenturionMounts.CreateRandomButton(left, 24);
-	random:SetPoint("TOPRIGHT", -20, -14);
-	Label(random, "GameFontNormal", "RIGHT", -31, 0):SetText(random.title);
+	local random = CenturionMounts.CreateRandomButton(left, 30);
+	random:SetPoint("TOPRIGHT", -18, -7);
+	Label(random, "GameFontNormal", "RIGHT", -38, 0):SetText(random.title);
 
 	local honor = CreateFrame("Frame", nil, left);
 	honor:SetAllPoints();

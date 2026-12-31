@@ -37,10 +37,30 @@ function M.SetFavorite(spell, on)
 	SetFavoriteMounts(CENTURION_MOUNT_FAVORITES); -- sorts, then sends COMPANION_UPDATE
 end
 
--- The client picks and casts (SummonMount in SpellBookFrame_Scripts.cpp): it refuses a mount cast
--- from Lua that has read saved variables, and the favorites are one.
+-- Retail's order: a favorite that can be used here, else any mount that can;
+-- where flying is allowed a flying mount goes before a ground mount.
 function M.SummonRandom()
-	if not SummonMount() then Complain("You have no mounts."); end
+	local count = GetNumCompanions("MOUNT");
+	local pools = { {}, {}, {}, {} };
+	for index = 1, count do
+		local _, _, spell, _, active = GetCompanionInfo("MOUNT", index);
+		if active then DismissCompanion("MOUNT"); return; end
+		local usable, flying = GetCompanionUsable("MOUNT", index);
+		if usable then
+			local rank = (M.IsFavorite(spell) and 1 or 3) + (flying and 0 or 1);
+			table.insert(pools[rank], index);
+		end
+	end
+	if IsMounted() then Dismount(); return; end
+	if count == 0 then Complain("You have no mounts."); return; end
+	for _, pool in ipairs(pools) do
+		if #pool > 0 then
+			CallCompanion("MOUNT", pool[math.random(#pool)]);
+			return;
+		end
+	end
+	-- No mount works here: casting one shows the game's own reason.
+	CallCompanion("MOUNT", 1);
 end
 
 local function MacroIcon()
@@ -79,7 +99,10 @@ function M.ShowMenu(spell)
 	CloseDropDownMenus();
 	EasyMenu({
 		{ text = active and BINDING_NAME_DISMOUNT or MOUNT, notCheckable = true,
-			disabled = not active and not GetCompanionUsable("MOUNT", index), func = function() SummonMount(spell); end },
+			disabled = not active and not GetCompanionUsable("MOUNT", index), func = function()
+				local now, mounted = FindMount(spell);
+				if mounted then DismissCompanion("MOUNT"); elseif now then CallCompanion("MOUNT", now); end
+			end },
 		{ text = favorite and "Remove Favorite" or "Set Favorite", notCheckable = true,
 			func = function() M.SetFavorite(spell, not favorite); end },
 		{ text = CANCEL, notCheckable = true },

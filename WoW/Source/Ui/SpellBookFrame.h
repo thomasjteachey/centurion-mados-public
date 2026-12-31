@@ -78,7 +78,6 @@ class CGSpellBook {
     static void UpdateCompanions();
     // Centurion: these mount spells sort before the others.
     static void SetFavoriteMounts(std::unordered_set<int32_t> spells);
-    static int32_t PickRandomMount();
     static void UpdateSelection();
     static void UpdateUsablePower();
     static void UpdateSpells(int32_t a1, int32_t a2, int32_t a3);
