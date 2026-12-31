@@ -55,7 +55,6 @@ CenturionForeverCharacterArt = {
 	HonorAllianceMedal = { "subpanes.tga", 425, 2, 500, 77, 512, 512 },
 	HonorHordeMedal = { "subpanes.tga", 2, 207, 77, 282, 512, 512 },
 	HonorLevel = { "subpanes.tga", 81, 207, 431, 269, 512, 512 },
-	ListHover = { "subpanes.tga", 435, 207, 436, 247, 512, 512 },
 	Checkbox = { "subpanes.tga", 440, 207, 470, 236, 512, 512 },
 	Checkmark = { "subpanes.tga", 474, 207, 504, 236, 512, 512 },
 	GroupBarLeft = { "subpanes.tga", 2, 286, 12, 314, 512, 512 },

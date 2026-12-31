@@ -106,7 +106,7 @@ window, preview, headerName = CreateFrame("Frame"), CreateFrame("Frame"), Create
 UpdateModeWidth = function() end
 CreateModeTabs()
 subpanes = CenturionForeverCreateSubpanes(window, {
-    Size=Size, Sprite=Sprite, Label=Label, Paint=Paint, Button=ArtButton, Show=ShowWhen, Resize=UpdateModeWidth
+    Size=Size, Sprite=Sprite, Label=Label, Paint=Paint, Backdrop=Backdrop, Button=ArtButton, Show=ShowWhen, Resize=UpdateModeWidth
 })
 modeTabs.collections:OnClick()
 assert(headerName.text == "Pets & Mounts" and not subpanes:HasDetails())
@@ -176,7 +176,7 @@ window, preview, headerName = CreateFrame("Frame"), CreateFrame("Frame"), Create
 UpdateModeWidth = function() end
 CreateModeTabs()
 subpanes = CenturionForeverCreateSubpanes(window, {
-    Size=Size, Sprite=Sprite, Label=Label, Paint=Paint, Button=ArtButton, Show=ShowWhen, Resize=UpdateModeWidth
+    Size=Size, Sprite=Sprite, Label=Label, Paint=Paint, Backdrop=Backdrop, Button=ArtButton, Show=ShowWhen, Resize=UpdateModeWidth
 })
 counts.MOUNT = 3
 local mounts = {{-89799, "Beast Rider", 89799}, {-89153, "Plainsrunning", 89153}, {14560, "Swift White Steed", 23228}}

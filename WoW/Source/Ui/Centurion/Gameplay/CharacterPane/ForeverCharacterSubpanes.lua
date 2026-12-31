@@ -75,7 +75,8 @@ function CenturionForeverCreateSubpanes(window, ui)
 	local Size, Sprite, Label, Paint = ui.Size, ui.Sprite, ui.Label, ui.Paint;
 	local Button, Show = ui.Button, ui.Show;
 	local LEFT, RIGHT, HEIGHT = 398, 233, 464;
-	local LIST_TOP, LIST_WIDTH, ROW_HEIGHT, VISIBLE = 44, LEFT - 32, 28, 14;
+	-- The window's border covers the panels' first 16 units, and the left one's first 18 from the side.
+	local LIST_LEFT, LIST_TOP, LIST_WIDTH, ROW_HEIGHT, VISIBLE = 22, 50, LEFT - 32, 28, 14;
 	local SCROLL_SPACE, CAP_WIDTH = 18, 10;
 
 	local left = CreateFrame("Frame", "CenturionForeverSubpanes", window);
@@ -83,10 +84,10 @@ function CenturionForeverCreateSubpanes(window, ui)
 	left:SetPoint("TOPLEFT", 0, -24);
 	left:Hide();
 	left:EnableMouseWheel(true);
-	Sprite(left, "PreviewBackground", "BACKGROUND", LEFT, HEIGHT, "TOPLEFT", 0, 0);
+	ui.Backdrop(left, "PreviewBackground", "BACKGROUND", 13, 0, 3, 8);
 	local list = CreateFrame("Frame", nil, left);
 	Size(list, LIST_WIDTH, ROW_HEIGHT * VISIBLE);
-	list:SetPoint("TOP", 0, -LIST_TOP);
+	list:SetPoint("TOPLEFT", LIST_LEFT, -LIST_TOP);
 	Sprite(list, "ListRule", "ARTWORK", LIST_WIDTH, 8, "TOP", 0, 5);
 	Sprite(list, "ListRule", "ARTWORK", LIST_WIDTH, 8, "BOTTOM", 0, -5);
 
@@ -94,14 +95,15 @@ function CenturionForeverCreateSubpanes(window, ui)
 	Size(right, RIGHT, HEIGHT);
 	right:SetPoint("TOPLEFT", LEFT, -24);
 	right:Hide();
-	Sprite(right, "StatsBackground", "BACKGROUND", RIGHT, HEIGHT, "TOPLEFT", 0, 0);
-	Sprite(right, "StatsBanner", "BORDER", RIGHT, 85, "TOPLEFT", 0, 0);
-	Sprite(right, "Divider", "OVERLAY", 10, HEIGHT - 3, "TOPLEFT", -5, -2);
+	ui.Backdrop(right, "StatsBackground", "BACKGROUND", -3, 0, 3, 8);
+	Sprite(right, "StatsBanner", "BORDER", RIGHT, 85, "TOPLEFT", -3, 0);
+	Sprite(right, "Divider", "OVERLAY", 10, HEIGHT - 26, "TOPLEFT", -5, -16);
 	Sprite(right, "ListRule", "ARTWORK", 205, 8, "TOP", 0, -82);
 
-	local detailName = Label(right, "GameFontNormalLarge", "TOP", 0, -18);
+	local detailName = Label(right, "GameFontNormalLarge", "TOP", -3, -29);
 	detailName:SetWidth(RIGHT - 24);
-	local detailValue = Label(right, "GameFontHighlight", "TOP", 0, -48);
+	local detailValue = right:CreateFontString(nil, "ARTWORK", "GameFontHighlight");
+	detailValue:SetPoint("TOP", detailName, "BOTTOM", 0, -6);
 	local description = Label(right, "GameFontHighlightSmall", "TOPLEFT", 19, -123);
 	description:SetWidth(RIGHT - 38);
 	description:SetHeight(126);
@@ -258,8 +260,8 @@ function CenturionForeverCreateSubpanes(window, ui)
 	left:SetScript("OnMouseWheel", function(_, delta)
 		if mode ~= "pvp" then Scroll(-delta * 3); end
 	end);
-	local up = Button(left, "ScrollUp", 16, 11, LEFT - 31, -LIST_TOP, "Scroll up", function() Scroll(-1); end);
-	local down = Button(left, "ScrollDown", 16, 11, LEFT - 31, -LIST_TOP - ROW_HEIGHT * VISIBLE + 11,
+	local up = Button(left, "ScrollUp", 16, 11, LIST_LEFT + LIST_WIDTH - 15, -LIST_TOP, "Scroll up", function() Scroll(-1); end);
+	local down = Button(left, "ScrollDown", 16, 11, LIST_LEFT + LIST_WIDTH - 15, -LIST_TOP - ROW_HEIGHT * VISIBLE + 11,
 		"Scroll down", function() Scroll(1); end);
 
 	local empty = Label(list, "GameFontDisable", "TOP", 0, -34);
@@ -298,7 +300,9 @@ function CenturionForeverCreateSubpanes(window, ui)
 		row.groupMiddle = RowFill(row, "GroupBarMiddle", "BACKGROUND", CAP_WIDTH);
 		row.groupRight = Sprite(row, "GroupBarRight", "BACKGROUND", CAP_WIDTH, ROW_HEIGHT, "RIGHT", 0, 0);
 		row.stripe = RowFill(row, "StatStripe", "BACKGROUND", 0);
-		row.highlight = RowFill(row, "ListHover", "BORDER", 0);
+		row.highlight = row:CreateTexture(nil, "BORDER");
+		row.highlight:SetAllPoints();
+		row.highlight:SetTexture(1, 0.86, 0.6, 0.17);
 		row.toggle = CreateFrame("Button", nil, row);
 		Size(row.toggle, 24, ROW_HEIGHT);
 		row.arrow = Sprite(row.toggle, "GroupClosed", "ARTWORK", 21, 21, "CENTER", 0, 0);
@@ -544,7 +548,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 		return result;
 	end
 
-	local filter = Button(left, "DropField", 105, 24, 242, -9, "Reputation filter", function(self)
+	local filter = Button(left, "DropField", 105, 24, 283, -21, "Reputation filter", function(self)
 		ToggleDropDownMenu(1, nil, self.menu, self, 0, 0);
 	end);
 	filter.text = Label(filter, "GameFontHighlightSmall", "LEFT", 10, 0);
