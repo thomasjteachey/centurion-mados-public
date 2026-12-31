@@ -12,6 +12,7 @@
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/DB/Rec/VehicleRec.h"
 #include <cmath>
 #include "Engine/Source/lua-5.1/src/lua.h"
@@ -30,6 +31,10 @@ static int32_t Script_JumpOrAscendStart(lua_State* L) {
     CGInputControl* input = CGInputControl::s_inputControl;
 
     if (!CGGameUI::CanPerformAction(0)) {
+        return 0;
+    }
+
+    if (UnitFlop::GetUp()) {
         return 0;
     }
 

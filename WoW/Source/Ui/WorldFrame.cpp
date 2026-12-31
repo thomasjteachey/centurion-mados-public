@@ -63,6 +63,7 @@
 #include "WoW/Source/Object/ObjectClient/VehiclePassenger_C.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
 #include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
@@ -99,6 +100,7 @@
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapEntity.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
+#include "WoW/Source/WorldClient/SillyGraphics.h"
 #include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/World.h"
 #include <algorithm>
@@ -2025,6 +2027,7 @@ void CGWorldFrame::OnWorldRender() {
         PlayerNameUpdateLate();
     }
 #ifdef WOWDECOMP_VULKAN
+    SillyGraphics::Update(); // drawn after all of this, before the names and the interface
     { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::PostFx); HD::VulkanBloom::World(); } // HD: hdBloom / hdRays (D3D9: BloomWorld; Vulkan: AfterWorldBloom point)
     { HD::CataRenderPerf::Scope hdPerf(HD::CataRenderPerf::Stage::PostFx); HD::VulkanGrade::World(); } // HD: hdGrade (D3D9: GradeWorld; Vulkan: AfterWorldGrade point)
 #else
@@ -2341,6 +2344,7 @@ void CGWorldFrame::OnWorldUpdate() {
     World::SetObjectCollisionCallback(ObjectCollisionProc);
     CEffect::CleanUpStaticLists();
     UnitCrunch::Update(); // Claude CRUNCH
+    UnitFlop::Update();
     UnitBloodSpray::Update(); // Claude SPRAY
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);

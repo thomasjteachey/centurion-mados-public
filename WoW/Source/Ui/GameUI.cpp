@@ -5,6 +5,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/Missile_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
@@ -184,6 +185,7 @@
 #include "WoW/Source/Object/ObjectClient/Corpse_C.h"
 #include "WoW/Source/WorldClient/DayNight.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
+#include "WoW/Source/WorldClient/SillyGraphics.h"
 #include <ctime>
 #include "Engine/Source/Event/CFocusEvent.h"
 #include "Engine/Source/Frame/CLayoutFrame.h"
@@ -1728,6 +1730,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitBloodSpray::RegisterCVars(); // Claude SPRAY
     UnitCrunch::RegisterCVars(); // Claude CRUNCH
     BodyShape::RegisterCVars(); // Claude SOFT
+    SillyGraphics::RegisterCVars();
 
     CRect windowRect = { 0.0f, 0.0f, 0.0f, 0.0f };
 
@@ -1777,6 +1780,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitBattleWear::RegisterScripts(); // Claude WEAR
     UnitBloodSpray::RegisterScripts(); // Claude SPRAY
     UnitCrunch::RegisterScripts(); // Claude CRUNCH
+    UnitFlop::RegisterScripts();
     CMissile::RegisterScripts(); // Claude ARROWPATH
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);

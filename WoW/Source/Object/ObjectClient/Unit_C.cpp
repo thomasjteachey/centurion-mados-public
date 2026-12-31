@@ -2,6 +2,7 @@
 #include "WoW/Common/CenturionClient.h"
 #include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/UnitLoose.h"
@@ -11676,7 +11677,7 @@ int32_t CGUnit_C::ProcessLocalMoveEvent(uint32_t eventTime, uint32_t msgId, bool
             break;
 
         default:
-            if (!IsAckMessage(msgId) && this->GetClientStandState()) {
+            if (!IsAckMessage(msgId) && this->GetClientStandState() && !UnitFlop::Down(this)) {
                 this->ChangeStandState(0);
             }
 
@@ -15389,6 +15390,7 @@ int32_t Packet_SMSG_STANDSTATE_UPDATE(void* param, NETMESSAGE msgId, uint32_t ti
 
     if (player) {
         player->UpdateClientStandState(standState);
+        UnitFlop::OnStandState(standState);
     }
 
     return 1;

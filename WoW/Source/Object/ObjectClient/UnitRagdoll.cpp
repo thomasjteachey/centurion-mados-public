@@ -1,4 +1,5 @@
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitFlop.h"
 #include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include <algorithm>
 #include <cmath>
@@ -55,10 +56,20 @@ struct Pending {
     float overkill;         // as a part of the unit's full health
 };
 
+// Somebody who went limp alive (UnitFlop.h).
+struct Flopped {
+    WOWGUID guid;
+    uint32_t tried;         // when a body was last asked for: not every form can be one, and there may be too many
+    bool flying;
+};
+
+constexpr uint32_t kFlopRetryMs = 500;
+
 CVar* s_ragdollDeaths;
 CVar* s_ragdollTune;
 std::vector<Blow> s_blows;
 std::vector<Pending> s_pending;
+std::vector<Flopped> s_flopped;
 std::vector<WOWGUID> s_forced;      // self-test harness: units made limp while alive
 
 bool Forced(const WOWGUID& guid) {
@@ -69,6 +80,16 @@ bool Forced(const WOWGUID& guid) {
     }
 
     return false;
+}
+
+Flopped* FindFlopped(const WOWGUID& guid) {
+    for (Flopped& flopped : s_flopped) {
+        if (flopped.guid == guid) {
+            return &flopped;
+        }
+    }
+
+    return nullptr;
 }
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
@@ -410,13 +431,30 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
     }
 
     Pending death{};
-    const bool pending = !s_pending.empty() && TakePending(unit->m_obj->m_guid, &death);
+    bool pending = !s_pending.empty() && TakePending(unit->m_obj->m_guid, &death);
+    const bool flop = unit->m_unit && UnitFlop::Down(unit);
+    Flopped* flopped = s_flopped.empty() ? nullptr : FindFlopped(unit->m_obj->m_guid);
+
+    if (flop && !flopped) {
+        s_flopped.push_back(Flopped{unit->m_obj->m_guid, FrameTime::s_curTimeMs - kFlopRetryMs, true});
+        flopped = &s_flopped.back();
+    } else if (!flop && flopped) {
+        *flopped = s_flopped.back();
+        s_flopped.pop_back();
+        flopped = nullptr;
+    }
+
+    if (flop && !model->m_ragdoll && FrameTime::s_curTimeMs - flopped->tried >= kFlopRetryMs) {
+        flopped->tried = FrameTime::s_curTimeMs;
+        death.guid = flopped->guid;
+        pending = true;
+    }
 
     if (!model->m_ragdoll && !pending) {
         return;
     }
 
-    if (!Enabled() || !unit->m_unit || (unit->m_unit->m_unitFieldHealth > 0 && !(s_forced.size() && Forced(unit->m_obj->m_guid)))) {
+    if (!Enabled() || !unit->m_unit || (unit->m_unit->m_unitFieldHealth > 0 && !flop && !(s_forced.size() && Forced(unit->m_obj->m_guid)))) {
         // Alive again (or switched off): the animation takes the bones back.
         model->SetRagdoll(nullptr);
         UnitLoose::Return(model);
@@ -438,7 +476,16 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         const float speed = sqrtf(distance * 19.29f / 1.1f);
         float x, y;
 
-        if (ThrowDirection(model, death.attacker, &x, &y)) {
+        if (flop) {
+            // The way they were going, head first; from a stand, forwards or backwards as it comes.
+            const CMovementShared& movement = unit->m_movementData;
+            const float length = hypotf(movement.m_moveDir2D.x, movement.m_moveDir2D.y);
+            const bool going = length > 0.01f && ((movement.m_flags & 0xF) || movement.IsFalling());
+            const float facing = unit->GetFacing() + (rand() & 1 ? 3.1415927f : 0.0f);
+            const float push = going ? 1.5f + 0.35f * std::min(movement.m_currentSpeed, 14.0f) : 1.4f;
+            params.push = going ? C3Vector(movement.m_moveDir2D.x / length * push, movement.m_moveDir2D.y / length * push, 0.6f)
+                                : C3Vector(cosf(facing) * push, sinf(facing) * push, 0.1f);
+        } else if (ThrowDirection(model, death.attacker, &x, &y)) {
             const float push = Tune("topple", 1.2f) + Tune("push", 0.25f) * speed;
             params.push = C3Vector(x * push, y * push, 0.2f + Tune("lift", 0.07f) * speed);
         }
@@ -463,7 +510,11 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         }
 
         model->SetRagdoll(ragdoll);
-        UnitLoose::Drop(unit, model, params.push);
+
+        if (!flop) {
+            UnitLoose::Drop(unit, model, params.push);
+        }
+
         return;
     }
 
@@ -479,6 +530,21 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
     CM2Ragdoll::SetFrameRays(Share(CM2Ragdoll::kFrameRays));
     CM2LooseItem::SetFrameRays(Share(CM2LooseItem::kFrameRays));
     UnitLoose::Shove(model);
+
+    if (flop) {
+        // Each time they leave the ground again they turn over: a body that rolls does not slide on its back.
+        const CMovementShared& movement = unit->m_movementData;
+        const bool flying = movement.IsFalling() != 0;
+        const float length = hypotf(movement.m_moveDir2D.x, movement.m_moveDir2D.y);
+
+        if (flying && !flopped->flying && length > 0.01f) {
+            const C3Vector behind(anchor.x - movement.m_moveDir2D.x / length, anchor.y - movement.m_moveDir2D.y / length, anchor.z);
+            model->m_ragdoll->Shove(behind, 1.0f + 0.3f * std::min(movement.m_currentSpeed, 14.0f));
+        }
+
+        flopped->flying = flying;
+    }
+
     model->m_ragdoll->Step(elapsed, anchor);
     model->m_ragdoll->MoveLabel(elapsed);
     UnitLoose::Step(model, elapsed, anchor);

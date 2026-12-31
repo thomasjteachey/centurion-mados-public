@@ -787,7 +787,7 @@ local graphics = NewPanel("CenturionGraphicsPacksPanel", "Centurion Graphics",
     "HD art and a sharper interface. Changes apply at once.", 1, VideoOptionsFrame.panelContainer)
 graphics.videoPage = true
 OptionsFrame_AddCategory(VideoOptionsFrame, graphics)
-O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 } })
+O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 }, { "silly", 2 } })
 
 if activePacks ~= nil then
     local groups = {
@@ -873,6 +873,17 @@ do
     section:CVarCheck("CenturionHDFontsCheck", "centurionHDFonts", "HD fonts")
     section:CVarCheck("CenturionIconSnapCheck", "centurionIconSnap", "Sharp icons in text")
     section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits (restart required)")
+
+    -- SillyGraphics.cpp
+    section = O.Section(graphics, "silly", "Silly graphics")
+    local silly = section:DropDown("CenturionSillyGraphicsDropDown", 130, {
+        { "0", "Off" },
+        { "1", "PlayStation 1" },
+        { "2", "Game Boy" },
+        { "3", "Pencil sketch" },
+        { "4", "Toy world" },
+    }, function() return GetCVar("sillyGraphics") end, function(value) SetCVar("sillyGraphics", value) end)
+    silly.Default = function() SetCVar("sillyGraphics", GetCVarDefault("sillyGraphics")) end
 end
 
 -- ------------------------------------------------------------------ Video > Characters and Combat
