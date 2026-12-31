@@ -5,6 +5,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitSilly.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
@@ -2562,6 +2563,7 @@ int32_t CombatLog::HandleSpellNonMeleeDamageLog(CDataStore* msg, int32_t timeOff
     KillCam::OnBlow(target, caster, static_cast<int32_t>(overkill)); // Claude KILLCAM
     if (!periodic && (school & 1)) UnitBloodSpray::OnAbility(target, caster, static_cast<int32_t>(damage), (hitInfo & 0x2) != 0); // Claude SPRAY, and through it WEAR
     UnitCrunch::OnSpellDamage(target, caster, spellId, damage, blocked, (hitInfo & 0x2) != 0, periodic != 0); // Claude CRUNCH
+    UnitSilly::OnSpellDamage(target, caster, damage, (hitInfo & 0x2) != 0, periodic != 0); // Claude SILLY
 
     bool crit = (hitInfo & 0x2) != 0;
     uint32_t flags = crit ? 0x200 : 0;

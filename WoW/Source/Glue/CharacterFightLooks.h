@@ -16,7 +16,8 @@ namespace CharacterFightLooks {
     struct Body {
         CCharacterComponent* component;
         CharacterFightScene::Thing thing;
-        Hold hold;
+        Hold hold;              // what is in the hands now
+        Hold shoots;            // the bow, gun or crossbow somebody has, HOLD_FISTS = none
         bool bullets;           // a gun, not a crossbow, which is held like one
         float scale;
         float radius;
@@ -35,6 +36,9 @@ namespace CharacterFightLooks {
 
     // Without a server a guild's colours cannot be asked for yet: Refresh does it later.
     bool Build(Body& body, const CHARACTER_INFO& info, bool invented, bool server);
+
+    // Who shoots takes the other weapons in hand for a fight at arm's length, and the bow again for the next shot.
+    void Draw(Body& body, const CHARACTER_INFO& info, bool melee);
 
     // True once it can be shown; it is put together by the component thread.
     bool Complete(Body& body);

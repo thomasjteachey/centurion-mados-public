@@ -787,7 +787,7 @@ local graphics = NewPanel("CenturionGraphicsPacksPanel", "Centurion Graphics",
     "HD art and a sharper interface. Changes apply at once.", 1, VideoOptionsFrame.panelContainer)
 graphics.videoPage = true
 OptionsFrame_AddCategory(VideoOptionsFrame, graphics)
-O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 } })
+O.Slots(graphics, { { "characters", 1 }, { "interface", 1 }, { "world", 2 }, { "silly", 2 } })
 
 if activePacks ~= nil then
     local groups = {
@@ -873,6 +873,17 @@ do
     section:CVarCheck("CenturionHDFontsCheck", "centurionHDFonts", "HD fonts")
     section:CVarCheck("CenturionIconSnapCheck", "centurionIconSnap", "Sharp icons in text")
     section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits (restart required)")
+
+    -- SillyGraphics.cpp
+    section = O.Section(graphics, "silly", "Silly graphics")
+    local silly = section:DropDown("CenturionSillyGraphicsDropDown", 130, {
+        { "0", "Off" },
+        { "1", "PlayStation 1" },
+        { "2", "Game Boy" },
+        { "3", "Pencil sketch" },
+        { "4", "Toy world" },
+    }, function() return GetCVar("sillyGraphics") end, function(value) SetCVar("sillyGraphics", value) end)
+    silly.Default = function() SetCVar("sillyGraphics", GetCVarDefault("sillyGraphics")) end
 end
 
 -- ------------------------------------------------------------------ Video > Characters and Combat
@@ -880,7 +891,7 @@ local effects = NewPanel("CenturionEffectsPanel", "Characters and Combat",
     "How characters move, and how fights look and feel.", 1, VideoOptionsFrame.panelContainer)
 effects.videoPage = true
 OptionsFrame_AddCategory(VideoOptionsFrame, effects)
-O.Slots(effects, { { "cloth", 1 }, { "fights", 2 } })
+O.Slots(effects, { { "cloth", 1 }, { "sillymove", 1 }, { "fights", 2 } })
 do
     -- A CVar from 0 (off) to 1 (the most), which the client reads as it goes
     local function Amount(section, name, label, cvar, tooltip)
@@ -898,6 +909,16 @@ do
     -- BodyShape.cpp: the size is picked on the character creation screen
     Amount(section, "CenturionBodyJiggleSlider", "Body jiggle", "bodyJiggle",
         "How much the chest size or bulge that characters were created with moves by itself.")
+
+    -- UnitSilly.cpp: only on this screen
+    section = O.Section(effects, "sillymove", "Silly movement")
+    local clowns = section:DropDown("CenturionSillyMovementDropDown", 130, {
+        { "0", "Off" },
+        { "1", "Wobble" },
+        { "2", "Silly run and fight" },
+        { "3", "All of it" },
+    }, function() return GetCVar("sillyMovement") end, function(value) SetCVar("sillyMovement", value) end)
+    clowns.Default = function() SetCVar("sillyMovement", GetCVarDefault("sillyMovement")) end
 
     section = O.Section(effects, "fights", "Fights")
     Amount(section, "CenturionBattleWearSlider", "Battle Wear", "battleWear", -- UnitBattleWear.cpp

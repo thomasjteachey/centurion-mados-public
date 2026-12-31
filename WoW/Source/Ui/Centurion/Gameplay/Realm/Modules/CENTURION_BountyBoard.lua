@@ -301,6 +301,8 @@ local WHY_NOT = {
 	grave = "That one has crawled out of a grave for somebody. The board will not post it until that is settled.",
 	chief = "Only a zone's Warchief draws a posse.",
 	group = "A posse needs a party - group up first.",
+	mokout = "You already have a Mok'gora to answer. One at a time.",
+	cool  = "You have fought your Mok'gora off the board for now. One every two hours.",
 }
 
 ------------------------------------------------------------------

@@ -22,6 +22,7 @@
 #include "WoW/Source/Game/ValidateName.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/UnitCombatLog_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitFart.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -3347,6 +3348,8 @@ int32_t CGChat::OnTextEmote(void* param, NETMESSAGE msgId, uint32_t time, CDataS
     if (FriendList::s_friendList && FriendList::s_friendList->IsIgnored(guid, true)) {
         return 1;
     }
+
+    UnitFart::OnTextEmote(guid, emote); // Claude GESTURE
 
     if (!g_nameDBCache.GetRecord(guid.m_guid, guid, CGChat::TextEmoteNameQueryCallback, nullptr, false)) {
         CGChat::QueueTextEmote(guid, emote, target, 0, emoteNum);
