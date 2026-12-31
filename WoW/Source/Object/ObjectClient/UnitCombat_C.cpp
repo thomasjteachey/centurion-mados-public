@@ -381,8 +381,6 @@ void CGUnit_C::PlayCombatSpellMissEffects(uint32_t reason, const WOWGUID& source
         return;
     }
 
-    UnitCrunch::OnSpellMiss(this, source, reason); // Claude CRUNCH
-
     CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(source, TYPEMASK_UNIT, __FILE__, __LINE__));
     const CGUnitVirtualItem* weapon = nullptr;
 
