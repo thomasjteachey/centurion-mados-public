@@ -33,6 +33,8 @@ local function ShowFight(black, ...)
     else
         reading:Hide()
     end
+    -- Not GetWidth and GetHeight: this frame's are hundreds of times too large.
+    local _, _, width, height = CharacterSelect:GetRect()
     local used = 0
     for i = 1, select("#", ...), 4 do
         local index, class, x, y = select(i, ...)
@@ -47,7 +49,7 @@ local function ShowFight(black, ...)
         name:SetTextColor(colour[1], colour[2], colour[3])
         name:SetAlpha(1 - black)
         name:ClearAllPoints()
-        name:SetPoint("BOTTOM", CharacterSelect, "BOTTOMLEFT", x * CharacterSelect:GetWidth(), y * CharacterSelect:GetHeight())
+        name:SetPoint("BOTTOM", CharacterSelect, "BOTTOMLEFT", x * (width or 0), y * (height or 0))
         name:Show()
     end
     for i = used + 1, #names do
