@@ -51,6 +51,7 @@
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
 #include "WoW/Source/Object/ObjectClient/VisibleItem_C.h"
 #include "WoW/Source/Object/QuestCache.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/ObjectMgrClient/CClientObjCreate.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -8150,13 +8151,19 @@ static void ReadInspectItems(CDataStore* msg) {
 
         uint16_t randomPropertiesId = 0;
         msg->Get(randomPropertiesId);
-        item->m_randomPropertiesId = randomPropertiesId;
+        item->m_randomPropertiesId = static_cast<int16_t>(randomPropertiesId);
         SmartGUID creator;
         *msg >> creator;
         item->m_creator = creator;
         uint32_t seed = 0;
         msg->Get(seed);
         item->m_propertySeed = seed;
+
+        // Centurion: rolled gear has no seed of its own here, the server sends the upper half of its random property id in that place
+        if (RolledGear::IsRolled(itemId)) {
+            item->m_randomPropertiesId = static_cast<int32_t>(seed << 16 | randomPropertiesId);
+            item->m_propertySeed = 0;
+        }
     }
 }
 

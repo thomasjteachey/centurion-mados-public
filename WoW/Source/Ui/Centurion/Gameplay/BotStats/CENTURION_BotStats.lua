@@ -1338,6 +1338,10 @@ DrawGear = function(name)
 			if g.quality == 6 then
 				r, gr, bl = 0.8, 0.27, 0.27
 			end
+			-- Wildforged gear has shades of its own
+			if GetWildforgedColor(g.id) then
+				r, gr, bl = GetWildforgedColor(g.id)
+			end
 
 			b.itemId = g.id
 			b.icon:SetTexture(GetItemIcon(g.id))
@@ -1814,7 +1818,8 @@ function DrawBags(name)
 			local q = quality or r.quality or 1
 			local colour = ITEM_QUALITY_COLORS[q]
 			if colour and q > 1 then
-				b:SetEdgeColor(colour.r, colour.g, colour.b, true)
+				local red, green, blue = GetWildforgedColor(r.id)
+				b:SetEdgeColor(red or colour.r, green or colour.g, blue or colour.b, true)
 			end
 
 			if (r.count or 1) > 1 then

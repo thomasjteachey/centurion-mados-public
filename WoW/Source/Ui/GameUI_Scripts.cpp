@@ -164,6 +164,7 @@
 #include "WoW/Source/UIUtil/Cursor.h"
 #include "WoW/Source/UIUtil/InputControl.h"
 #include "WoW/Source/UIUtil/PortraitButton.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/UIUtil/Tooltip.h"
 #include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/GearPainting.h"
@@ -1583,6 +1584,32 @@ static int32_t Script_GetItemQualityColor(lua_State* L) {
     lua_pushnumber(L, color->g * 0.00392156862745098);
     lua_pushnumber(L, color->b * 0.00392156862745098);
     lua_pushstring(L, CGTooltip::GetItemQualityColorString(quality));
+    return 4;
+}
+
+// Ours: GetWildforgedColor(item) - r, g, b, "|cffrrggbb" of a piece of Wildforged gear, which has a shade of its own for every
+// rarity, and nothing for any other item. The item is an id, a link or an item string; it does not have to be cached.
+static int32_t Script_GetWildforgedColor(lua_State* L) {
+    uint32_t itemId = 0;
+
+    if (lua_isnumber(L, 1)) {
+        itemId = static_cast<uint32_t>(lua_tonumber(L, 1));
+    } else if (lua_isstring(L, 1)) {
+        const char* item = strstr(lua_tostring(L, 1), "item:");
+        itemId = item ? static_cast<uint32_t>(strtoul(item + 5, nullptr, 10)) : 0;
+    }
+
+    if (!RolledGear::IsRolled(itemId)) {
+        return 0;
+    }
+
+    uint32_t color = RolledGear::Color(RolledGear::RarityOf(itemId));
+    char hex[16];
+    SStrPrintf(hex, sizeof(hex), "|c%08x", color);
+    lua_pushnumber(L, ((color >> 16) & 0xFF) / 255.0);
+    lua_pushnumber(L, ((color >> 8) & 0xFF) / 255.0);
+    lua_pushnumber(L, (color & 0xFF) / 255.0);
+    lua_pushstring(L, hex);
     return 4;
 }
 
@@ -6446,6 +6473,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "GetMouseFocus", &Script_GetMouseFocus },
     { "GetRealmName", &Script_GetRealmName },
     { "GetItemQualityColor", &Script_GetItemQualityColor },
+    { "GetWildforgedColor", &Script_GetWildforgedColor },
     { "GetItemInfo", &Script_GetItemInfo },
     { "GetItemGem", &Script_GetItemGem },
     { "GetExtendedItemInfo", &Script_GetExtendedItemInfo },

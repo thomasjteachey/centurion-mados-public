@@ -353,7 +353,8 @@ local function RefreshEquipmentQuality()
 	for slot, border in pairs(slotQuality) do
 		local quality = GetInventoryItemQuality("player", slot:GetID());
 		if quality and quality > 1 then
-			local r, g, b = GetItemQualityColor(quality);
+			local r, g, b = GetWildforgedColor(GetInventoryItemLink("player", slot:GetID()));
+			if not r then r, g, b = GetItemQualityColor(quality); end
 			border:SetVertexColor(r, g, b);
 			border:Show();
 		else
