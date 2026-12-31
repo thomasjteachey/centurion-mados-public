@@ -178,6 +178,9 @@ local function DrawCard(before)
     window.suffixes.title:SetText(format("Suffixes  %d / %d", #shown.suffixes, shown.rarity))
     DrawSide(window.prefixes, shown.prefixes, shown.rarity, before and before.prefixes)
     DrawSide(window.suffixes, shown.suffixes, shown.rarity, before and before.suffixes)
+    for _, title in ipairs({ window.prefixes.title, window.suffixes.title }) do
+        if shown.rarity == 0 then title:Hide() else title:Show() end
+    end
     if shown.rarity == 0 then window.plain:Show() else window.plain:Hide() end
 end
 
@@ -189,13 +192,8 @@ local function DrawOrbs()
         button.why = chosen and CenturionWildforge_Why(chosen.bag, chosen.slot, button.id) or nil
         local works = count > 0 and not button.why
         button.icon:SetDesaturated(count == 0)
-        if count == 0 then
-            button.icon:SetVertexColor(0.35, 0.35, 0.35)
-        elseif works then
-            button.icon:SetVertexColor(1, 1, 1)
-        else
-            button.icon:SetVertexColor(0.75, 0.3, 0.3)
-        end
+        button.icon:SetAlpha(works and 1 or count > 0 and 0.35 or 0.18)
+        if works and chosen then button.edge:SetVertexColor(0.85, 0.65, 0.3) else button.edge:SetVertexColor(0.3, 0.23, 0.13) end
         button.count:SetAlpha(works and 1 or 0.6)
     end
 end
@@ -328,7 +326,7 @@ local function Watch(_, elapsed)
             if row.flash then
                 row.flash = row.flash - elapsed
                 if row.flash > 0 then
-                    row.glow:SetAlpha(math.min(1, row.flash))
+                    row.glow:SetAlpha(math.min(1, row.flash) * 0.5)
                     row.glow:Show()
                 else
                     row.flash = nil
@@ -422,6 +420,11 @@ local function Slot(parent, size)
     button.edge = button:CreateTexture(nil, "BACKGROUND")
     button.edge:SetTexture(FLAT)
     button.edge:SetAllPoints()
+    local ground = button:CreateTexture(nil, "BORDER")
+    ground:SetTexture(FLAT)
+    ground:SetVertexColor(0.03, 0.025, 0.02)
+    ground:SetPoint("TOPLEFT", 2, -2)
+    ground:SetPoint("BOTTOMRIGHT", -2, 2)
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetPoint("TOPLEFT", 2, -2)
     button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -447,14 +450,14 @@ local function Side(card, title, y)
         ground:SetAllPoints()
         row.glow = row:CreateTexture(nil, "BORDER")
         row.glow:SetTexture(FLAT)
-        row.glow:SetVertexColor(0.9, 0.6, 0.15, 0.55)
+        row.glow:SetVertexColor(0.9, 0.6, 0.15, 0.4)
         row.glow:SetAllPoints()
         row.glow:Hide()
-        row.name = Text(row, "GameFontHighlightSmall")
+        row.name = Text(row, "GameFontHighlight")
         row.name:SetPoint("LEFT", 6, 0)
         row.name:SetWidth(118)
         row.name:SetJustifyH("LEFT")
-        row.text = Text(row, "GameFontHighlightSmall", 0.9, 0.87, 0.78)
+        row.text = Text(row, "GameFontHighlight", 0.9, 0.87, 0.78)
         row.text:SetPoint("LEFT", 128, 0)
         row.text:SetWidth(264)
         row.text:SetHeight(20)
@@ -587,7 +590,7 @@ local function MakeWindow()
     window.plain:SetPoint("CENTER", 0, -20)
     window.plain:SetWidth(320)
     window.plain:SetText("A white item has no modifiers. An Orb of Transmutation, Alchemy or Chance gives it some.")
-    window.result = Text(card, "GameFontNormalSmall")
+    window.result = Text(card, "GameFontNormal")
     window.result:SetPoint("BOTTOMLEFT", 16, 28)
     window.result:SetPoint("BOTTOMRIGHT", -16, 28)
     window.result:SetHeight(28)
@@ -610,7 +613,6 @@ local function MakeWindow()
         for i, id in ipairs(ids) do
             local orb = Slot(tray, ORB_SIZE)
             orb:SetPoint("TOPLEFT", from + (i - 1) * (ORB_SIZE + 6), -9 - (row - 1) * (ORB_SIZE + 6))
-            orb.edge:SetVertexColor(0.36, 0.28, 0.15)
             orb.id = id
             orb.count = Text(orb, "NumberFontNormal")
             orb.count:SetPoint("BOTTOMRIGHT", -4, 4)
