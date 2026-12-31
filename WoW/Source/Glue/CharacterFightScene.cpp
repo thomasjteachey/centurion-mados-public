@@ -22,7 +22,11 @@ struct Light {
     CM2Model* model;
     CM2Model* on;
     float left;             // seconds
+    int32_t key;
 };
+
+// More than anybody can tell apart, and all that a weak computer should have to draw.
+constexpr size_t MOST_LIGHTS = 150;
 
 std::vector<Light> s_lights;
 
@@ -34,10 +38,10 @@ void Drop(Light& light) {
     light.model->Release();
 }
 
-void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds) {
+void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, int32_t key) {
     const SpellVisualEffectNameRec* effect = effectID > 0 ? g_spellVisualEffectNameDB.GetRecord(effectID) : nullptr;
 
-    if (!effect || !effect->m_fileName || !*effect->m_fileName || !on->HasAttachment(attachment)) {
+    if (s_lights.size() >= MOST_LIGHTS || !effect || !effect->m_fileName || !*effect->m_fileName || !on->HasAttachment(attachment)) {
         return;
     }
 
@@ -59,7 +63,7 @@ void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds) 
     }
 
     model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 0, 1);
-    s_lights.push_back({model, on, seconds});
+    s_lights.push_back({model, on, seconds, key});
 }
 
 }
@@ -115,8 +119,15 @@ void CharacterFightScene::Remove(Thing& thing) {
     thing = {nullptr, nullptr};
 }
 
+void CharacterFightScene::TakeOut(Thing& thing) {
+    if (thing.entity) {
+        World::ObjectDestroy(thing.entity);
+        thing.entity = nullptr;
+    }
+}
+
 CharacterFightScene::Spell CharacterFightScene::Find(int32_t spellID) {
-    Spell found = {0, 0, 0, nullptr, 1.0f};
+    Spell found = {0, 0, 0, 0, 0, nullptr, 1.0f};
     SpellRec spell;
 
     if (!spellID || !g_spellDB.GetRecord(spellID, &spell)) {
@@ -132,6 +143,8 @@ CharacterFightScene::Spell CharacterFightScene::Find(int32_t spellID) {
     found.precastKit = visual->m_precastKit;
     found.castKit = visual->m_castKit;
     found.impactKit = visual->m_impactKit ? visual->m_impactKit : visual->m_targetImpactKit;
+    found.stateKit = visual->m_stateKit;
+    found.channelKit = visual->m_channelKit;
     const SpellVisualEffectNameRec* missile = visual->m_missileModel > 0 ? g_spellVisualEffectNameDB.GetRecord(visual->m_missileModel) : nullptr;
 
     if (missile && missile->m_fileName && *missile->m_fileName) {
@@ -147,7 +160,7 @@ uint32_t CharacterFightScene::AnimationOf(int32_t kit, uint32_t otherwise) {
     return rec && rec->m_animID > 0 ? static_cast<uint32_t>(rec->m_animID) : otherwise;
 }
 
-void CharacterFightScene::Show(CM2Model* on, int32_t kit, float seconds) {
+void CharacterFightScene::Show(CM2Model* on, int32_t kit, float seconds, int32_t key) {
     const SpellVisualKitRec* rec = on && kit > 0 ? g_spellVisualKitDB.GetRecord(kit) : nullptr;
 
     if (!rec) {
@@ -155,20 +168,29 @@ void CharacterFightScene::Show(CM2Model* on, int32_t kit, float seconds) {
     }
 
     // The places on a body, as in CGlueMgr::AttachCharacterSelectVisuals.
-    Attach(on, rec->m_headEffect, 20, seconds);
-    Attach(on, rec->m_chestEffect, 34, seconds);
-    Attach(on, rec->m_baseEffect, 19, seconds);
-    Attach(on, rec->m_leftHandEffect, 21, seconds);
-    Attach(on, rec->m_rightHandEffect, 22, seconds);
-    Attach(on, rec->m_breathEffect, 17, seconds);
-    Attach(on, rec->m_specialEffect[0], 23, seconds);
-    Attach(on, rec->m_specialEffect[1], 24, seconds);
-    Attach(on, rec->m_specialEffect[2], 25, seconds);
+    Attach(on, rec->m_headEffect, 20, seconds, key);
+    Attach(on, rec->m_chestEffect, 34, seconds, key);
+    Attach(on, rec->m_baseEffect, 19, seconds, key);
+    Attach(on, rec->m_leftHandEffect, 21, seconds, key);
+    Attach(on, rec->m_rightHandEffect, 22, seconds, key);
+    Attach(on, rec->m_breathEffect, 17, seconds, key);
+    Attach(on, rec->m_specialEffect[0], 23, seconds, key);
+    Attach(on, rec->m_specialEffect[1], 24, seconds, key);
+    Attach(on, rec->m_specialEffect[2], 25, seconds, key);
 }
 
 void CharacterFightScene::Hide(CM2Model* on) {
     for (size_t i = s_lights.size(); i-- > 0;) {
         if (s_lights[i].on == on) {
+            Drop(s_lights[i]);
+            s_lights.erase(s_lights.begin() + i);
+        }
+    }
+}
+
+void CharacterFightScene::Hide(CM2Model* on, int32_t key) {
+    for (size_t i = s_lights.size(); i-- > 0;) {
+        if (s_lights[i].on == on && s_lights[i].key == key) {
             Drop(s_lights[i]);
             s_lights.erase(s_lights.begin() + i);
         }
