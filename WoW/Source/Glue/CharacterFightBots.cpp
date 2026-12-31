@@ -190,11 +190,16 @@ PlayerbotData::Source* CharacterFightBots::Knowledge() {
     return &client;
 }
 
-int32_t CharacterFightBots::DisplayOf(int32_t form, int32_t raceID, bool sheep) {
+int32_t CharacterFightBots::DisplayOf(int32_t form, int32_t raceID, bool sheep, bool owlkin) {
     constexpr int32_t SHEEP = 856;
 
     if (sheep) {
         return SHEEP;
+    }
+
+    // Empowered Moonkin, as the server shows it (Unit::GetModelForForm).
+    if (owlkin) {
+        return raceID == 6 ? 5927 : 12237;
     }
 
     // The table knows the night elf's beasts only; the server tells the others apart.

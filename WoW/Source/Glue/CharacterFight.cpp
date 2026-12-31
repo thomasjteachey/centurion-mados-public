@@ -1192,7 +1192,7 @@ void Live(int32_t slot, float elapsed) {
     fighter.busy = std::max(0.0f, fighter.busy - elapsed);
     fighter.castLeft = std::max(0.0f, fighter.castLeft - elapsed);
     fighter.steer -= elapsed;
-    Turn(fighter, CharacterFightBots::DisplayOf(fighter.state.form, fighter.info.m_raceID, fighter.state.changed));
+    Turn(fighter, CharacterFightBots::DisplayOf(fighter.state.form, fighter.info.m_raceID, fighter.state.changed, fighter.state.owlkin));
 
     if (fighter.torso > 0.0f && fighter.torso <= elapsed) {
         FreeTorso(fighter);

@@ -2823,7 +2823,8 @@ void CGUnit_C::UpdateBaseAnimation(uint32_t animFlags, int32_t mask) {
     }
 
     if (this->m_animationState & 0x40) {
-        if (this->GetCurrentTorsoAnimId() == 135 && this->m_obj->m_guid == CGWorldFrame::GetActiveCamera()->m_targetGUID) {
+        // Fly means a new kind of movement for the camera, but not when it is a moonkin's jump.
+        if (this->GetCurrentTorsoAnimId() == 135 && !this->IsMoonkinFlapping() && this->m_obj->m_guid == CGWorldFrame::GetActiveCamera()->m_targetGUID) {
             CGGameUI::ResetCamera(this->m_obj->m_guid);
         }
 
@@ -4417,6 +4418,19 @@ namespace {
     }
 }
 
+// Playerbots leap along a server's parabola, everybody else falls by the flags.
+bool CGUnit_C::IsLeaping() const {
+    return ((this->m_movementData.m_flags & MOVEMENTFLAG_FALLING) && this->m_movementData.m_tookOff) ||
+        (this->m_movementData.IsOnParabolicSpline() && this->m_movementData.IsFalling());
+}
+
+// A moonkin flaps its wings for as long as a jump or Feral Charge - Moonkin keeps it in the air.
+bool CGUnit_C::IsMoonkinFlapping() const {
+    constexpr uint32_t moonkinForm = 31;
+    return this->GetShapeshiftForm() == moonkinForm && !this->m_mountDisplayId && this->IsLeaping() &&
+        this->GetObjectModel()->GetSequenceVariationCount(ANIM_FLY);
+}
+
 // VERIFY: 4d39ab41 manual
 // OFFSET: 0x007385C0
 void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
@@ -4456,18 +4470,22 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
         return;
     }
 
-    constexpr uint32_t moonkinForm = 31;
-    const bool falling = (this->m_movement->m_flags & MOVEMENTFLAG_FALLING) != 0;
-    if (!falling || this->GetShapeshiftForm() != moonkinForm) {
-        this->m_movementData.m_moonkinFlap = false;
-    } else if (this->m_movement->m_fallVelocity < -20.0f && std::isfinite(this->m_movement->m_fallVelocity)) {
-        this->m_movementData.m_moonkinFlap = true;
+    // Feral Charge - Moonkin is a knock-back up at 24 yards a second; nothing else throws as hard. It counts in any
+    // form, so that a druid who turns into a moonkin in mid-jump flaps too.
+    if (!(this->m_movementData.m_flags & MOVEMENTFLAG_FALLING)) {
+        this->m_movementData.m_tookOff = false;
+    } else if (animId == ANIM_JUMP_START ||
+        (this->m_movementData.m_fallVelocity < -20.0f && std::isfinite(this->m_movementData.m_fallVelocity))) {
+        this->m_movementData.m_tookOff = true;
     }
 
-    if (this->m_movementData.m_moonkinFlap && !this->m_mountDisplayId &&
-        (animId == ANIM_JUMP_START || animId == ANIM_JUMP || animId == ANIM_FALL) &&
-        this->GetObjectModel()->GetSequenceVariationCount(ANIM_FLY)) {
+    const bool airborne = animId == ANIM_JUMP_START || animId == ANIM_JUMP || animId == ANIM_FALL;
+    const bool flap = (airborne || animId == ANIM_FLY) && this->IsMoonkinFlapping();
+    if (flap) {
         animId = ANIM_FLY;
+    } else if (animId == ANIM_FLY && (this->m_obj->m_type & TYPEMASK_PLAYER) && this->IsLeaping() && !this->m_movementData.IsOnFlyingSpline()) {
+        // Left the form in mid-jump: the new body falls.
+        animId = ANIM_FALL;
     }
 
     uint32_t anim;
@@ -4770,6 +4788,20 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
         }
 
         this->UnsetKeyBoneSequence(this->m_worldModel, 0xFFFFFFFF, 1, 0, 0);
+    }
+
+    // At take-off the wings are taken from whatever cast or swing holds them (the charge has a cast pose of its own).
+    // A spell cast later in the same jump still shows, on the upper body.
+    if (flap && anim == ANIM_FLY && base.m_sequenceId != ANIM_FLY && !this->IsVehiclePassengerSeated()) {
+        if (this->m_torsoKeyBone != -1) {
+            this->UnsetKeyBoneSequence(this->m_worldModel, this->m_torsoKeyBone, 1, 0, 0);
+            this->UnsetKeyBoneSequence(this->m_worldModel, this->m_torsoKeyBone, 1, 1, 0);
+        }
+
+        updateTorso = 0;
+        updateBase = 1;
+        baseSlot = newSlot;
+        keepBase = 0;
     }
 
     if ((!updateBase || torsoSlot.m_sequenceId != 0xFFFFFFFF || baseSlot.m_sequenceId != torso.m_sequenceId) && updateTorso) {
