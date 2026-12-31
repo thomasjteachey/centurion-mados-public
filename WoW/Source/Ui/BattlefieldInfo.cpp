@@ -1939,6 +1939,10 @@ void CGBattlefieldInfo::AddArenaOpponentPetToSlot(const WOWGUID& petGuid, const 
 // VERIFY: a9f9f494 manual
 // OFFSET: 0x0054D100
 void CGBattlefieldInfo::AddArenaOpponent(const WOWGUID& guid) {
+    if (VictoryPodium::IsStandIn(guid)) { // Centurion: victory podium
+        return;
+    }
+
     for (uint32_t i = 0; i < 5; i++) {
         if (CGBattlefieldInfo::m_arenaOpponentPets[i][1] == guid) {
             CGUnit_C* pet = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGBattlefieldInfo::m_arenaOpponentPets[i][0], TYPEMASK_UNIT, __FILE__, __LINE__));

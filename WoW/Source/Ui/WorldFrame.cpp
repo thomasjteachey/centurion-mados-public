@@ -1378,7 +1378,6 @@ void CGWorldFrame::RegisterFrames() {
     FrameXML_RegisterFactory("DressUpModel", CGDressUpModelFrame::Create, false);
     FrameXML_RegisterFactory("TabardModel", CGTabardModelFrame::Create, false);
     FrameXML_RegisterFactory("QuestPOIFrame", CGQuestPOIFrame::Create, false);
-    VictoryPodium::RegisterFrames(); // Centurion: victory podium
 }
 
 // VERIFY: d1740d14 manual
@@ -1776,6 +1775,7 @@ void CGWorldFrame::UpdateObject(CGObject_C* object, uint32_t flags) {
         return;
     }
 
+    visible = VictoryPodium::Pose(object, visible); // Centurion: victory podium
     visible = KillCam::Pose(object, visible); // Claude KILLCAM
 
     if ((object->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_CORPSE)) && visible && !(object->m_modelFlags & 0x100000)) {
@@ -2213,6 +2213,7 @@ void CGWorldFrame::OnWorldUpdate() {
         }
     }
 
+    VictoryPodium::Frame(); // Centurion: victory podium, before the camera moves
     KillCam::Frame(); // Claude KILLCAM: before the camera moves
     this->UpdateSpectatorFollow(player);
     CGObject_C* target = ClntObjMgrObjectPtr(this->m_camera->m_targetGUID, TYPEMASK_OBJECT, __FILE__, __LINE__);
@@ -2242,6 +2243,7 @@ void CGWorldFrame::OnWorldUpdate() {
 
     CVehiclePassenger_C::UpdateAll(FrameTime::s_curTimeMs);
     CGCamera::UpdateCallback(nullptr, this->m_camera);
+    VictoryPodium::PlaceCamera(this->m_camera); // Centurion: victory podium
     KillCam::PlaceCamera(this->m_camera); // Claude KILLCAM
 
     CGCamera* camera = this->m_camera;
@@ -2314,6 +2316,7 @@ void CGWorldFrame::OnWorldUpdate() {
     KillCam::PlaceWorld(); // Claude KILLCAM
 
     C3Vector position = (this->m_camera->m_model || !target) ? camPos : target->GetPosition();
+    VictoryPodium::PlaceWorld(&position); // Centurion: the land around the victory podium
     CWorld::Update(&camPos, &camTarget, &position);
 
     C44Matrix viewProjection;
