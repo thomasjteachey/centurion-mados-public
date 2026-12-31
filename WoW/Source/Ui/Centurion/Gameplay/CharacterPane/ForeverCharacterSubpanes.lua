@@ -146,6 +146,8 @@ function CenturionForeverCreateSubpanes(window, ui)
 	local function UseCompanion(entry)
 		local _, _, spell, _, active = GetCompanionInfo(entry.kind, entry.index);
 		if spell ~= entry.key then Refresh(); return; end
+		-- This window's setting is a saved variable, so CallCompanion may be refused here.
+		if entry.kind == "MOUNT" then SummonMount(spell); return; end
 		if active then DismissCompanion(entry.kind); else CallCompanion(entry.kind, entry.index); end
 	end
 
@@ -271,7 +273,11 @@ function CenturionForeverCreateSubpanes(window, ui)
 		local entry = row.entry;
 		if not entry then return; end
 		if button == "RightButton" then
-			if entry.kind then UseCompanion(entry); end
+			if entry.kind == "MOUNT" then
+				CenturionMounts.ShowMenu(entry.key);
+			elseif entry.kind then
+				UseCompanion(entry);
+			end
 			return;
 		end
 		if entry.details then
@@ -312,6 +318,8 @@ function CenturionForeverCreateSubpanes(window, ui)
 		row.icon = row:CreateTexture(nil, "ARTWORK");
 		Size(row.icon, 20, 20);
 		row.icon:SetPoint("LEFT", 11, 0);
+		row.star = CenturionMounts.CreateStar(row, 13);
+		row.star:SetPoint("CENTER", row.icon, "TOPLEFT", 1, -2);
 		row.label = Label(row, "GameFontHighlight", "LEFT", 12, 0);
 		row.label:SetJustifyH("LEFT");
 		row.value = Label(row, "GameFontHighlight", "RIGHT", -9, 0);
@@ -369,6 +377,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 				end
 				Show(row.icon, entry.icon);
 				if entry.icon then row.icon:SetTexture(entry.icon); end
+				Show(row.star, entry.favorite);
 				local inset = header and 31 or entry.icon and 37 or 12;
 				row.label:SetPoint("LEFT", row, "LEFT", inset + indent, 0);
 				local rightWidth = entry.maximum and 156 or entry.value and (valueWidth + 14) or 12;
@@ -504,6 +513,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 					result[#result + 1] = {
 						name = name or GetSpellInfo(spell) or UNKNOWN, icon = icon, key = spell,
 						kind = kind, index = index, creature = creature, active = active,
+						favorite = kind == "MOUNT" and CenturionMounts.IsFavorite(spell),
 						value = active and (ACTIVE or "Active") or "", details = true, detailValue = title,
 						tooltip = function(tip) tip:SetHyperlink("spell:"..spell); end,
 					};
@@ -567,6 +577,10 @@ function CenturionForeverCreateSubpanes(window, ui)
 			UIDropDownMenu_AddButton(item);
 		end
 	end, "MENU");
+
+	local random = CenturionMounts.CreateRandomButton(left, 24);
+	random:SetPoint("TOPRIGHT", -12, -21);
+	Label(random, "GameFontNormal", "RIGHT", -31, 0):SetText(random.title);
 
 	local honor = CreateFrame("Frame", nil, left);
 	honor:SetAllPoints();
@@ -634,6 +648,7 @@ function CenturionForeverCreateSubpanes(window, ui)
 		Show(honor, mode == "pvp");
 		Show(list, mode ~= "pvp");
 		Show(filter, mode == "reputation");
+		Show(random, mode == "collections");
 		if mode == "pvp" or mode == "character" then
 			right:Hide();
 			bar:Hide();

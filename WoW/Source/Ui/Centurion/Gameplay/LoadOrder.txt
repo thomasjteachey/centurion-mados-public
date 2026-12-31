@@ -35,6 +35,7 @@ Realm/Modules/CenturionCombinedBags.lua
 Realm/Modules/CenturionClickBindingsArt.lua
 Realm/Modules/CenturionClickBindings.lua
 Realm/Modules/CenturionPetMoveTo.lua
+Realm/Modules/CenturionMountFavorites.lua
 Realm/Modules/CenturionHealPrediction.lua
 Realm/Modules/CENTURION_AbsorbBar.lua
 Realm/Modules/CENTURION_AllStar.lua
