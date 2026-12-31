@@ -1,5 +1,6 @@
 #include "WorldFrame.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
+#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #ifdef WOWDECOMP_FSR
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrPass.h"
 #endif
@@ -1777,6 +1778,7 @@ void CGWorldFrame::UpdateObject(CGObject_C* object, uint32_t flags) {
     }
 
     visible = KillCam::Pose(object, visible); // Claude KILLCAM
+    visible = PlayOfTheGame::Pose(object, visible); // Claude POTG
 
     if ((object->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_CORPSE)) && visible && !(object->m_modelFlags & 0x100000)) {
         CModelRecord* record;
@@ -2214,6 +2216,7 @@ void CGWorldFrame::OnWorldUpdate() {
     }
 
     KillCam::Frame(); // Claude KILLCAM: before the camera moves
+    PlayOfTheGame::Frame(); // Claude POTG: the same
     this->UpdateSpectatorFollow(player);
     CGObject_C* target = ClntObjMgrObjectPtr(this->m_camera->m_targetGUID, TYPEMASK_OBJECT, __FILE__, __LINE__);
 
@@ -2243,6 +2246,7 @@ void CGWorldFrame::OnWorldUpdate() {
     CVehiclePassenger_C::UpdateAll(FrameTime::s_curTimeMs);
     CGCamera::UpdateCallback(nullptr, this->m_camera);
     KillCam::PlaceCamera(this->m_camera); // Claude KILLCAM
+    PlayOfTheGame::PlaceCamera(this->m_camera); // Claude POTG
 
     CGCamera* camera = this->m_camera;
     C3Vector camPos = camera->m_position;
@@ -2251,7 +2255,7 @@ void CGWorldFrame::OnWorldUpdate() {
     this->m_camera->SetupWorldProjection(this->m_viewportDDC);
     this->UpdateDayNight(elapsedSec);
 
-    if (!this->m_camera->HasModelCamera() && s_listenerAtCharacterVar && s_listenerAtCharacterVar->m_intValue) {
+    if (!this->m_camera->HasModelCamera() && !PlayOfTheGame::Showing() /* Claude POTG */ && s_listenerAtCharacterVar && s_listenerAtCharacterVar->m_intValue) {
         CGObject_C* focus = CGObject_C::GetFocusObject();
 
         if (focus) {
@@ -2314,6 +2318,7 @@ void CGWorldFrame::OnWorldUpdate() {
     KillCam::PlaceWorld(); // Claude KILLCAM
 
     C3Vector position = (this->m_camera->m_model || !target) ? camPos : target->GetPosition();
+    PlayOfTheGame::PlaceWorld(&position); // Claude POTG: the land around the play
     CWorld::Update(&camPos, &camTarget, &position);
 
     C44Matrix viewProjection;
