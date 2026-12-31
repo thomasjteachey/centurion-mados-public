@@ -16,6 +16,10 @@ namespace CharacterFight {
     // Every frame of the character screen that shows it; false if it cannot go on, and Choose says no from then on.
     bool Idle();
 
+    // Every frame of the login screen: the map is read and the fighters are dressed behind it already, so that the fight is
+    // there at once when the character screen opens.
+    void Ahead();
+
     // The list of characters is another one now, or about to be.
     void Changed();
 

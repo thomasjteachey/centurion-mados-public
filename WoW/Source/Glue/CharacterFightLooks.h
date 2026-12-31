@@ -33,7 +33,8 @@ namespace CharacterFightLooks {
     // same one again.
     void Invent(CHARACTER_INFO& info, bool horde, int32_t classID, uint32_t seed);
 
-    bool Build(Body& body, const CHARACTER_INFO& info, bool invented);
+    // Without a server a guild's colours cannot be asked for yet: Refresh does it later.
+    bool Build(Body& body, const CHARACTER_INFO& info, bool invented, bool server);
 
     // True once it can be shown; it is put together by the component thread.
     bool Complete(Body& body);

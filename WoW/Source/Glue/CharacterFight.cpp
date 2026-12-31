@@ -11,12 +11,14 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Os/TimeManager.h"
+#include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Tempest/CRect.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
+#include "WoW/Source/Client.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/ItemDisplayInfoRec.h"
 #include "WoW/Source/DB/Rec/ItemRec.h"
@@ -29,6 +31,7 @@
 #include "WoW/Source/Glue/CharacterFightGround.h"
 #include "WoW/Source/Glue/CharacterFightLooks.h"
 #include "WoW/Source/Glue/CharacterFightMap.h"
+#include "WoW/Source/Glue/CharacterFightMemory.h"
 #include "WoW/Source/Glue/CharacterFightObjects.h"
 #include "WoW/Source/Glue/CharacterFightScene.h"
 #include "WoW/Source/Glue/CharacterSelection.h"
@@ -69,12 +72,15 @@ constexpr float CAPTURE_REACH = 3.2f;
 constexpr float JUMP_SPEED = 7.96f;
 constexpr float GRAVITY = 19.29f;
 constexpr uint32_t WALLS = 0x100171;
-constexpr uint32_t LOOK_BUDGET = 4;         // milliseconds a frame to find the ground
+constexpr uint32_t LOOK_BUDGET = 12;        // milliseconds a frame to find the ground, and behind the login screen
+constexpr uint32_t LOOK_BUDGET_AHEAD = 4;
 constexpr float LOOK_ROUND = 1.5f;          // seconds
-constexpr float START_SOON = 2.5f;          // seconds for everybody to be dressed, and at most for the first ones
+constexpr float START_SOON = 0.7f;          // seconds for everybody to be dressed, and at most for the first ones
 constexpr float START_PATIENCE = 6.0f;
 constexpr float LIST_PATIENCE = 3.0f;       // for the character list, then the others begin alone
 constexpr int32_t START_FIGHTERS = 5;
+constexpr uint32_t LOGIN_FIRST = 600;       // milliseconds the login screen has to itself, and at most until it is read
+constexpr uint32_t LOGIN_PATIENCE = 4000;
 constexpr int32_t ARROW = 2512;
 constexpr int32_t BULLET = 2516;
 constexpr uint32_t TORSO = 4;               // the bone the upper body hangs on
@@ -149,6 +155,11 @@ bool s_grounded;                            // the ground has been looked at
 bool s_looking;
 bool s_begun;
 bool s_synced;
+bool s_ahead;                               // behind the login screen
+bool s_quick;                               // it was all there when the character screen opened
+bool s_noAhead;                             // that went wrong, or did last time
+uint32_t s_login;                           // when the login screen was first seen
+std::vector<CHARACTER_INFO> s_recalled;     // last time's list, until this time's is there
 float s_waited;
 float s_cover = 1.0f;                       // of the loading picture over the field
 float s_progress;                           // of loading, 0 to 1
@@ -170,6 +181,19 @@ struct Tally {
 };
 
 Tally s_tally;
+
+// Also for the self-test: how long everything took, in milliseconds. The last is what the player has waited for.
+struct Times {
+    uint32_t began;
+    uint32_t opened;
+    uint32_t map;
+    uint32_t read;
+    uint32_t ground;
+    uint32_t dressed;
+    uint32_t shown;
+};
+
+Times s_times;
 
 // The camera.
 int32_t s_watched = -1;
@@ -420,8 +444,22 @@ int32_t Listed() {
     return static_cast<int32_t>(CCharacterSelection::s_characterList.Count());
 }
 
+// Those who can fight: the ones in the list, or before it is there the ones of last time.
+int32_t Known() {
+    return Listed() ? Listed() : static_cast<int32_t>(s_recalled.size());
+}
+
 const CHARACTER_INFO& Entry(int32_t index) {
-    return CCharacterSelection::s_characterList[index].m_characterInfo;
+    return Listed() ? CCharacterSelection::s_characterList[index].m_characterInfo : s_recalled[index];
+}
+
+int32_t Selected() {
+    if (Listed() || s_recalled.empty()) {
+        return CCharacterSelection::s_selectionIndex;
+    }
+
+    const int32_t last = g_lastCharacterIndexVar ? g_lastCharacterIndexVar->m_intValue : 0;
+    return last >= 0 && last < Known() ? last : 0;
 }
 
 int32_t FindSlot(int32_t entry) {
@@ -491,8 +529,13 @@ int32_t MissingClass(int32_t team) {
 
 // Brings the teams in line with the list. Whoever is still on it goes on fighting. An empty list leaves the others.
 void Muster() {
-    const int32_t count = Listed();
-    const int32_t selected = std::clamp(CCharacterSelection::s_selectionIndex, 0, std::max(0, count - 1));
+    if (Listed()) {
+        CharacterFightMemory::Keep();
+        s_recalled.clear();
+    }
+
+    const int32_t count = Known();
+    const int32_t selected = std::clamp(Selected(), 0, std::max(0, count - 1));
 
     for (int32_t slot = 0; slot < FIGHTERS; slot++) {
         Fighter& fighter = s_fighters[slot];
@@ -573,7 +616,7 @@ int32_t NextToBuild() {
             continue;
         }
 
-        const bool selected = fighter.own && fighter.entry == CCharacterSelection::s_selectionIndex;
+        const bool selected = fighter.own && fighter.entry == Selected();
         const int32_t rank = selected ? 0 : (fighter.own ? 10 : 100) + 2 * (slot % TEAM_MOST) + TeamOf(slot);
 
         if (rank < bestRank) {
@@ -686,7 +729,7 @@ void BuildNext() {
     if (slot >= 0) {
         Fighter& fighter = s_fighters[slot];
         fighter.tried = true;
-        CharacterFightLooks::Build(fighter.body, fighter.info, !fighter.own);
+        CharacterFightLooks::Build(fighter.body, fighter.info, !fighter.own, !s_ahead);
     }
 }
 
@@ -1344,7 +1387,7 @@ float ScreenAspect() {
 // Behind the selected character and above it, looking at what it is up to. It stays with it whatever happens, and
 // flies over to another one when that is selected.
 void Follow(float elapsed) {
-    const int32_t selected = FindSlot(CCharacterSelection::s_selectionIndex);
+    const int32_t selected = FindSlot(Selected());
     const int32_t before = s_watched;
 
     // Until a newly selected one is dressed, the one before it stays in the picture, or anybody if it took that place.
@@ -1439,8 +1482,8 @@ void Follow(float elapsed) {
 // --- coming and going ---
 
 int32_t Watch(const void* data, void* param) {
-    // The other screens get their computer back: the one for a new character as much as the login.
-    if (SStrCmpI(CGlueMgr::m_currentScreen, "charselect", STORM_MAX_STR)) {
+    // The screen for a new character gets its computer back. Behind the login screen it waits for the next list.
+    if (SStrCmpI(CGlueMgr::m_currentScreen, "charselect", STORM_MAX_STR) && SStrCmpI(CGlueMgr::m_currentScreen, "login", STORM_MAX_STR)) {
         CharacterFight::Stop();
     }
 
@@ -1457,8 +1500,16 @@ int32_t Dressed() {
     return dressed;
 }
 
+// Nobody has to see a loading picture for what is there already.
+bool AtOnce() {
+    const int32_t selected = FindSlot(Selected());
+    return (s_quick || (s_ahead && s_grounded)) && (s_begun || (selected >= 0 && s_fighters[selected].body.complete));
+}
+
 void Start() {
     s_seed = OsGetAsyncTimeMs();
+    s_times = Times{};
+    s_times.began = s_seed;
     s_attempt = 0;
     s_middle = Here().middle;
     s_running = CharacterFightMap::Start(Here().map, C3Vector(s_middle.x, s_middle.y, s_middle.z + 4.0f));
@@ -1468,6 +1519,7 @@ void Start() {
         return;
     }
 
+    s_times.map = OsGetAsyncTimeMs() - s_times.began;
     CharacterFightObjects::Start(Here().map);
 
     for (int32_t slot = 0; slot < FIGHTERS; slot++) {
@@ -1478,6 +1530,7 @@ void Start() {
     s_looking = false;
     s_begun = false;
     s_synced = false;
+    s_quick = false;
     s_waited = 0.0f;
     s_cover = 1.0f;
     s_progress = 0.0f;
@@ -1544,6 +1597,94 @@ bool LookForGround() {
     return false;
 }
 
+// The map, its ground and the fighters, step by step.
+enum Way { LOADING, THERE, FAILED };
+
+Way Load(float elapsed) {
+    // While the map is being read a few have to do, or its files would wait behind theirs.
+    if (s_grounded || Dressed() < START_FIGHTERS) {
+        BuildNext();
+    }
+
+    if (!s_grounded) {
+        // Behind the black picture the camera looks round once, so that nothing is still missing when it turns later.
+        s_waited += elapsed;
+        const float angle = s_waited / LOOK_ROUND * 6.2831853f;
+        CharacterFightMap::Look(C3Vector(s_middle.x + std::cos(angle) * 10.0f, s_middle.y + std::sin(angle) * 10.0f, s_middle.z + 5.0f), C3Vector(s_middle.x, s_middle.y, s_middle.z + 2.0f), FOV);
+
+        if (CharacterFightMap::TooLong()) {
+            return FAILED;
+        }
+
+        if (CharacterFightMap::Ready() && !s_times.read) {
+            s_times.read = OsGetAsyncTimeMs() - s_times.began;
+        }
+
+        if (!CharacterFightMap::Ready() || s_waited < LOOK_ROUND) {
+            return LOADING;
+        }
+
+        if (!CharacterFightObjects::Stand()) {
+            return LOADING;
+        }
+
+        if (!s_looking) {
+            if (!LookForGround()) {
+                return FAILED;
+            }
+
+            s_looking = true;
+        }
+
+        if (!CharacterFightGround::Look(s_ahead ? LOOK_BUDGET_AHEAD : LOOK_BUDGET)) {
+            return LOADING;
+        }
+
+        if (!CharacterFightGround::Enough()) {
+            s_looking = false;
+            return LOADING;
+        }
+
+        s_times.ground = OsGetAsyncTimeMs() - s_times.began;
+        s_grounded = true;
+        s_waited = 0.0f;
+        PlayerbotFight::Begin(CharacterFightBots::Knowledge(), s_seed);
+        ShowBanner();
+    }
+
+    return THERE;
+}
+
+bool AllDressed() {
+    for (const Fighter& fighter : s_fighters) {
+        if (fighter.used && fighter.body.component && !fighter.body.complete) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// The character screen opens and the fight has been behind the login screen.
+void Open() {
+    s_ahead = false;
+    s_times.opened = OsGetAsyncTimeMs();
+    s_waited = s_grounded ? 0.0f : s_waited;
+    s_quick = s_grounded;
+    CharacterFightMap::WorkBehind(false);
+
+    // Somebody else's characters have no business here.
+    if (!CharacterFightMemory::Fits()) {
+        s_recalled.clear();
+
+        for (int32_t slot = 0; slot < FIGHTERS; slot++) {
+            if (s_fighters[slot].used && s_fighters[slot].own) {
+                Dismiss(slot);
+            }
+        }
+    }
+}
+
 // The first field every client has; should that fail, it is not tried again before the next time the character screen
 // is made.
 bool GiveUp() {
@@ -1587,7 +1728,7 @@ int32_t Script_CharacterFight(lua_State* L) {
     int32_t count = 1;
 
     for (const Fighter& fighter : s_fighters) {
-        if (!fighter.used || !fighter.own || fighter.entry < 0 || fighter.place != PLACE_FIELD || fighter.alpha < 0.2f || !s_begun) {
+        if (!fighter.used || !fighter.own || fighter.entry < 0 || fighter.entry >= Listed() || fighter.place != PLACE_FIELD || fighter.alpha < 0.2f || !s_begun) {
             continue;
         }
 
@@ -1646,7 +1787,7 @@ const char* PictureOf(const MapRec* map) {
 // CharacterFightLoading(): how much is loaded, 0 to 1, the name of the place, the file of its loading picture, and the shape of
 // the window. Nothing once the fight is in full view.
 int32_t Script_CharacterFightLoading(lua_State* L) {
-    if (!s_chosen || s_field < 0 || s_cover <= 0.0f) {
+    if (!s_chosen || s_field < 0 || s_cover <= 0.0f || AtOnce()) {
         DropPicture();
         return 0;
     }
@@ -1684,6 +1825,8 @@ void CharacterFight::Register() {
     }
 
     s_broken = false;
+    s_noAhead = false;
+    s_login = 0;
 }
 
 void CharacterFight::Unregister() {
@@ -1748,11 +1891,13 @@ const char* CharacterFight::Report() {
     float y = -1.0f;
     const bool named = s_watched >= 0 && InField(s_watched) && NamePlace(s_fighters[s_watched], x, y);
     SStrPrintf(text, sizeof(text), "%.0f s, %d stand, %d in the list, falls %d, captures %d, blows %d, spells %d, heals %d, leaps %d, flag %d, camera on %d (%d in the list) zoom %.2f, objects %d missing %d, "
-        "tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f, at %s (%d) attempt %d, middle %.1f %.1f %.1f, ground %d",
+        "tabards waiting %d, unpainted %d, left over %d, name %d at %.2f %.2f, at %s (%d) attempt %d, middle %.1f %.1f %.1f, ground %d, "
+        "map %u ms, read after %u, ground after %u, dressed after %u, %s shown %u ms after the screen opened",
         s_tally.time, Standing(), CountOf(0, true) + CountOf(1, true), s_tally.falls, s_tally.captures, s_tally.blows, s_tally.spells, s_tally.heals, s_tally.leaps,
         s_owner, s_watched, s_watched >= 0 ? s_fighters[s_watched].entry + 1 : 0, s_zoom, objects, missing,
         tabards, unpainted, CWorldScene::camTargetEntity != nullptr, named, x, y,
-        s_field >= 0 ? Here().name : "nowhere", s_field, s_attempt, s_middle.x, s_middle.y, s_middle.z, CharacterFightGround::Size());
+        s_field >= 0 ? Here().name : "nowhere", s_field, s_attempt, s_middle.x, s_middle.y, s_middle.z, CharacterFightGround::Size(),
+        s_times.map, s_times.read, s_times.ground, s_times.dressed, s_quick ? "made ready ahead," : "", s_times.shown);
 
     // Who is there, how it is, and what the bot has thought of last.
     size_t length = std::strlen(text);
@@ -1793,8 +1938,74 @@ void CharacterFight::Stop() {
     CharacterFightScene::Remove(s_banner);
     CharacterFightObjects::Stop();
     CharacterFightMap::Stop();
+    CharacterFightMemory::EndedWell();
     s_running = false;
     s_begun = false;
+    s_ahead = false;
+    s_quick = false;
+}
+
+void CharacterFight::Ahead() {
+    // Back from the character screen: everybody waits where they are.
+    if (s_running && s_begun) {
+        s_ahead = true;
+        return;
+    }
+
+    if (!s_chosen || s_broken || s_noAhead) {
+        return;
+    }
+
+    const uint32_t now = OsGetAsyncTimeMs();
+    const float elapsed = std::min(0.1f, (now - s_last) * 0.001f);
+    s_last = now;
+
+    if (!s_running) {
+        // The login screen comes first.
+        s_login = s_login ? s_login : now;
+
+        if (now - s_login < LOGIN_FIRST || (AsyncFileReadIsReading() && now - s_login < LOGIN_PATIENCE)) {
+            return;
+        }
+
+        s_noAhead = !CharacterFightMemory::MayTry();
+
+        if (s_noAhead) {
+            return;
+        }
+
+        CharacterFightMemory::Began();
+        Start();
+        s_noAhead = !s_running;
+
+        if (s_noAhead) {
+            CharacterFightMemory::EndedWell();
+            return;
+        }
+
+        CharacterFightMemory::Recall(s_recalled);
+    }
+
+    s_ahead = true;
+    CharacterFightMap::WorkBehind(!s_times.dressed);
+
+    if (!s_synced) {
+        Muster();
+        s_synced = true;
+    }
+
+    const Way way = Load(elapsed);
+
+    // The character screen tries it once more in its own time.
+    if (way == FAILED) {
+        Stop();
+        s_noAhead = true;
+        return;
+    }
+
+    if (way == THERE && NextToBuild() < 0 && !s_times.dressed && AllDressed()) {
+        s_times.dressed = std::max(1u, now - s_times.began);
+    }
 }
 
 bool CharacterFight::Idle() {
@@ -1803,6 +2014,10 @@ bool CharacterFight::Idle() {
     s_last = now;
 
     s_progress = std::max(s_progress, s_progress + (Loaded() - s_progress) * (1.0f - std::exp(-6.0f * elapsed)));
+
+    if (s_ahead) {
+        Open();
+    }
 
     // Before the server has sent the list, which gives the map a head start.
     if (!s_running) {
@@ -1819,55 +2034,15 @@ bool CharacterFight::Idle() {
         s_synced = true;
     }
 
-    // While the map is being read a few have to do, or its files would wait behind theirs.
-    if (s_grounded || Dressed() < START_FIGHTERS) {
-        BuildNext();
-    }
-
-    if (!s_grounded) {
-        // Behind the black picture the camera looks round once, so that nothing is still missing when it turns later.
-        s_waited += elapsed;
-        const float angle = s_waited / LOOK_ROUND * 6.2831853f;
-        CharacterFightMap::Look(C3Vector(s_middle.x + std::cos(angle) * 10.0f, s_middle.y + std::sin(angle) * 10.0f, s_middle.z + 5.0f), C3Vector(s_middle.x, s_middle.y, s_middle.z + 2.0f), FOV);
-
-        if (CharacterFightMap::TooLong()) {
-            return GiveUp();
-        }
-
-        if (!CharacterFightMap::Ready() || s_waited < LOOK_ROUND) {
-            return true;
-        }
-
-        if (!CharacterFightObjects::Stand()) {
-            return true;
-        }
-
-        if (!s_looking) {
-            if (!LookForGround()) {
-                return GiveUp();
-            }
-
-            s_looking = true;
-        }
-
-        if (!CharacterFightGround::Look(LOOK_BUDGET)) {
-            return true;
-        }
-
-        if (!CharacterFightGround::Enough()) {
-            s_looking = false;
-            return true;
-        }
-
-        s_grounded = true;
-        s_waited = 0.0f;
-        PlayerbotFight::Begin(CharacterFightBots::Knowledge(), s_seed);
-        ShowBanner();
+    switch (Load(elapsed)) {
+        case FAILED: return GiveUp();
+        case LOADING: return true;
+        case THERE: break;
     }
 
     if (!s_begun) {
         s_waited += elapsed;
-        const int32_t selected = FindSlot(CCharacterSelection::s_selectionIndex);
+        const int32_t selected = FindSlot(Selected());
         const bool ready = selected >= 0 && s_fighters[selected].body.complete && (NextToBuild() < 0 || s_waited > START_SOON) && Dressed() >= START_FIGHTERS;
 
         // Nobody at all to be seen, for whatever reason: rather another screen than an empty field.
@@ -1886,13 +2061,14 @@ bool CharacterFight::Idle() {
         }
 
         PlayerbotFight::Prepare();
-
+        CharacterFightMemory::EndedWell();
+        s_times.shown = now - (s_times.opened ? s_times.opened : s_times.began);
         s_begun = true;
     }
 
     s_tally.time += elapsed;
     Step(elapsed);
     Follow(elapsed);
-    s_cover = Towards(s_cover, 0.0f, elapsed / 0.8f);
+    s_cover = Towards(s_cover, 0.0f, elapsed / (s_quick ? 0.35f : 0.8f));
     return true;
 }

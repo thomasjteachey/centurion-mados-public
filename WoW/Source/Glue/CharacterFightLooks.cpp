@@ -301,7 +301,7 @@ void CharacterFightLooks::Invent(CHARACTER_INFO& info, bool horde, int32_t class
     }
 }
 
-bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool invented) {
+bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool invented, bool server) {
     body = Body{};
     const CreatureModelDataRec* race = info.m_sexID < 3 ? GetModelDataRec(info.m_raceID, info.m_sexID) : nullptr;
 
@@ -353,7 +353,7 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     body.bullets = LoadsBullets(info);
     body.tabard = !invented && WearsGuildTabard(info);
 
-    if (body.tabard) {
+    if (body.tabard && server) {
         ColorTabard(body, info);
     }
 

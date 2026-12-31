@@ -43,6 +43,10 @@ namespace CharacterFightMap {
 
     // Draws the map in place of the character screen's model; false if there is none to draw.
     bool Render(CSimpleModelFFX* frame);
+
+    // The map is read by being looked at. On another screen that happens behind the picture of that screen, which is drawn
+    // over it afterwards, as long as this is wanted.
+    void WorkBehind(bool wanted);
 }
 
 #endif
