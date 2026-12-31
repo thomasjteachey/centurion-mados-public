@@ -795,7 +795,7 @@ CSimpleFontString* CGCooldown::GetCountdownFontString() {
         if (this->m_countdownText) {
             this->m_countdownText->SetPoint(FRAMEPOINT_CENTER, this, FRAMEPOINT_CENTER, 0.0f, 0.0f, 1);
             this->SetCountdownFont(this->m_countdownFont[0] ? this->m_countdownFont : CGCooldown::s_countdownFontName);
-            this->m_countdownText->HideThis();
+            this->m_countdownText->Hide();
         }
     }
 
@@ -839,7 +839,9 @@ void CGCooldown::UpdateCountdown() {
     if (!text[0]) {
         if (this->m_countdownText && this->m_countdownShown[0]) {
             this->m_countdownShown[0] = '\0';
-            this->m_countdownText->HideThis();
+            // Hide, not HideThis: that one leaves the text marked as shown, and the frame's next Show
+            // (a global cooldown, which has no number) brought the last one back, a "1" as a rule.
+            this->m_countdownText->Hide();
         }
 
         return;
@@ -854,6 +856,7 @@ void CGCooldown::UpdateCountdown() {
     this->m_countdownText->SetText(text, 0);
 
     if (wasHidden) {
+        this->m_countdownText->m_shown = 1;
         this->m_countdownText->ShowThis();
     }
 }
