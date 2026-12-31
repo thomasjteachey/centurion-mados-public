@@ -40,9 +40,10 @@ struct Piece {
     bool operator==(const Piece& other) const { return this->key == other.key && this->cells == other.cells; }
 };
 
-// What is edited and sent: a palette and a cell each, 0 = no paint, else the color's number plus one.
+// What is edited and sent: a palette and a cell each, 0 = no paint, else the color's number plus one. How thin the
+// paint is belongs to the color.
 struct Painting {
-    std::vector<uint32_t> colors;                       // 0xRRGGBB
+    std::vector<uint32_t> colors;                       // 0xTTRRGGBB; TT: how far the armor shows through, 0 = not
     std::array<uint8_t, kSize * kSize> cells = {};
     std::vector<Piece> pieces;                          // the oldest first
 
@@ -52,7 +53,7 @@ struct Painting {
     Piece* Find(uint32_t key);
     void DropEmptyPieces();
     // The cell value for a color. A full palette first drops what is not used any more, then takes the nearest.
-    uint8_t ColorCell(uint32_t rgb);
+    uint8_t ColorCell(uint32_t color);
 };
 
 std::vector<uint8_t> Pack(const Painting& painting);

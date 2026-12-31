@@ -1308,7 +1308,7 @@ int32_t Script_Begin(lua_State*) {
 }
 
 // CenturionPaint_Stroke(model, x1, y1, x2, y2, radius[, color[, slot]]): from one point of the frame to the next, both
-// 0 to 1 from the bottom left; the radius in parts of the frame's height. No color: takes paint off. A slot: everything
+// 0 to 1 from the bottom left; the radius in parts of the frame's height. No color: takes paint off, else 0xTTRRGGBB (GearPaint::Painting). A slot: everything
 // else stays as it is. True when it touched something.
 int32_t Script_Stroke(lua_State* L) {
     const CGCharacterModelBase* frame = Frame(L);

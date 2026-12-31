@@ -3,7 +3,7 @@
 -- (WorldClient/GearPainting.cpp); the realm keeps the paint with each item, says when to open and takes the price.
 -- A realm without it never opens this.
 
-local MODEL_WIDTH, MODEL_HEIGHT = 330, 440
+local MODEL_WIDTH, MODEL_HEIGHT = 330, 480
 local SWATCH, COLUMNS = 24, 6
 local ZOOM_STEP, ZOOM_MOST = 0.25, 2.5
 
@@ -48,11 +48,17 @@ local function Channels(rgb)
     return math.floor(rgb / 65536) / 255, math.floor(rgb / 256) % 256 / 255, rgb % 256 / 255
 end
 
+-- 0 to 1
+local function Opacity()
+    return window.opacity:GetValue() / 100
+end
+
 local function ShowChoice()
     for _, swatch in ipairs(window.swatches) do
         if swatch.rgb == color and not erasing then swatch.chosen:Show() else swatch.chosen:Hide() end
     end
-    window.now:SetTexture(Channels(color))
+    local r, g, b = Channels(color)
+    window.now:SetTexture(r, g, b, Opacity())
     window.eraser:SetChecked(erasing)
 end
 
@@ -131,8 +137,10 @@ local function Cursor(model)
     return (x / scale - model:GetLeft()) / model:GetWidth(), (y / scale - model:GetBottom()) / model:GetHeight(), x / scale, y / scale
 end
 
+-- Paint takes the place of what was there, thin or not: going over a spot twice does not make it thicker.
 local function Stroke(model, x1, y1, x2, y2)
-    return CenturionPaint_Stroke(model, x1, y1, x2, y2, window.size:GetValue() / 2 / model:GetHeight(), not erasing and color or nil, view == 0 and only or nil)
+    local through = math.floor((1 - Opacity()) * 255 + 0.5)
+    return CenturionPaint_Stroke(model, x1, y1, x2, y2, window.size:GetValue() / 2 / model:GetHeight(), not erasing and through * 0x1000000 + color or nil, view == 0 and only or nil)
 end
 
 local function OnMouseDown(model, button)
@@ -340,8 +348,21 @@ local function MakeWindow()
     CenturionGearPaintSizeLow:SetText("Fine")
     CenturionGearPaintSizeHigh:SetText("Broad")
 
+    window.opacity = CreateFrame("Slider", "CenturionGearPaintOpacity", window, "OptionsSliderTemplate")
+    window.opacity:SetWidth(COLUMNS * SWATCH - 6)
+    window.opacity:SetPoint("TOPLEFT", ground, "TOPRIGHT", 15, below - 124)
+    window.opacity:SetMinMaxValues(10, 100)
+    window.opacity:SetValueStep(10)
+    window.opacity:SetScript("OnValueChanged", function(_, value)
+        CenturionGearPaintOpacityText:SetText(format("Opacity: %.0f%%", value))
+        ShowChoice()
+    end)
+    window.opacity:SetValue(100)
+    CenturionGearPaintOpacityLow:SetText("Thin")
+    CenturionGearPaintOpacityHigh:SetText("Full")
+
     window.undo = PanelButton("Undo", 68, function() ShowUndo(CenturionPaint_Undo()) end)
-    window.undo:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 126)
+    window.undo:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 167)
     PanelButton("Clear", 68, function()
         CenturionPaint_Begin()
         CenturionPaint_Clear(view == 0 and only or nil)
@@ -349,7 +370,7 @@ local function MakeWindow()
     end):SetPoint("LEFT", window.undo, "RIGHT", 4, 0)
 
     window.only = CreateFrame("Frame", "CenturionGearPaintOnly", window, "UIDropDownMenuTemplate")
-    window.only:SetPoint("TOPLEFT", ground, "TOPRIGHT", -4, below - 153)
+    window.only:SetPoint("TOPLEFT", ground, "TOPRIGHT", -4, below - 194)
     UIDropDownMenu_SetWidth(window.only, COLUMNS * SWATCH - 24)
     UIDropDownMenu_JustifyText(window.only, "LEFT")
     UIDropDownMenu_Initialize(window.only, FillOnly)
@@ -367,7 +388,7 @@ local function MakeWindow()
     for i, one in ipairs({ { "Helm", "helm" }, { "Shoulders", "shoulders" }, { "Cape", "cape" } }) do
         local name = "CenturionGearPaint" .. one[1]
         local check = CreateFrame("CheckButton", name, window, "InterfaceOptionsSmallCheckButtonTemplate")
-        check:SetPoint("TOPLEFT", ground, "TOPRIGHT", 10, below - 184 - (i - 1) * 21)
+        check:SetPoint("TOPLEFT", ground, "TOPRIGHT", 10, below - 225 - (i - 1) * 21)
         _G[name .. "Text"]:SetText("Show " .. one[2])
         check.piece = one[2]
         check:SetScript("OnClick", function(self)
@@ -379,7 +400,7 @@ local function MakeWindow()
     end
 
     local note = window:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    note:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 253)
+    note:SetPoint("TOPLEFT", ground, "TOPRIGHT", 14, below - 293)
     note:SetWidth(COLUMNS * SWATCH)
     note:SetJustifyH("LEFT")
     note:SetText("The paint stays on the item. Left and right look the same.")
