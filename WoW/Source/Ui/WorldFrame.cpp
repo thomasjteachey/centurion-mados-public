@@ -1,4 +1,5 @@
 #include "WorldFrame.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #ifdef WOWDECOMP_FSR
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrPass.h"
 #endif
@@ -60,6 +61,7 @@
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/ObjectClient/VehiclePassenger_C.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/SoundInterface/SoundInterface2.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -99,6 +101,7 @@
 #include <cfloat>
 #include <cmath>
 #include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/WorldClient/HD/HdTime.h" // HD: hdTime cvar
 #include "WoW/Source/WorldClient/HD/HdFog.h" // HD: hdFog cvar
 #include "WoW/Source/WorldClient/HD/HdBloom.h" // HD: hdBloom / hdRays cvars
@@ -1375,6 +1378,7 @@ void CGWorldFrame::RegisterFrames() {
     FrameXML_RegisterFactory("DressUpModel", CGDressUpModelFrame::Create, false);
     FrameXML_RegisterFactory("TabardModel", CGTabardModelFrame::Create, false);
     FrameXML_RegisterFactory("QuestPOIFrame", CGQuestPOIFrame::Create, false);
+    VictoryPodium::RegisterFrames(); // Centurion: victory podium
 }
 
 // VERIFY: d1740d14 manual
@@ -1771,6 +1775,8 @@ void CGWorldFrame::UpdateObject(CGObject_C* object, uint32_t flags) {
     if (!object->Animate(this->m_elapsedSec)) {
         return;
     }
+
+    visible = KillCam::Pose(object, visible); // Claude KILLCAM
 
     if ((object->m_obj->m_type & (TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_CORPSE)) && visible && !(object->m_modelFlags & 0x100000)) {
         CModelRecord* record;
@@ -2207,6 +2213,7 @@ void CGWorldFrame::OnWorldUpdate() {
         }
     }
 
+    KillCam::Frame(); // Claude KILLCAM: before the camera moves
     this->UpdateSpectatorFollow(player);
     CGObject_C* target = ClntObjMgrObjectPtr(this->m_camera->m_targetGUID, TYPEMASK_OBJECT, __FILE__, __LINE__);
 
@@ -2235,6 +2242,7 @@ void CGWorldFrame::OnWorldUpdate() {
 
     CVehiclePassenger_C::UpdateAll(FrameTime::s_curTimeMs);
     CGCamera::UpdateCallback(nullptr, this->m_camera);
+    KillCam::PlaceCamera(this->m_camera); // Claude KILLCAM
 
     CGCamera* camera = this->m_camera;
     C3Vector camPos = camera->m_position;
@@ -2298,9 +2306,12 @@ void CGWorldFrame::OnWorldUpdate() {
     ClntObjMgrEnumVisibleObjects(UnitUpdateProc, nullptr);
     World::SetObjectCollisionCallback(ObjectCollisionProc);
     CEffect::CleanUpStaticLists();
+    UnitCrunch::Update(); // Claude CRUNCH
     CMissile::UpdateStaticLists();
     Spell_C_ExpireDestLocSpellCasts(FrameTime::s_curTimeMs);
     Spell_C_UpdateInTransitList();
+
+    KillCam::PlaceWorld(); // Claude KILLCAM
 
     C3Vector position = (this->m_camera->m_model || !target) ? camPos : target->GetPosition();
     CWorld::Update(&camPos, &camTarget, &position);

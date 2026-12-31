@@ -49,6 +49,8 @@
 #include "WoW/Source/Game/GameClient/FFXEffects.h"
 #include "WoW/Source/Game/ValidateName.h"
 #include "WoW/Source/Glue/CenturionCharacterBody.h"
+#include "WoW/Source/Glue/CenturionCharacterRoster.h"
+#include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CenturionCharacterModes.h"
 #include "WoW/Source/Glue/CenturionCharacterNames.h"
 #include "WoW/Source/Glue/CenturionCharacterRaces.h"
@@ -720,6 +722,7 @@ void CGlueMgr::Resume() {
     RegisterSimpleFrameScriptMethods();
     GlueScriptEventsRegisterFunctions();
     CharSelectRegisterScriptFunctions();
+    CharacterRoster::Register(); // Claude ROSTER
     CharacterCreateRegisterScriptFunctions();
     RealmListRegisterScriptFunctions();
     SI2::RegisterScriptFunctions();
@@ -775,6 +778,7 @@ void CGlueMgr::Resume() {
             FrameScript_Execute(CenturionClient::CharacterModesScript, "CenturionCharacterModes", nullptr);
             FrameScript_Execute(CenturionClient::CharacterNamesScript, "CenturionCharacterNames", nullptr);
             FrameScript_Execute(CenturionClient::CharacterBodyScript, "CenturionCharacterBody", nullptr);
+            FrameScript_Execute(CenturionClient::CharacterRosterScript, "CenturionCharacterRoster", nullptr);
             CenturionGraphicsProfile::EnsureCVars();
             BodyShape::RegisterCVars(); // Claude SOFT: the character screens show it too
             FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
@@ -1727,6 +1731,7 @@ void CGlueMgr::Suspend() {
     UnregisterSimpleFrameScriptMethods();
     GlueScriptEventsUnregisterFunctions();
     CharSelectUnregisterScriptFunctions();
+    CharacterRoster::Unregister(); // Claude ROSTER
     CharacterCreateUnregisterScriptFunctions();
     RealmListUnregisterScriptFunctions();
     SI2::UnregisterScriptFunctions();

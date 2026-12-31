@@ -1,4 +1,5 @@
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/UnitLoose.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
+#include "Engine/Source/Model2/M2LooseItem.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Ragdoll.h"
 #include "WoW/Source/Object/Movement.h"
@@ -26,7 +28,7 @@
 
 namespace {
 
-constexpr uint32_t kMaxActive = 10;         // bodies still moving at once; further deaths play the animation
+constexpr uint32_t kMaxActive = 10;         // bodies still moving at once, at full physics; further deaths play the animation
 constexpr float kMaxDistance = 70.0f;       // yd from the camera
 constexpr uint32_t kPendingMs = 2000;
 constexpr uint32_t kBlowMs = 1000;
@@ -100,11 +102,23 @@ float Tune(const char* name, float value) {
     return value;
 }
 
-bool Enabled() {
-    return s_ragdollDeaths && s_ragdollDeaths->m_intValue != 0;
+// The Death Physics slider: 0 = off, 1 = all of it.
+float Level() {
+    return s_ragdollDeaths ? std::clamp(s_ragdollDeaths->m_floatValue, 0.0f, 1.0f) : 0.0f;
 }
 
-bool Ground(const C3Vector& pos, float up, float down, float* height) {
+bool Enabled() {
+    return Level() > 0.0f;
+}
+
+}
+
+uint32_t UnitRagdoll::Share(uint32_t most) {
+    const float level = Level();
+    return level > 0.0f ? std::max(static_cast<uint32_t>(ceilf(static_cast<float>(most) * level - 0.001f)), 1u) : 0;
+}
+
+bool UnitRagdoll::Ground(const C3Vector& pos, float up, float down, float* height) {
     const C3Vector top(pos.x, pos.y, pos.z + up);
     const C3Vector bottom(pos.x, pos.y, pos.z - down);
     C3Vector hit;
@@ -117,6 +131,8 @@ bool Ground(const C3Vector& pos, float up, float down, float* height) {
     *height = hit.z;
     return true;
 }
+
+namespace {
 
 float FullDistance() {
     const int32_t value = GetWorldState(kDistanceWorldState);
@@ -188,7 +204,7 @@ bool TakePending(const WOWGUID& guid, Pending* taken) {
 }
 
 bool CanStart(CGUnit_C* unit, CM2Model* model) {
-    if (CM2Ragdoll::ActiveCount() >= kMaxActive || unit->m_mountModel || model->m_attachParent || !model->IsLoaded(0, 0)) {
+    if (CM2Ragdoll::ActiveCount() >= UnitRagdoll::Share(kMaxActive) || unit->m_mountModel || model->m_attachParent || !model->IsLoaded(0, 0)) {
         return false;
     }
 
@@ -314,7 +330,7 @@ int32_t Script_QaRagdollThrow(lua_State* L) {
 
 void UnitRagdoll::RegisterCVars() {
     if (!s_ragdollDeaths) {
-        s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: 1 = units die as limp bodies, 0 = the death animation", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+        s_ragdollDeaths = CVar::Register("ragdollDeaths", "Claude RAGDOLL: how many limp bodies and dropped weapons may move at once: 1 = 10 and 16, 0.5 = half of that, 0 = none, the death animation only", 1, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
         s_ragdollTune = CVar::Register("ragdollTune", "Claude RAGDOLL: tuning for the next bodies, name=value pairs separated by commas (bend, fold, drag, friction, leash, radius, topple, push, lift); empty = the defaults", 0, "", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
     }
 }
@@ -325,6 +341,7 @@ void UnitRagdoll::RegisterScripts() {
     FrameScript_RegisterFunction("MadosQARagdoll", &Script_QaRagdoll);
     FrameScript_RegisterFunction("MadosQARagdollInfo", &Script_QaRagdollInfo);
     FrameScript_RegisterFunction("MadosQARagdollThrow", &Script_QaRagdollThrow);
+    UnitLoose::RegisterScripts();
 #endif
 }
 
@@ -367,6 +384,24 @@ void UnitRagdoll::OnDeath(CGUnit_C* unit) {
     s_pending.push_back(pending);
 }
 
+void UnitRagdoll::OnDisable(CGUnit_C* unit) {
+    if (unit->m_worldModel && unit->m_worldModel->m_ragdoll) {
+        unit->m_worldModel->m_ragdoll->Suspend();
+        UnitLoose::Suspend(unit->m_worldModel);
+    }
+}
+
+void UnitRagdoll::OnReenable(CGUnit_C* unit) {
+    if (!unit->m_worldModel || !unit->m_worldModel->m_ragdoll) {
+        return;
+    }
+
+    if (unit->m_worldModel->m_ragdoll->Suspended() || UnitLoose::Suspended(unit->m_worldModel)) {
+        unit->m_worldModel->SetRagdoll(nullptr);
+        UnitLoose::Return(unit->m_worldModel);
+    }
+}
+
 void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
     CM2Model* model = unit->m_worldModel;
 
@@ -384,6 +419,7 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
     if (!Enabled() || !unit->m_unit || (unit->m_unit->m_unitFieldHealth > 0 && !(s_forced.size() && Forced(unit->m_obj->m_guid)))) {
         // Alive again (or switched off): the animation takes the bones back.
         model->SetRagdoll(nullptr);
+        UnitLoose::Return(model);
         return;
     }
 
@@ -397,7 +433,7 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         // movement carries the body along; the push on top of that turns it over. It goes by the throw's speed
         // along the ground, as the server has it: 18.7 yd/s for 20 yards.
         M2RagdollParams params;
-        params.ground = &Ground;
+        params.ground = &UnitRagdoll::Ground;
         const float distance = ThrowDistance(unit, death.overkill);
         const float speed = sqrtf(distance * 19.29f / 1.1f);
         float x, y;
@@ -427,6 +463,7 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         }
 
         model->SetRagdoll(ragdoll);
+        UnitLoose::Drop(unit, model, params.push);
         return;
     }
 
@@ -439,6 +476,10 @@ void UnitRagdoll::PreAnimate(CGUnit_C* unit) {
         anchor = unit->GetPosition();
     }
 
+    CM2Ragdoll::SetFrameRays(Share(CM2Ragdoll::kFrameRays));
+    CM2LooseItem::SetFrameRays(Share(CM2LooseItem::kFrameRays));
+    UnitLoose::Shove(model);
     model->m_ragdoll->Step(elapsed, anchor);
     model->m_ragdoll->MoveLabel(elapsed);
+    UnitLoose::Step(model, elapsed, anchor);
 }

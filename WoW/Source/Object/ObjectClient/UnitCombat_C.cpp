@@ -3,7 +3,10 @@
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Tempest/CRandom.h"
+#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
+#include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
@@ -137,6 +140,8 @@ void CGUnit_C::StopAttack() {
 // VERIFY: f28002be manual
 // OFFSET: 0x00755E40
 void CGUnit_C::PlayVictimRound(const ATTACKROUNDINFO& info) {
+    UnitCrunch::OnRound(this, info); // Claude CRUNCH
+
     if (this->m_unit->m_unitDynamicFlags & 0x1) {
         return;
     }
@@ -376,6 +381,8 @@ void CGUnit_C::PlayCombatSpellMissEffects(uint32_t reason, const WOWGUID& source
         return;
     }
 
+    UnitCrunch::OnSpellMiss(this, source, reason); // Claude CRUNCH
+
     CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(source, TYPEMASK_UNIT, __FILE__, __LINE__));
     const CGUnitVirtualItem* weapon = nullptr;
 
@@ -596,6 +603,8 @@ void CGUnit_C::HandleCombatAnimEvent(uint32_t eventId, uint32_t data, const C3Ve
             }
 
         case 0x48414324:
+            UnitCrunch::OnContact(this); // Claude CRUNCH
+
             if (attacker) {
                 uint32_t victimState = attacker->m_lastAttackRound.m_victimState;
 
@@ -801,7 +810,9 @@ int32_t Packet_Group_29(void* param, NETMESSAGE msgId, uint32_t time, CDataStore
         case SMSG_ATTACKER_STATE_UPDATE: {
             ATTACKROUNDINFO info;
             info.Unpack(*msg);
+            KillCam::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude KILLCAM
             UnitRagdoll::OnBlow(info.m_target, info.m_attacker, info.m_overkill); // Claude RAGDOLL
+            UnitBattleWear::OnBlow(info.m_target, info.m_attacker, info.m_damage, (info.m_hitInfo & 0x200) != 0, true); // Claude WEAR
             CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(info.m_attacker, TYPEMASK_UNIT, __FILE__, __LINE__));
 
             if (attacker) {

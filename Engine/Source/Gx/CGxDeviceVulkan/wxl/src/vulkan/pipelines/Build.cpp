@@ -19,6 +19,7 @@
 
 #include "vulkan/pipelines/Internal.hpp"
 #include "vulkan/TerrainLayers.hpp"
+#include "vulkan/BattleWear.hpp"
 #ifdef WOWDECOMP_FSR
 #include "native/Present.hpp"
 #endif
@@ -76,6 +77,12 @@ namespace wxlvk::vk::pipelines::detail
         uint32_t     samplerMask = kRowSamplerMask;
         const bool extendedTerrain = (k.bones & terrain::ExtendedKey) && fromModules && pr &&
             (pr->samplerMask & 31u) == 31u && !pr->cubeMask;
+        const bool worn = (k.bones & wear::Key) != 0;   // Claude WEAR
+        if (worn && (!fromModules || !pr || !(pr->samplerMask & 1u) || (pr->cubeMask & 1u) || extendedTerrain))
+        {
+            why = "battle wear on a draw without a model's modules or a texture 0";
+            return false;
+        }
         // The draw's own streams: binding 0 and one per extra stream of a custom layout. A row
         // that covers a layout (CoverRow) may add the constant stream after them.
         uint32_t ownStreams = 1;
@@ -302,9 +309,9 @@ namespace wxlvk::vk::pipelines::detail
             }
             std::strcpy(vertPath + n - 4, ".inst.spv");
         }
-        const VkShaderModule vert = fromModules ? shaders::GetPath(vertPath)
+        const VkShaderModule vert = worn ? shaders::GetWornPath(vertPath, false) : fromModules ? shaders::GetPath(vertPath)
                                   : shaders::Get(ffVertex ? kFfSemanticVertStem : row->vertSpv);
-        const VkShaderModule frag = (fromModules || ffVertex) ? shaders::GetPath(fragPath, extendedTerrain) : shaders::Get(row->fragSpv);
+        const VkShaderModule frag = worn ? shaders::GetWornPath(fragPath, true) : (fromModules || ffVertex) ? shaders::GetPath(fragPath, extendedTerrain) : shaders::Get(row->fragSpv);
         if (vert == VK_NULL_HANDLE || frag == VK_NULL_HANDLE)
         {
             why = "a SPIR-V module did not load (see the shaders line above)";
