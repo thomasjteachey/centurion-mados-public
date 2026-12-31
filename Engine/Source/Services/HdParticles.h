@@ -11,7 +11,7 @@ class CM2Model;
 //   1  soft edges where a particle meets the world, flipbooks that blend from frame to frame, and the second and third
 //      texture of Forever's particles
 //   2  and the lights nearby on the particles the sun lights (smoke, dust, steam)
-//   3  and hot air over fires and in portals (Gx/CGxDeviceVulkan/hd/HdVulkanShimmer.cpp)
+//   3  and hot air over fire spells (Gx/CGxDeviceVulkan/hd/HdVulkanShimmer.cpp)
 // From 1 up a batch of particles is built as GxVBF_PNCT2 and drawn with a shader pair of its own (wxl kShaderRows, format
 // 6; hd/shaders/particles). What a vertex carries besides the usual: the second and third texture coordinates in
 // texCoord1 and normal.yz, and in normal.x a whole number below 2^24: the step to the next flipbook frame, how far the
@@ -34,7 +34,7 @@ namespace HD::Particles {
         float radius;                       // across
         float height;                       // half of it
         float strength;                     // 0 to 1
-        float swirl;                        // 0 a fire: the air rises; 1 a portal: it turns
+        float swirl;                        // 0 a fire: the air rises; 1 a portal: it turns (unused)
     };
 
     // hdParticles, kept here by its callback.
