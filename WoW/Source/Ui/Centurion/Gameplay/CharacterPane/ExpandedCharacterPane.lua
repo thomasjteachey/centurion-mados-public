@@ -76,6 +76,17 @@ local function Sprite(parent, key, layer, width, height, point, x, y)
 	return texture;
 end
 
+-- The border's gold line stands inside its art. A background that reaches the window's edge sticks out
+-- past the line, so it ends under it: 13 units from the window's left, 3 from its right, 8 above its bottom.
+-- left, right and bottom are the distances from the panel's own edges, top starts behind the title bar.
+local function Backdrop(parent, key, layer, left, top, right, bottom)
+	local texture = parent:CreateTexture(nil, layer);
+	Paint(texture, key);
+	texture:SetPoint("TOPLEFT", left, -top);
+	texture:SetPoint("BOTTOMRIGHT", -right, bottom);
+	return texture;
+end
+
 -- A picture used as a frame: its corners keep their shape, and what lies between
 -- them is drawn out to the wanted size. `cut` is a corner's size in the picture.
 local function FrameSprite(parent, key, layer, width, height, x, y, corner, cut)
@@ -460,21 +471,21 @@ local function CreatePreview()
 	preview = CreateFrame("Frame", nil, window);
 	Size(preview, LEFT_WIDTH, HEIGHT - 24);
 	preview:SetPoint("BOTTOMLEFT");
-	Sprite(preview, "PreviewBackground", "BACKGROUND", LEFT_WIDTH, HEIGHT - 24, "TOPLEFT", 0, 0);
+	Backdrop(preview, "PreviewBackground", "BACKGROUND", 13, 0, 3, 8);
 
 	backgrounds = {};
 	for i = 1, 4 do
 		local top, left = i < 3, i % 2 == 1;
 		local point = (top and "TOP" or "BOTTOM")..(left and "LEFT" or "RIGHT");
 		local background = preview:CreateTexture(nil, "BORDER");
-		Size(background, left and 312 or 80, top and 299 or 132);
-		background:SetPoint(point, preview, point, left and 3 or -3, top and -30 or 3);
-		background:SetTexCoord(left and 0.171875 or 0, left and 1 or 0.296875,
-			top and 0.039215686 or 0, top and 1 or 0.62);
+		Size(background, left and 302 or 80, top and 299 or 127);
+		background:SetPoint(point, preview, point, left and 13 or -3, top and -30 or 8);
+		background:SetTexCoord(left and 0.1984 or 0, left and 1 or 0.296875,
+			top and 0.039215686 or 0, top and 1 or 0.5965);
 		background:SetVertexColor(0.65, 0.65, 0.65);
 		backgrounds[i] = background;
 	end
-	local shadow = Sprite(preview, "RaceOverlay", "ARTWORK", 392, 428, "BOTTOMLEFT", 3, 3);
+	local shadow = Sprite(preview, "RaceOverlay", "ARTWORK", 382, 423, "BOTTOMLEFT", 13, 8);
 	shadow:SetAlpha(0.65);
 
 	controls = CreateFrame("Frame", nil, preview);
@@ -684,10 +695,10 @@ local function CreateSidebar()
 	sidebar = CreateFrame("Frame", nil, window);
 	Size(sidebar, RIGHT_WIDTH, HEIGHT - 24);
 	sidebar:SetPoint("TOPLEFT", LEFT_WIDTH, -24);
-	Sprite(sidebar, "StatsBackground", "BACKGROUND", RIGHT_WIDTH, HEIGHT - 24, "TOPLEFT", 0, 0);
-	classBackground = Sprite(sidebar, "StatsBackground", "BORDER", RIGHT_WIDTH, 383, "BOTTOMLEFT", 0, 0);
-	Sprite(sidebar, "StatsBanner", "ARTWORK", RIGHT_WIDTH, 85, "TOPLEFT", 0, 0);
-	Sprite(sidebar, "Divider", "OVERLAY", 10, HEIGHT - 27, "TOPLEFT", -5, -2);
+	Backdrop(sidebar, "StatsBackground", "BACKGROUND", -3, 0, 3, 8);
+	classBackground = Backdrop(sidebar, "StatsBackground", "BORDER", -3, 81, 3, 8);
+	Sprite(sidebar, "StatsBanner", "ARTWORK", RIGHT_WIDTH, 85, "TOPLEFT", -3, 0);
+	Sprite(sidebar, "Divider", "OVERLAY", 10, HEIGHT - 50, "TOPLEFT", -5, -16);
 
 	levelText = Label(sidebar, "GameFontNormalLarge", "TOP", 0, LEVEL_TEXT_Y);
 	statTabs = {};
@@ -839,7 +850,7 @@ local function CreateWindow()
 	CreateModeTabs();
 	CreateBorder();
 	subpanes = CenturionForeverCreateSubpanes(window, {
-		Size = Size, Sprite = Sprite, Label = Label, Paint = Paint,
+		Size = Size, Sprite = Sprite, Label = Label, Paint = Paint, Backdrop = Backdrop,
 		Button = ArtButton, Show = ShowWhen, Resize = UpdateModeWidth,
 	});
 
@@ -908,11 +919,16 @@ local function CreateWindow()
 		"PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "KNOWN_TITLES_UPDATE" }) do
 		window:RegisterEvent(event);
 	end
-	local function HideStockTitleControl(frame)
+	local function HideStock(frame)
 		if active then frame:Hide(); end
 	end
-	PlayerTitleFrame:HookScript("OnShow", HideStockTitleControl);
-	PlayerTitlePickerFrame:HookScript("OnShow", HideStockTitleControl);
+	-- The stock window shows its bottom tabs again whenever a pet, companion or mount changes.
+	for i = 1, 5 do
+		local tab = _G["CharacterFrameTab"..i];
+		if tab then tab:HookScript("OnShow", HideStock); end
+	end
+	PlayerTitleFrame:HookScript("OnShow", HideStock);
+	PlayerTitlePickerFrame:HookScript("OnShow", HideStock);
 	hooksecurefunc("PaperDollFrame_UpdateStats", function() dirty = true; end);
 	model:HookScript("OnMouseDown", function(_, button)
 		if not active or (button ~= "LeftButton" and button ~= "RightButton") or CursorHasItem() then return; end
