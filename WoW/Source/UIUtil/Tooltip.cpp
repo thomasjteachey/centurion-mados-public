@@ -283,9 +283,133 @@ static uint32_t s_frameStackHiddenColors[2] = { 0xFF666666, 0xFF999999 };
 // STATIC: 0x00C5D368
 static TSGrowableArray<FrameStackInfo> s_frameStack;
 
+// Centurion: bonuses the comparison knows besides those of rolled gear: what the realm's random enchantments
+// and classic equip spells give, which are no ratings
+enum ItemExtra : uint32_t {
+    EXTRA_ARCANE = RolledGear::STAT_COUNT,
+    EXTRA_WEAPON_DAMAGE,
+    EXTRA_HIT,
+    EXTRA_SPELL_HIT,
+    EXTRA_BEASTS,
+    EXTRA_SKILLS
+};
+
+// Defense and the weapon skills, by their row of SkillLine
+static const int32_t s_extraSkills[] = { 95, 43, 44, 45, 46, 54, 55, 136, 160, 172, 173, 176, 226, 228, 229, 473 };
+static constexpr uint32_t EXTRA_SKILL_COUNT = sizeof(s_extraSkills) / sizeof(s_extraSkills[0]);
+static_assert(EXTRA_SKILLS + EXTRA_SKILL_COUNT <= CGItemStatsSummary::EXTRA_COUNT, "no room in m_extra");
+
+struct ExtraStatLabel {
+    const char* m_text;     // nullptr: shown together with the stat of m_stats it belongs to, see GetStat
+    bool m_percent;
+    bool m_lowerIsBetter;   // kept as "4% less", shown as "-4%", which is good
+};
+
+static const ExtraStatLabel s_extraLabels[] = {
+    { nullptr, false, false },                              // Strength
+    { nullptr, false, false },                              // Agility
+    { nullptr, false, false },                              // Stamina
+    { nullptr, false, false },                              // Intellect
+    { nullptr, false, false },                              // Spirit
+    { "Fire Spell Damage", false, false },
+    { "Holy Spell Damage", false, false },
+    { "Frost Spell Damage", false, false },
+    { "Shadow Spell Damage", false, false },
+    { "Nature Spell Damage", false, false },
+    { nullptr, false, false },                              // spell power
+    { nullptr, false, false },                              // healing
+    { "run speed", true, false },
+    { "mounted speed", true, false },
+    { "melee critical strike chance", true, false },
+    { "ranged critical strike chance", true, false },
+    { "spell critical strike chance", true, false },
+    { "critical strike chance", true, false },
+    { "melee attack speed", true, false },
+    { "ranged attack speed", true, false },
+    { "casting speed", true, false },
+    { "attack and casting speed", true, false },
+    { "melee damage", true, false },
+    { "ranged damage", true, false },
+    { "spell damage", true, false },
+    { "damage", true, false },
+    { "physical damage taken", true, true },
+    { "spell damage taken", true, true },
+    { "damage taken", true, true },
+    { "chance to resist spells", true, false },
+    { "chance to dodge", true, false },
+    { "chance to block", true, false },
+    { "chance to parry", true, false },
+    { "duration of debuffs on you", true, true },
+    { "duration of your debuffs", true, false },
+    { "duration of disarms on you", true, true },
+    { nullptr, false, false },                              // never loses durability: nothing on the realm does
+    { "gold from loot", true, false },
+    { "rarity rolls on items you loot", false, false },
+    { "Arcane Spell Damage", false, false },
+    { "Weapon Damage", false, false },
+    { "chance to hit", true, false },
+    { "chance to hit with spells", true, false },
+    { "Damage to Beasts", false, false }
+};
+static_assert(sizeof(s_extraLabels) / sizeof(s_extraLabels[0]) == EXTRA_SKILLS, "one label for each");
+
+// Centurion: one stat of m_stats with what rolled gear adds to it. schools: spell damage of any one school counts as spell
+// damage, as GetItemStats has always had it
+float CGItemStatsSummary::GetStat(uint32_t stat, bool schools) const {
+    float value = static_cast<float>(this->m_stats[stat]);
+
+    switch (stat) {
+        case 14:
+            return value + this->m_extra[RolledGear::AGI];
+
+        case 15:
+            return value + this->m_extra[RolledGear::STR];
+
+        case 16:
+            return value + this->m_extra[RolledGear::INT_];
+
+        case 17:
+            return value + this->m_extra[RolledGear::SPI];
+
+        case 18:
+            return value + this->m_extra[RolledGear::STA];
+
+        case 52:
+            return value + this->m_extra[RolledGear::HEALING];
+
+        case 53:
+            if (schools) {
+                for (uint32_t i = RolledGear::FIRE; i <= RolledGear::NATURE; i++) {
+                    value += this->m_extra[i];
+                }
+
+                value += this->m_extra[EXTRA_ARCANE];
+            }
+
+            return value;
+
+        case 56:
+            return value + this->m_extra[RolledGear::SPELL_POWER];
+
+        default:
+            return value;
+    }
+}
+
+// Centurion: the bonuses a piece of rolled gear rolled
+void CGItemStatsSummary::AddRolledGear(int32_t itemId, int32_t seed) {
+    RolledGear::Totals totals;
+    RolledGear::AddItem(itemId, seed, totals);
+
+    for (uint32_t i = 0; i < RolledGear::STAT_COUNT; i++) {
+        this->m_extra[i] += totals[i];
+    }
+}
+
 // VERIFY: e25b476e auto
 // OFFSET: 0x0061B5B0
 void CGItemStatsSummary::Create() {
+    memset(this->m_extra, 0, sizeof(this->m_extra));
     memset(this->m_stats, 0, sizeof(this->m_stats));
     this->m_dps = 0.0f;
     this->m_flags = 0;
@@ -293,8 +417,9 @@ void CGItemStatsSummary::Create() {
 
 // VERIFY: 7ea645b6 manual
 // OFFSET: 0x0061B5E0
-void CGItemStatsSummary::AddSpellEffects(const SpellRec* spell) {
-    if (!(spell->m_attributes & 0x40)) {
+void CGItemStatsSummary::AddSpellEffects(const SpellRec* spell, bool worn) {
+    // Centurion: worn = an enchantment that works while the item is worn, whatever the spell says (some weapon skills)
+    if (!(spell->m_attributes & 0x40) && !worn) {
         return;
     }
 
@@ -308,7 +433,89 @@ void CGItemStatsSummary::AddSpellEffects(const SpellRec* spell) {
 
         switch (spell->m_effectAura[i]) {
             case 13:
-                this->m_stats[53] += value;
+                // Centurion: "of Fiery Wrath" is fire damage, not damage of every school
+                if (misc && (misc & 0x7E) != 0x7E) {
+                    static const uint32_t s_schoolExtras[7] = { EXTRA_WEAPON_DAMAGE, RolledGear::HOLY, RolledGear::FIRE, RolledGear::NATURE, RolledGear::FROST, RolledGear::SHADOW, EXTRA_ARCANE };
+
+                    for (uint32_t r = 0; r < 7; r++) {
+                        if (misc & (1 << r)) {
+                            this->m_extra[s_schoolExtras[r]] += value;
+                        }
+                    }
+                } else {
+                    this->m_stats[53] += value;
+                }
+
+                break;
+
+            // Centurion: the realm's random enchantments ("of the Eagle") and equip spells are classic ones, which the
+            // game's own comparison does not know
+            case 29: {
+                static const uint32_t s_statMods[5] = { 4, 3, 7, 5, 6 };
+
+                for (int32_t r = 0; r < 5; r++) {
+                    if (misc == r || misc == -1) {
+                        this->m_stats[s_statMods[r] + 11] += value;
+                    }
+                }
+
+                break;
+            }
+
+            case 30:
+                for (uint32_t r = 0; r < EXTRA_SKILL_COUNT; r++) {
+                    if (s_extraSkills[r] == misc) {
+                        this->m_extra[EXTRA_SKILLS + r] += value;
+                    }
+                }
+
+                break;
+
+            case 47:
+                this->m_extra[RolledGear::PARRY] += value;
+                break;
+
+            case 49:
+                this->m_extra[RolledGear::DODGE] += value;
+                break;
+
+            case 51:
+                this->m_extra[RolledGear::BLOCK] += value;
+                break;
+
+            case 52:
+                this->m_extra[RolledGear::MELEE_CRIT] += value;
+                this->m_extra[RolledGear::RANGED_CRIT] += value;
+                break;
+
+            case 54:
+                this->m_extra[EXTRA_HIT] += value;
+                break;
+
+            case 55:
+                this->m_extra[EXTRA_SPELL_HIT] += value;
+                break;
+
+            case 57:
+                this->m_extra[RolledGear::SPELL_CRIT] += value;
+                break;
+
+            case 59:
+                if (misc == 1) {
+                    this->m_extra[EXTRA_BEASTS] += value;
+                }
+
+                break;
+
+            case 71:
+                if ((misc & 0x7E) == 0x7E) {
+                    this->m_extra[RolledGear::SPELL_CRIT] += value;
+                }
+
+                break;
+
+            case 290:
+                this->m_extra[RolledGear::ALL_CRIT] += value;
                 break;
 
             case 22:
@@ -1207,11 +1414,15 @@ int32_t CGTooltip::HideThis() {
 // OFFSET: 0x0061F2B0
 void CGItemStatsSummary::AddEnchantEffect(int32_t type, int32_t arg, int32_t amount) {
     switch (type) {
+        case 2:
+            this->m_extra[EXTRA_WEAPON_DAMAGE] += amount;
+            break;
+
         case 3: {
             SpellRec spell;
 
             if (g_spellDB.GetRecord(arg, &spell)) {
-                this->AddSpellEffects(&spell);
+                this->AddSpellEffects(&spell, true);
             }
 
             break;
@@ -1600,7 +1811,9 @@ int32_t CGItemStatsSummary::Create(CGItem_C* item, int32_t level) {
 
     this->AccumulateStats(stats);
 
-    if (item->m_item->m_itemFieldRandomPropertiesId && !RolledGear::IsRolled(item->m_obj->m_entryID)) {
+    if (RolledGear::IsRolled(item->m_obj->m_entryID)) {
+        this->AddRolledGear(item->m_obj->m_entryID, item->m_item->m_itemFieldRandomPropertiesId);
+    } else if (item->m_item->m_itemFieldRandomPropertiesId) {
         this->FillOutRandomProperties(item->m_item->m_itemFieldRandomPropertiesId, item->m_item->m_itemFieldPropertySeed);
     }
 
@@ -1611,6 +1824,7 @@ int32_t CGItemStatsSummary::Create(CGItem_C* item, int32_t level) {
 // VERIFY: fe542a77 manual
 // OFFSET: 0x006207A0
 int32_t CGItemStatsSummary::Fill(const char* link) {
+    memset(this->m_extra, 0, sizeof(this->m_extra));
     memset(this->m_stats, 0, sizeof(this->m_stats));
     this->m_dps = 0.0f;
     this->m_flags = 0;
@@ -1715,7 +1929,9 @@ lookup:
     } else {
         this->AccumulateStats(stats);
 
-        if (randomPropertiesId && !RolledGear::IsRolled(itemId)) {
+        if (RolledGear::IsRolled(itemId)) {
+            this->AddRolledGear(itemId, randomPropertiesId);
+        } else if (randomPropertiesId) {
             this->FillOutRandomProperties(randomPropertiesId, seed);
         }
     }
@@ -7110,6 +7326,73 @@ void CGTooltip::AddLine(const char* left, const char* right, int32_t wrap) {
     this->AddLine(left, right, titleColor, titleColor, wrap);
 }
 
+// Centurion: AddColoredItemStat with a decimal, which rolled gear has
+static void AddDeltaLine(CGTooltip* tooltip, long tenths, const char* label, bool percent, bool lowerIsBetter, int32_t* first) {
+    if (!tenths || !label || !*label) {
+        return;
+    }
+
+    tooltip->AddDeltaHeader(first);
+    const char* color = tenths > 0 ? s_colorStrings[3] : s_negativeDeltaColor;
+    char sign = (tenths > 0) != lowerIsBetter ? '+' : '-';
+    long size = labs(tenths);
+    char number[32];
+
+    if (size % 10) {
+        SStrPrintf(number, sizeof(number), "%ld.%ld", size / 10, size % 10);
+    } else {
+        SStrPrintf(number, sizeof(number), "%ld", size / 10);
+    }
+
+    char text[512];
+    SStrPrintf(text, sizeof(text), "%s%c%s%s|r %s", color, sign, number, percent ? "%" : "", label);
+    const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
+    tooltip->AddLine(text, nullptr, textColor, textColor, 0);
+}
+
+// Centurion: "critical strike chance" is melee, ranged and spell together, so it is taken apart to compare it with one of them,
+// and put together again where all of them change alike
+static void MergeExtraGroup(long* tenths, uint32_t all, const uint32_t* group, uint32_t count) {
+    bool alike = true;
+
+    for (uint32_t i = 0; i < count; i++) {
+        tenths[group[i]] += tenths[all];
+        alike = alike && tenths[group[i]] == tenths[group[0]];
+    }
+
+    tenths[all] = alike ? tenths[group[0]] : 0;
+
+    for (uint32_t i = 0; alike && i < count; i++) {
+        tenths[group[i]] = 0;
+    }
+}
+
+static void AddExtraDeltaLines(CGTooltip* tooltip, const CGItemStatsSummary* summary, int32_t* first) {
+    static const uint32_t s_crit[3] = { RolledGear::MELEE_CRIT, RolledGear::RANGED_CRIT, RolledGear::SPELL_CRIT };
+    static const uint32_t s_haste[3] = { RolledGear::MELEE_HASTE, RolledGear::RANGED_HASTE, RolledGear::CAST_HASTE };
+    static const uint32_t s_damage[3] = { RolledGear::MELEE_DAMAGE, RolledGear::RANGED_DAMAGE, RolledGear::SPELL_DAMAGE };
+    static const uint32_t s_taken[2] = { RolledGear::PHYSICAL_TAKEN, RolledGear::SPELL_TAKEN };
+    long tenths[CGItemStatsSummary::EXTRA_COUNT];
+
+    for (uint32_t i = 0; i < CGItemStatsSummary::EXTRA_COUNT; i++) {
+        tenths[i] = std::lround(summary->m_extra[i] * 10.0f);
+    }
+
+    MergeExtraGroup(tenths, RolledGear::ALL_CRIT, s_crit, 3);
+    MergeExtraGroup(tenths, RolledGear::ALL_HASTE, s_haste, 3);
+    MergeExtraGroup(tenths, RolledGear::ALL_DAMAGE, s_damage, 3);
+    MergeExtraGroup(tenths, RolledGear::ALL_TAKEN, s_taken, 2);
+
+    for (uint32_t i = 0; i < EXTRA_SKILLS; i++) {
+        AddDeltaLine(tooltip, tenths[i], s_extraLabels[i].m_text, s_extraLabels[i].m_percent, s_extraLabels[i].m_lowerIsBetter, first);
+    }
+
+    for (uint32_t i = 0; i < EXTRA_SKILL_COUNT; i++) {
+        SkillLineRec* skill = g_skillLineDB.GetRecord(s_extraSkills[i]);
+        AddDeltaLine(tooltip, tenths[EXTRA_SKILLS + i], skill ? skill->m_displayName : nullptr, false, false, first);
+    }
+}
+
 // VERIFY: 1678db84 auto
 // OFFSET: 0x0062D930
 int32_t CGTooltip::SetItemDelta(const CGItemStatsSummary* summary, int32_t append) {
@@ -7132,9 +7415,11 @@ int32_t CGTooltip::SetItemDelta(const CGItemStatsSummary* summary, int32_t appen
 
     for (uint32_t i = 0; i < 73; i++) {
         if (i < 69 && i != 49 && i != 50) {
-            this->AddColoredItemStat(summary->m_stats[i], FrameScript_GetText(CGItem_C::GetStatName(i, text, sizeof(text)), -1, GENDER_NOT_APPLICABLE), &first);
+            AddDeltaLine(this, std::lround(summary->GetStat(i) * 10.0f), FrameScript_GetText(CGItem_C::GetStatName(i, text, sizeof(text)), -1, GENDER_NOT_APPLICABLE), false, false, &first);
         }
     }
+
+    AddExtraDeltaLines(this, summary, &first);
 
     char name[1024];
 
@@ -7168,7 +7453,13 @@ int32_t CGItemStatsSummary::CreateFromTooltip(CGTooltip* tooltip) {
         return 0;
     }
 
-    this->Create(stats, RolledGear::IsRolled(tooltip->m_itemId) ? nullptr : &tooltip->m_itemLinkInfo, tooltip->m_itemDisplayedLevel);
+    if (RolledGear::IsRolled(tooltip->m_itemId)) {
+        this->Create(stats, nullptr, tooltip->m_itemDisplayedLevel);
+        this->AddRolledGear(tooltip->m_itemId, tooltip->m_itemUseLinkInfo ? tooltip->m_itemLinkInfo.m_randomPropertiesId : 0);
+        return 1;
+    }
+
+    this->Create(stats, &tooltip->m_itemLinkInfo, tooltip->m_itemDisplayedLevel);
     return 1;
 }
 
@@ -7259,6 +7550,11 @@ const uint32_t* CGTooltip::GetThreatStateColor(uint32_t status) {
 // OFFSET: 0x0061DBC0
 CGItemStatsSummary CGItemStatsSummary::operator-(const CGItemStatsSummary& other) const {
     CGItemStatsSummary result;
+
+    for (uint32_t i = 0; i < EXTRA_COUNT; i++) {
+        result.m_extra[i] = this->m_extra[i] - other.m_extra[i];
+    }
+
     memset(result.m_stats, 0, sizeof(result.m_stats));
     result.m_dps = 0.0f;
     result.m_flags = 0;
