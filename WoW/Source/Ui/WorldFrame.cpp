@@ -1253,6 +1253,12 @@ int32_t CGWorldFrame::HitTest(const C3Vector& start, const C3Vector& end, uint32
 // VERIFY: 53a93536 auto
 // OFFSET: 0x004F9DA0
 int32_t CGWorldFrame::HitTestPoint(float x, float y, int32_t a3, HITTESTRESULT* result) {
+    if (MatchEnd::Showing()) { // Centurion: nothing there is to be pointed at or clicked, only looked at
+        this->MoveToFreeList(&this->m_hitModelList);
+        this->m_hitGuid = WOWGUID();
+        return 0;
+    }
+
     if (!(CGInputControl::GetActive()->m_mouseModeFlags & 0x1)) {
         return 0;
     }

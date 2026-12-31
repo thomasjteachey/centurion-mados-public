@@ -27,6 +27,7 @@
 #include "WoW/Source/Object/CMoveSpline.h"
 #include "WoW/Source/Object/ObjectClient/UnitMountFlip.h"
 #include "WoW/Source/Object/Movement.h"
+#include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/ObjectClient/Vehicle_C.h"
@@ -2239,6 +2240,10 @@ void CGCamera::UpdateVehicleTarget(uint32_t time) {
 // VERIFY: d360aee9 manual
 // OFFSET: 0x005FF950
 void CGCamera::ZoomIn(float distance, uint32_t time, float duration) {
+    if (PlayOfTheGame::Zoom(-distance)) { // Claude POTG
+        return;
+    }
+
     if (this->m_flags & 0x40) {
         return;
     }
@@ -2268,6 +2273,10 @@ void CGCamera::ZoomIn(float distance, uint32_t time, float duration) {
 // VERIFY: b31ca820 manual
 // OFFSET: 0x005FFA60
 void CGCamera::ZoomOut(float distance, uint32_t time, float duration) {
+    if (PlayOfTheGame::Zoom(distance)) { // Claude POTG
+        return;
+    }
+
     if (this->m_flags & 0x40) {
         return;
     }
@@ -2714,6 +2723,14 @@ int32_t CGCamera::UpdateCallback(const void* data, void* param) {
 void CGCamera::UpdateFreeLookFacing(float x, float y, float* pitchOut) {
     if (pitchOut) {
         *pitchOut = 0.0f;
+    }
+
+    if (PlayOfTheGame::Showing()) { // Claude POTG: it is that camera the player sees and turns, as fast as this one
+        DDCToNDC(x, y, &x, &y);
+        const float left = -(s_cvCameraYawMoveSpeed->m_floatValue * 0.017453292f * (x * 0.00125f)) * (s_cvMouseInvertYaw->m_intValue ? -1.0f : 1.0f);
+        const float down = 0.017453292f * s_cvCameraPitchMoveSpeed->m_floatValue * (y * 0.0016666667f) * (s_cvMouseInvertPitch->m_intValue ? -1.0f : 1.0f);
+        PlayOfTheGame::Turn(left, down);
+        return;
     }
 
     if (this->m_state & 0x8000) {

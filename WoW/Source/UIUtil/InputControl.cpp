@@ -31,6 +31,7 @@
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/CommentatorFrame.h"
 #include "WoW/Source/Ui/GameUI.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/WorldFrame.h"
@@ -343,6 +344,10 @@ int32_t __stdcall CGInputControl::CanControl(CGUnit_C* unit) {
 // VERIFY: 44c9ffc3 manual
 // OFFSET: 0x005FA6B0
 int32_t CGInputControl::CameraCanTurnPlayer(bool gamePad) const {
+    if (MatchEnd::Showing()) { // Centurion: the camera is not with the player
+        return 0;
+    }
+
     CGUnit_C* mover = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(CGUnit_C::s_activeMover, TYPEMASK_UNIT, __FILE__, __LINE__));
 
     if (!mover) {
