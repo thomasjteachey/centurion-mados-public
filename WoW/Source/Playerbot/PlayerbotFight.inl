@@ -2463,6 +2463,7 @@ PlayerbotFight::State Look(int32_t slot) {
     state.power = self->GetPowerPct(self->GetPowerType()) * 0.01f;
     state.enemy = SlotOf(enemy);
     state.form = int32(self->shapeForm);
+    state.owlkin = self->shapeForm == FORM_MOONKIN && self->HasAura(81514);
     state.speed = std::max(0.2f, 1.0f + (self->MostOf(SPELL_AURA_MOD_INCREASE_SPEED) + self->LeastOf(SPELL_AURA_MOD_DECREASE_SPEED)) * 0.01f);
     state.stands = self->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED);
     state.changed = self->IsPolymorphed();

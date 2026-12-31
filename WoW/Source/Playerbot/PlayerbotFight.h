@@ -56,6 +56,7 @@ struct State {
     float power;
     int32_t enemy;                          // whom it fights, -1 = nobody
     int32_t form;                           // a druid's or shaman's, 0 = its own
+    bool owlkin;                            // the moonkin with Empowered Moonkin
     float speed;                            // 1 = running
     bool stands;                            // cannot take a step
     bool helpless;                          // stunned, asleep or changed into something

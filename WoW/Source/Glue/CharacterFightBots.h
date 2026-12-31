@@ -13,7 +13,7 @@ namespace CharacterFightBots {
     PlayerbotData::Source* Knowledge();
 
     // The creature a druid, a shaman or a sheep looks like, 0 for its own body.
-    int32_t DisplayOf(int32_t form, int32_t raceID, bool sheep);
+    int32_t DisplayOf(int32_t form, int32_t raceID, bool sheep, bool owlkin);
 
     // Whether a spell is a blow with what one has in one's hands, or a shot.
     bool IsBlow(int32_t spellID);
