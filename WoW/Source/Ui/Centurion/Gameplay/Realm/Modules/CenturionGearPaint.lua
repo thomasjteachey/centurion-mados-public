@@ -201,8 +201,11 @@ local function MakeWindow()
     ground:SetBackdropBorderColor(0.5, 0.5, 0.5)
 
     local model = CreateFrame("PlayerModel", "CenturionGearPaintModel", ground)
+    -- Its own size, not two corners: without one a model frame answers GetWidth and GetHeight with the size of
+    -- the 3D model as soon as that is loaded, and the mouse and the brush are measured with them.
     model:SetPoint("TOPLEFT", 5, -5)
-    model:SetPoint("BOTTOMRIGHT", -5, 5)
+    model:SetWidth(MODEL_WIDTH - 10)
+    model:SetHeight(MODEL_HEIGHT - 10)
     model:EnableMouse(true)
     model:EnableMouseWheel(true)
     model:SetScript("OnMouseDown", OnMouseDown)
