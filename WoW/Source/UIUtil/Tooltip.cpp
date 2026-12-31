@@ -7341,13 +7341,13 @@ static void AddDeltaLine(CGTooltip* tooltip, long tenths, const char* label, boo
     tooltip->AddDeltaHeader(first);
     const char* color = tenths > 0 ? s_colorStrings[3] : s_negativeDeltaColor;
     char sign = (tenths > 0) != lowerIsBetter ? '+' : '-';
-    long size = labs(tenths);
+    int32_t size = abs(static_cast<int32_t>(tenths));    // SStrPrintf does not know %ld
     char number[32];
 
     if (size % 10) {
-        SStrPrintf(number, sizeof(number), "%ld.%ld", size / 10, size % 10);
+        SStrPrintf(number, sizeof(number), "%d.%d", size / 10, size % 10);
     } else {
-        SStrPrintf(number, sizeof(number), "%ld", size / 10);
+        SStrPrintf(number, sizeof(number), "%d", size / 10);
     }
 
     char text[512];
