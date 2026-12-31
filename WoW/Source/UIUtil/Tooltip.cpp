@@ -1830,9 +1830,9 @@ int32_t CGTooltip::SetUnit(const WOWGUID& guid, int32_t showHealth, const WOWGUI
             SStrPrintf(shaded, sizeof(shaded), "|c%08x%s|r", RolledGear::Color(RolledGear::MonsterRarity(monster)), title);
             this->AddLine(shaded, nullptr, titleColor, titleColor, 0);
 
-            for (uint32_t i = 0; i < 4; i++) {
+            for (uint32_t i = 0; i < RolledGear::MONSTER_MODS; i++) {
                 if (uint8_t mod = RolledGear::MonsterModAt(monster, i)) {
-                    SStrPrintf(line, sizeof(line), "%s: %s", RolledGear::MonsterModName(mod), RolledGear::MonsterModText(mod));
+                    SStrPrintf(line, sizeof(line), "%s: %s", RolledGear::MonsterModTitle(mod).c_str(), RolledGear::MonsterModText(mod));
                     this->AddLine(line, nullptr, textColor, textColor, 0);
                 }
             }
