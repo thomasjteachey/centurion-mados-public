@@ -4408,6 +4408,7 @@ static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32
 
 // Centurion: what a piece of rolled gear rolled
 static void AddRolledGearLines(CGTooltip* tooltip, int32_t itemId, int32_t seed) {
+    const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
     const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
 
     if (RolledGear::RarityOf(itemId) == RolledGear::WHITE) {
@@ -4421,8 +4422,10 @@ static void AddRolledGearLines(CGTooltip* tooltip, int32_t itemId, int32_t seed)
         for (uint8_t stat = 0; stat < RolledGear::STAT_COUNT; stat++) {
             std::string line = RolledGear::StatLine(stat, totals[stat]);
 
+            // White for Strength to Spirit, green for the rest, as on any other item
             if (!line.empty()) {
-                tooltip->AddLine(line.c_str(), nullptr, greenColor, greenColor, 0);
+                const CImVector& color = stat <= RolledGear::SPI ? textColor : greenColor;
+                tooltip->AddLine(line.c_str(), nullptr, color, color, 0);
             }
         }
     } else {

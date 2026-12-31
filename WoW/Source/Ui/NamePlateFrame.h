@@ -45,6 +45,8 @@ class CGNamePlateFrame : public TSLinkedNode<CGNamePlateFrame>, public CSimpleFr
     /* 02F5 */ uint8_t m_channeling;
     /* 02F8 */ float m_castHoldTime;
     /* 02FC */ float m_castFadeTime;
+    CSimpleFontString* m_wildforgedText = nullptr;
+    uint8_t m_wildforgedRarity = 0;
 
     ~CGNamePlateFrame() override;
     void OnLayerUpdate(float elapsedSec) override;
@@ -61,6 +63,7 @@ class CGNamePlateFrame : public TSLinkedNode<CGNamePlateFrame>, public CSimpleFr
     void UpdateLevelDisplay(CGUnit_C* unit);
     void UpdateNameDisplay(const CGUnit_C* unit);
     void UpdateRaidTargetDisplay(uint32_t raidTarget);
+    void UpdateWildforgedDisplay(const CGUnit_C* unit);
 };
 
 #endif

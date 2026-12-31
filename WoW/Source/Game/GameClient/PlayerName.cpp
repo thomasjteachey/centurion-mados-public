@@ -26,6 +26,7 @@
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
+#include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/UIUtil/Camera.h"
@@ -326,6 +327,22 @@ static uint8_t PlayerNameIconAlpha(const C3Vector& position) {
     return 34;
 }
 
+uint8_t GetWildforgedTag(const CGObject_C* object, CImVector* color) {
+    if (!s_centurionNameTags || !s_centurionNameTags->m_intValue || !object || (object->m_obj->m_type & TYPEMASK_PLAYER) || !(object->m_obj->m_type & TYPEMASK_UNIT)) {
+        return 0;
+    }
+
+    const CGUnitData* data = static_cast<const CGUnit_C*>(object)->m_unit;
+    uint8_t rarity = data->m_unitFieldPetnumber ? uint8_t(RolledGear::WHITE) : RolledGear::MonsterRarity(data->m_unitFieldPetNameTimestamp);
+
+    if (rarity != RolledGear::WHITE) {
+        uint32_t shade = RolledGear::Color(rarity);
+        *color = CImVector(shade & 0xFF, (shade >> 8) & 0xFF, (shade >> 16) & 0xFF, 0xFF);
+    }
+
+    return rarity;
+}
+
 namespace {
     struct CenturionNameMarker {
         int32_t aura;
@@ -334,6 +351,14 @@ namespace {
     };
 
     const CenturionNameMarker* GetCenturionNameMarker(CGObject_C* object) {
+        // The rarity stands in for the aura: another rarity is another marker
+        static CenturionNameMarker wildforged = { 0, "Wildforged", CImVector(0xFF, 0xFF, 0xFF, 0xFF) };
+        wildforged.aura = GetWildforgedTag(object, &wildforged.color);
+
+        if (wildforged.aura) {
+            return &wildforged;
+        }
+
         if (!s_centurionNameTags || !s_centurionNameTags->m_intValue || !(object->m_obj->m_type & TYPEMASK_PLAYER)) {
             return nullptr;
         }

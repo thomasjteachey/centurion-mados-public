@@ -262,6 +262,9 @@ local function Attach(plate, source)
     local level = Label(labels, "CENTER")
     level:SetPoint("CENTER", levelFrame)
     local name = Label(labels, "CENTER")
+    local wildforged = Label(labels, "CENTER")      -- above the name of a monster with a rarity
+    wildforged:SetText("Wildforged")
+    wildforged:Hide()
 
     local raid = view:CreateTexture(nil, "OVERLAY")
     raid:SetTexture(source.raidMark:GetTexture())
@@ -338,6 +341,12 @@ local function Attach(plate, source)
             name:SetPoint("BOTTOMRIGHT", health, "TOPRIGHT", 0, gap)
         end
 
+        local top = style.nameInside and health or name
+        wildforged:SetFont(art .. "FRIZQT__.ttf", 12 * v, "OUTLINE")
+        wildforged:SetPoint("BOTTOMLEFT", top, "TOPLEFT", 0, v)
+        wildforged:SetPoint("BOTTOMRIGHT", top, "TOPRIGHT", 0, v)
+        if wildforged:IsShown() then top = wildforged end
+
         cast:SetHeight(castHeight + castRowHeight)
         castBar:SetPoint("BOTTOMLEFT", cast, "BOTTOMLEFT", 0, castRowHeight)
         castBar:SetPoint("BOTTOMRIGHT", cast, "BOTTOMRIGHT", 0, castRowHeight)
@@ -358,7 +367,7 @@ local function Attach(plate, source)
             local row = math.floor((i - 1) / 10)
             local column = (i - 1) % 10
             aura:SetSize(auraSize, auraSize)
-            aura:SetPoint("BOTTOMLEFT", style.nameInside and health or name, "TOPLEFT", column * auraSize, row * auraSize)
+            aura:SetPoint("BOTTOMLEFT", top, "TOPLEFT", column * auraSize, row * auraSize)
         end
     end
 
@@ -385,9 +394,9 @@ local function Attach(plate, source)
         if appliedStyle ~= style or appliedSize ~= size then Layout() end
 
         local unitName = source.name:GetText()
-        local guid, rank, target, unit
+        local guid, rank, target, unit, red, green, blue
         if CenturionNamePlateUnit then
-            guid, rank = CenturionNamePlateUnit(plate)
+            guid, rank, red, green, blue = CenturionNamePlateUnit(plate)
             target = guid and guid == UnitGUID("target")
         else
             -- Older Mados binaries expose stable unit tokens only for these plates.
@@ -407,6 +416,11 @@ local function Attach(plate, source)
         end
 
         name:SetText(unitName or "")
+        if red then wildforged:SetTextColor(red, green, blue) end
+        if not red ~= not wildforged:IsShown() then
+            SetShown(wildforged, red)
+            Layout()                    -- the debuffs make room for it
+        end
         local isSkull = source.skull:IsShown()
         level:SetText(source.level:GetText() or "")
         level:SetTextColor(source.level:GetTextColor())

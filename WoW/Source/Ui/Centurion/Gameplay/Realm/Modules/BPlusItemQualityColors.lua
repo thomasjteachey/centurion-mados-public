@@ -173,6 +173,44 @@ local function InstallAuctionHooks()
     end)
 end
 
+-- "Wildforged" beside "Usable Items": the Browse tab then finds nothing else. Only its own searches ask for it, not
+-- those of an addon or of the Auto Auction window.
+local function InstallAuctionFilter()
+    if not CenturionAuctionWildforged() or not AuctionFrameBrowse_Search then
+        return
+    end
+    local check = CreateFrame("CheckButton", "CenturionWildforgedCheckButton", AuctionFrameBrowse, "UICheckButtonTemplate")
+    check:SetSize(24, 24)
+    check:SetPoint("LEFT", IsUsableCheckButtonText, "RIGHT", 10, 0)
+    local text = _G[check:GetName() .. "Text"]
+    text:SetFontObject(GameFontHighlightSmall)
+    text:SetText("Wildforged")
+    check:SetHitRectInsets(0, -text:GetStringWidth(), 0, 0)
+    check:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") end)
+    check:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Show only Wildforged items.", nil, nil, nil, nil, 1)
+    end)
+    check:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local search, before = AuctionFrameBrowse_Search, nil
+    AuctionFrameBrowse_Search = function(...)
+        if check:GetChecked() ~= before then            -- another search: from its first page, as for the game's own filters
+            before = check:GetChecked()
+            AuctionFrameBrowse.page = 0
+        end
+        CenturionAuctionWildforged(before)
+        search(...)
+        CenturionAuctionWildforged(false)
+    end
+    BrowseResetButton:HookScript("OnClick", function() check:SetChecked(false) end)
+    BrowseResetButton:HookScript("OnUpdate", function(self)
+        if check:GetChecked() then
+            self:Enable()
+        end
+    end)
+end
+
 local function InstallWindowHooks()
     hooksecurefunc("LootFrame_UpdateButton", function(index)
         local button = _G["LootButton" .. index]
@@ -213,6 +251,7 @@ frame:SetScript("OnEvent", function(_, event, addon)
     if event == "ADDON_LOADED" then
         if addon == "Blizzard_AuctionUI" then
             InstallAuctionHooks()
+            InstallAuctionFilter()
         end
         return
     end
