@@ -6235,6 +6235,11 @@ void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
 
     C44Matrix transform = this->m_boneMatrices[particleData->m_boneIndex];
     transform.Translate(particleData->m_position);
+
+    if (this->m_emitAtRoot) { // Claude CRUNCH: sparks start at the blow
+        transform = this->m_matrixF4;
+    }
+
     transform *= this->m_scene->m_viewInv;
 
     static C44Matrix s_emitterRotation(0.0f, 1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
