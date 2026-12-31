@@ -263,7 +263,6 @@ local function Attach(plate, source)
     level:SetPoint("CENTER", levelFrame)
     local name = Label(labels, "CENTER")
     local wildforged = Label(labels, "CENTER")      -- above the name of a monster with a rarity
-    wildforged:SetText("Wildforged")
     wildforged:Hide()
 
     local raid = view:CreateTexture(nil, "OVERLAY")
@@ -343,6 +342,7 @@ local function Attach(plate, source)
 
         local top = style.nameInside and health or name
         wildforged:SetFont(art .. "FRIZQT__.ttf", 12 * v, "OUTLINE")
+        wildforged:SetText("Wildforged")        -- not before it has a font
         wildforged:SetPoint("BOTTOMLEFT", top, "TOPLEFT", 0, v)
         wildforged:SetPoint("BOTTOMRIGHT", top, "TOPRIGHT", 0, v)
         if wildforged:IsShown() then top = wildforged end
