@@ -66,7 +66,8 @@ namespace wxlvk::vk::pipelines::detail
                 src = VK_BLEND_FACTOR_CONSTANT_COLOR;
                 dst = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
                 break;
-            default: return false; // 12, 13
+            case 13: src = VK_BLEND_FACTOR_ONE;                 dst = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; break; // Claude PARTICLES: HD::Particles::kBlendAdd
+            default: return false; // 12
         }
 
         a.srcColorBlendFactor = src;

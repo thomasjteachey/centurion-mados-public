@@ -313,6 +313,7 @@ namespace wxlvk::vk::pipelines::detail
     /// two-stage fixed-function rows declare s0 and s1.
     constexpr uint32_t kRowSamplerMask  = 0x1u;
     constexpr uint32_t kRowSamplerMask2 = 0x3u;
+    constexpr uint32_t kRowSamplerMaskParticle = 0xFu;   // Claude PARTICLES: three textures and the scene's depth
 
     /// The hand-written set. The UI pairs keep the push-constant path they shipped with; the two
     /// particle pairs (Effect(Particle_Unlit) and Effect(Particle) in Particle.wfx) read the ring,
@@ -329,6 +330,8 @@ namespace wxlvk::vk::pipelines::detail
         { "UI:0",          "Desaturate",      8,  "ui_vert",             "desaturate_frag",    false, kRowSamplerMask  },
         { "Color_T1:0",    "Combiners_Mod:4", 8,  "particle_unlit_vert", "combiners_mod_frag", true,  kRowSamplerMask  },
         { "CDiffuse_T1:1", "Combiners_Mod:4", 4,  "particle_lit_vert",   "combiners_mod_frag", true,  kRowSamplerMask  },
+        // Claude PARTICLES: a batch of hdParticles 1 and up (Services/HdParticles.h; the reader gives it this name): modules in the exe.
+        { Cmd::kHdParticle, Cmd::kHdParticle, 6,  "hd_particle_vert",    "hd_particle_frag",   true,  kRowSamplerMaskParticle },
         { "",              "",                7,  "ff_pc_vert",          "ff_color_frag",      true,  0u               },
         { "",              "",                7,  "ff_pc2_vert",         "ff_frag2",           true,  kRowSamplerMask2, 1u },
         { "",              "",                8,  "ff_pct_vert",         "ff_frag",            true,  kRowSamplerMask  },

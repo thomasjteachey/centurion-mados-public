@@ -167,7 +167,7 @@ public:
         for (float way = 0.5f; way <= distance; way += 0.5f) {
             const C2Vector at(from[0] + std::cos(facing) * way, from[1] + std::sin(facing) * way);
 
-            if (!CharacterFightGround::Walkable(at)) {
+            if (!CharacterFightGround::Straight(C2Vector(to[0], to[1]), at) || !CharacterFightGround::Clear(C2Vector(to[0], to[1]), to[2], at)) {
                 break;
             }
 
@@ -190,11 +190,16 @@ PlayerbotData::Source* CharacterFightBots::Knowledge() {
     return &client;
 }
 
-int32_t CharacterFightBots::DisplayOf(int32_t form, int32_t raceID, bool sheep) {
+int32_t CharacterFightBots::DisplayOf(int32_t form, int32_t raceID, bool sheep, bool owlkin) {
     constexpr int32_t SHEEP = 856;
 
     if (sheep) {
         return SHEEP;
+    }
+
+    // Empowered Moonkin, as the server shows it (Unit::GetModelForForm).
+    if (owlkin) {
+        return raceID == 6 ? 5927 : 12237;
     }
 
     // The table knows the night elf's beasts only; the server tells the others apart.

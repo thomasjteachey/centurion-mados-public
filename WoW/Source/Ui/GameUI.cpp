@@ -4,6 +4,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCloth.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
+#include "WoW/Source/Object/ObjectClient/Missile_C.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
@@ -1776,6 +1777,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitBattleWear::RegisterScripts(); // Claude WEAR
     UnitBloodSpray::RegisterScripts(); // Claude SPRAY
     UnitCrunch::RegisterScripts(); // Claude CRUNCH
+    CMissile::RegisterScripts(); // Claude ARROWPATH
     BodyShape::RegisterScripts(); // Claude SOFT
     FrameScript_CreateEvents(g_scriptEvents, NUM_SCRIPT_EVENTS);
     CGGameUI::RegisterGameCVars();

@@ -1,4 +1,5 @@
 #include "WoW/Source/Glue/CharacterFightScene.h"
+#include <algorithm>
 #include <vector>
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
@@ -23,13 +24,56 @@ struct Light {
     CM2Model* model;
     CM2Model* on;
     float left;             // seconds
-    int32_t key;
+    int32_t key;            // above 0 a cast's, below 0 a state's, 0 for what plays once
+    bool again;             // a state that begins anew all the time instead of being held
 };
+
+// Of a state's model: how it begins (0), how it stays and how it ends.
+constexpr uint32_t ANIM_BEGIN = 0;
+constexpr uint32_t ANIM_HOLD = 158;
+constexpr uint32_t ANIM_DECAY = 159;
+constexpr int32_t KIT_AGAIN = 0x20;
 
 // More than anybody can tell apart, and all that a weak computer should have to draw.
 constexpr size_t MOST_LIGHTS = 150;
 
 std::vector<Light> s_lights;
+int32_t s_held;
+
+void Animate(CM2Model* model, uint32_t sequence) {
+    model->SetBoneSequence(0xFFFFFFFF, sequence, 0xFFFFFFFF, 0, 1.0f, sequence != ANIM_BEGIN, 1);
+}
+
+// As CGObject_C::EffectOnceHandler and AuraEffectHandler: a flash is over when it has played, a state goes on in its hold;
+// ice would freeze over and over again otherwise.
+void Played(CM2Model* model, uint32_t boneID, uint32_t sequence, int32_t interrupted, uint32_t time, uint64_t param) {
+    auto light = std::find_if(s_lights.begin(), s_lights.end(), [&](const Light& one) { return one.model == model; });
+
+    if (interrupted || boneID != 0xFFFFFFFF || light == s_lights.end()) {
+        return;
+    }
+
+    if (!light->key) {
+        light->left = 0.0f;
+    } else if (light->key < 0 && light->again) {
+        Animate(model, ANIM_BEGIN);
+    } else if (light->key < 0 && model->HasSequence(ANIM_HOLD)) {
+        s_held += sequence != ANIM_HOLD;
+        Animate(model, ANIM_HOLD);
+    }
+}
+
+// A state melts away if its model knows how. True if it is on its way out by itself.
+bool Decay(Light& light) {
+    if (light.key >= 0 || !light.model->IsLoaded(0, 0) || !light.model->HasSequence(ANIM_DECAY)) {
+        return false;
+    }
+
+    light.key = 0;
+    light.left = 1.0f;
+    Animate(light.model, ANIM_DECAY);
+    return true;
+}
 
 void Drop(Light& light) {
     if (light.model->m_attachParent) {
@@ -39,7 +83,7 @@ void Drop(Light& light) {
     light.model->Release();
 }
 
-void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, int32_t key) {
+void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, int32_t key, bool again) {
     const SpellVisualEffectNameRec* effect = effectID > 0 ? g_spellVisualEffectNameDB.GetRecord(effectID) : nullptr;
 
     if (s_lights.size() >= MOST_LIGHTS || !effect || !effect->m_fileName || !*effect->m_fileName || !on->HasAttachment(attachment)) {
@@ -63,8 +107,9 @@ void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, 
         return;
     }
 
-    model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 0, 1);
-    s_lights.push_back({model, on, seconds, key});
+    model->SetSequenceCallback(reinterpret_cast<void*>(&Played), 0);
+    Animate(model, ANIM_BEGIN);
+    s_lights.push_back({model, on, seconds, key, again});
 }
 
 }
@@ -168,16 +213,18 @@ void CharacterFightScene::Show(CM2Model* on, int32_t kit, float seconds, int32_t
         return;
     }
 
+    const bool again = (rec->m_flags & KIT_AGAIN) != 0;
+
     // The places on a body, as in CGlueMgr::AttachCharacterSelectVisuals.
-    Attach(on, rec->m_headEffect, 20, seconds, key);
-    Attach(on, rec->m_chestEffect, 34, seconds, key);
-    Attach(on, rec->m_baseEffect, 19, seconds, key);
-    Attach(on, rec->m_leftHandEffect, 21, seconds, key);
-    Attach(on, rec->m_rightHandEffect, 22, seconds, key);
-    Attach(on, rec->m_breathEffect, 17, seconds, key);
-    Attach(on, rec->m_specialEffect[0], 23, seconds, key);
-    Attach(on, rec->m_specialEffect[1], 24, seconds, key);
-    Attach(on, rec->m_specialEffect[2], 25, seconds, key);
+    Attach(on, rec->m_headEffect, 20, seconds, key, again);
+    Attach(on, rec->m_chestEffect, 34, seconds, key, again);
+    Attach(on, rec->m_baseEffect, 19, seconds, key, again);
+    Attach(on, rec->m_leftHandEffect, 21, seconds, key, again);
+    Attach(on, rec->m_rightHandEffect, 22, seconds, key, again);
+    Attach(on, rec->m_breathEffect, 17, seconds, key, again);
+    Attach(on, rec->m_specialEffect[0], 23, seconds, key, again);
+    Attach(on, rec->m_specialEffect[1], 24, seconds, key, again);
+    Attach(on, rec->m_specialEffect[2], 25, seconds, key, again);
 }
 
 void CharacterFightScene::Hide(CM2Model* on) {
@@ -191,18 +238,35 @@ void CharacterFightScene::Hide(CM2Model* on) {
 
 void CharacterFightScene::Hide(CM2Model* on, int32_t key) {
     for (size_t i = s_lights.size(); i-- > 0;) {
-        if (s_lights[i].on == on && s_lights[i].key == key) {
+        if (s_lights[i].on == on && s_lights[i].key == key && !Decay(s_lights[i])) {
             Drop(s_lights[i]);
             s_lights.erase(s_lights.begin() + i);
         }
     }
 }
 
+bool CharacterFightScene::Prolong(CM2Model* on, int32_t key, float seconds) {
+    bool there = false;
+
+    for (auto& light : s_lights) {
+        if (light.on == on && light.key == key) {
+            light.left = seconds;
+            there = true;
+        }
+    }
+
+    return there;
+}
+
+int32_t CharacterFightScene::Held() {
+    return s_held;
+}
+
 void CharacterFightScene::Idle(float elapsed) {
     for (size_t i = s_lights.size(); i-- > 0;) {
         s_lights[i].left -= elapsed;
 
-        if (s_lights[i].left <= 0.0f) {
+        if (s_lights[i].left <= 0.0f && !Decay(s_lights[i])) {
             Drop(s_lights[i]);
             s_lights.erase(s_lights.begin() + i);
         }

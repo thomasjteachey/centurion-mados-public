@@ -2,6 +2,7 @@
 // HdBloom.cpp formulas and HDR intermediate formats, isolated from water/fog/grade modules.
 #include "WoW/Source/WorldClient/HD/HdEffectsQuality.h"
 #include "HdVulkanBloom.h"
+#include "HdVulkanShimmer.h" // Claude PARTICLES: shares this point
 #if defined(WOWDECOMP_LUMEN) && !defined(HD_BLOOM_STANDALONE)
 #include "lumen/LvClient.h" // Claude 2026-11-02 kit R1 lot L1: R2 boundary (point 7)
 namespace {bool LumenComposedShafts(uint64_t s){return HD::Lumen::Client::ComposedShafts(s);}bool LumenNeedsAfterSpells(){return HD::Lumen::Client::NeedsAfterSpells();}}
@@ -187,11 +188,11 @@ bool RaysEnabled(){return HD::Effects::current >= HD::Effects::Good && rays && r
 void Resize(){if(!stage || !(BloomEnabled() || RaysEnabled()))return;VkFormat format{};VkExtent2D extent{};if(wxlvk::native::present::BackBufferInfo(format,extent) && !effect.Resize(extent.width,extent.height))Info(effect.Error());}
 void World(){
     if(!g_theGxDevicePtr || g_theGxDevicePtr->DeviceApi()!=GxApi_Vulkan){HD::BloomWorld();return;}
-    wanted=false;if(!stage)return;config={};config.bloom=BloomEnabled();config.rays=RaysEnabled();if(!config.bloom && !config.rays&&!LumenNeedsAfterSpells()){Info("off");return;}
+    wanted=false;if(!stage)return;config={};config.bloom=BloomEnabled();config.rays=RaysEnabled();const bool shimmer=HD::VulkanShimmer::Begin();if(!config.bloom && !config.rays&&!LumenNeedsAfterSpells()&&!shimmer){Info("off");return;}
     config.strength=Value(strength,1,5);config.threshold=Value(threshold,.7f,1);config.rayStrength=Value(rayStrength,1,5);config.debug=debug?std::clamp(debug->m_intValue,0,3):0;
     auto&dn=DayNight::g_dnInfo;auto sun=DayNight::g_planets.m_sun.m_position-dn.m_cameraPos;config.sunDirection[0]=sun.x;config.sunDirection[1]=sun.y;config.sunDirection[2]=sun.z;
     config.cameraForward[0]=dn.m_cameraDir.x;config.cameraForward[1]=dn.m_cameraDir.y;config.cameraForward[2]=dn.m_cameraDir.z;config.farClip=dn.m_farClip>50?dn.m_farClip:1000;config.extraJitterX=extraX;config.extraJitterY=extraY;
-    wanted=config.bloom||config.rays;sawRecord=false;wxlvk::stages::chain::Run(static_cast<wxlvk::stages::Point>(PrivatePoint));wanted=false;if((config.bloom||config.rays)&&!sawRecord)Info("Vulkan bloom skipped: exact boundary/backbuffer unavailable");
+    wanted=config.bloom||config.rays;sawRecord=false;wxlvk::stages::chain::Run(static_cast<wxlvk::stages::Point>(PrivatePoint));wanted=false;HD::VulkanShimmer::End();if((config.bloom||config.rays)&&!sawRecord)Info("Vulkan bloom skipped: exact boundary/backbuffer unavailable");
 }
 void SetSubpixelOffset(float x,float y){extraX=x;extraY=y;}
 bool Shutdown(){if(!api && !stage)return true;wanted=false;if(stage){api->UnregisterStage(stage);stage=nullptr;}

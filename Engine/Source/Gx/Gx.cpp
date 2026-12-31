@@ -872,7 +872,8 @@ void GxUpdateAlphaRef(EGxRenderState which) {
         return;
     }
 
-    int32_t value = CGxDevice::s_alphaRef[g_theGxDevicePtr->m_appRenderStates[GxRs_BlendingMode].m_value.m_data.i[0]];
+    const int32_t blend = g_theGxDevicePtr->m_appRenderStates[GxRs_BlendingMode].m_value.m_data.i[0];
+    int32_t value = blend < 12 ? CGxDevice::s_alphaRef[blend] : 0; // Claude PARTICLES: HD::Particles::kBlendAdd is past the table
     CGxAppRenderState& state = g_theGxDevicePtr->m_appRenderStates[GxRs_AlphaRef];
 
     if (state.m_value.m_data.i[0] != value) {

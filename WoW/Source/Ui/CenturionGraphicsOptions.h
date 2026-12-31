@@ -22,13 +22,13 @@ local function Sound(name)
 end
 
 -- ---------------------------------------------------------------------------------------------------------
--- Advanced: Max Foreground FPS, Max Background FPS, Target FPS. As in Forever each row is a check box and a
+-- Frame Rate (Forever's "Advanced"): Max Foreground FPS, Max Background FPS, Target FPS. As in Forever each row is a check box and a
 -- slider from 8 to 200 FPS, the slider works only while the box is ticked, and a change applies at once.
 -- ---------------------------------------------------------------------------------------------------------
 if frame.panelContainer and OptionsFrame_AddCategory and Get("useTargetFPS") ~= nil and Get("useMaxFPS") ~= nil then
     local page = CreateFrame("Frame", "VideoOptionsAdvancedPanel", frame.panelContainer)
     page:Hide()
-    page.name = "Advanced"
+    page.name = "Frame Rate"
     local title = page:CreateFontString(nil, "ARTWORK", login and "OptionsFontLarge" or "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -16)
     title:SetText(page.name)
@@ -115,12 +115,27 @@ if frame.panelContainer and OptionsFrame_AddCategory and Get("useTargetFPS") ~= 
     CenturionGraphicsOptions.advanced, CenturionGraphicsOptions.rows = page, rows
     OptionsFrame_AddCategory(frame, page)
 end
+
+-- The list: the screen first, then the picture from broad to fine, and 3D glasses last. A page not named
+-- here keeps its place in front of those.
+if frame.categoryList and frame.categoryFrame then
+    local place = {}
+    for index, name in ipairs({"VideoOptionsResolutionPanel", "VideoOptionsAdvancedPanel", "VideoOptionsEffectsPanel",
+        "VideoOptionsMadosPanel", "CenturionGraphicsPacksPanel", "", "VideoOptionsStereoPanel"}) do
+        if _G[name] then place[_G[name]] = index end
+    end
+    for index, category in ipairs(frame.categoryList) do
+        category.centurionPlace = (place[category] or 6) * 100 + index
+    end
+    table.sort(frame.categoryList, function(a, b) return a.centurionPlace < b.centurionPlace end)
+    frame.categoryFrame:update()
+end
 )lua"
 R"lua(
 -- ---------------------------------------------------------------------------------------------------------
 -- Base / Raid and Battleground. Forever shows two tabs over its graphics settings; the second one edits a
 -- second copy of every setting, used in raids and battlegrounds while "Raid Graphics Quality" is ticked.
--- Here the settings live on two pages (Effects and Mados HD): both carry the tabs and share the choice.
+-- Here the settings live on two pages (Effects, and Lighting and Distance): both carry the tabs and share the choice.
 -- A setting "x" has its copy in the cvar "RAIDx"; a setting the client only applies at the next start has
 -- no copy and is greyed on the second tab.
 -- ---------------------------------------------------------------------------------------------------------

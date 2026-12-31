@@ -11,16 +11,22 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "Engine/Source/BLPFile/blp.h"
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/Frame/CSimpleModel.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
+#include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
+#include "Engine/Source/Gx/CGxTexFlags.h"
+#include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Model2/M2Cloth.h"
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Model2/M2Shared.h"
+#include "Engine/Source/Services/Camera.h"
+#include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Tempest/C2Vector.h"
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
@@ -29,6 +35,8 @@
 #include "ThirdParty/zlib/zlib.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Common/ComponentCore/GearPaint.h"
+#include "WoW/Common/ComponentCore/Types.h"
+#include "WoW/Source/DB/Rec/ItemDisplayInfoRec.h"
 #include "WoW/Source/Net/Types.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -42,7 +50,8 @@
 //   CCGAMEREQ  PAINT:HI:1                                       after every map load
 //              PAINT:GET:<player>:<key>                         a painting this client does not have yet
 //              PAINT:PUT:<offset>:<length>:<text>               a new one, bought with the last piece
-//   CCGAME     PAINT:SEE:<player>:<key>                         draw this player so
+//   CCGAME     PAINT:ON:<version>                               2: takes paintings of helm, shoulders, cape and weapons
+//              PAINT:SEE:<player>:<key>                         draw this player so
 //              PAINT:HIDE:<player>                              no more
 //              PAINT:DATA:<key>:<offset>:<length>:<text>
 //              PAINT:OPEN:..., PAINT:SAVED, PAINT:NO:<why>      for the window (CenturionGearPaint.lua)
@@ -51,23 +60,75 @@ namespace {
 constexpr size_t kUndo = 20;
 constexpr size_t kKept = 60;                // paintings kept after their owners are gone
 constexpr size_t kMaxText = GearPaint::kMaxPacked / 3 * 4 + 4;
+constexpr uint32_t kItemTexture = 2;        // what a model calls the texture of the item it is, or of the cape it wears
+constexpr int32_t kShoulderRight = 5;       // these two have no name among the GEOCOMPONENTLINKS
+constexpr int32_t kShoulderLeft = 6;
+constexpr float kItemAway = 5.0f;           // the camera from a weapon alone in the window
+constexpr float kItemFills = 0.86f;         // of the frame
+constexpr uint32_t kSweep = 5000;           // ms
 constexpr size_t kPiece = 192;              // a chat line to the realm has room for 255
 // The realm mutes who sends 100 addon messages without a pause of a second.
 constexpr uint32_t kBurst = 50;
 constexpr uint32_t kBetween = 40;           // ms
 constexpr uint32_t kPause = 2300;           // ms
+constexpr uint32_t kFirstGlow = 3;          // blend modes from here on add light: a shine around a thing, not the thing
 constexpr float kSeam = 0.75f;              // cells painted past a triangle's edge, or its seam would show
+
+using Pieces = std::unordered_map<uint32_t, std::shared_ptr<const GearPaint::PieceCanvas>>;
 
 struct Known {
     GearPaint::Painting painting;
     std::shared_ptr<const GearPaint::Canvas> canvas;
+    Pieces pieces;
 };
 
 struct Session {
     GearPaint::Painting painting;
     std::deque<GearPaint::Painting> undo;
     std::shared_ptr<const GearPaint::Canvas> canvas;
-    bool changed = true;                    // the canvas is older than the painting
+    Pieces pieces;
+    bool bodyChanged = true;                // the canvas is older than the painting
+    std::unordered_map<uint32_t, GearPaint::Cells> changed;     // so are these pieces, there
+};
+
+// A texture's sizes in memory.
+struct Image {
+    std::vector<C4Pixel> pixels;
+    std::vector<C4Pixel*> levels;
+
+    void Make(int32_t width, int32_t height) {
+        this->levels.resize(TextureCalcMipCount(width, height));
+        std::vector<size_t> starts;
+        size_t size = 0;
+        for (size_t i = 0; i < this->levels.size(); i++) {
+            starts.push_back(size);
+            size += static_cast<size_t>(std::max(width >> i, 1)) * std::max(height >> i, 1);
+        }
+        this->pixels.assign(size, C4Pixel{});
+        for (size_t i = 0; i < starts.size(); i++) {
+            this->levels[i] = &this->pixels[starts[i]];
+        }
+    }
+    MipBits* Bits() { return reinterpret_cast<MipBits*>(this->levels.data()); }
+    void Drop() {
+        this->pixels = {};
+        this->levels = {};
+    }
+};
+
+// An item's texture with paint on it. Every model that wears it, and every copy of those models in the interface,
+// holds this one texture: painting on shows on all of them at once.
+struct Look {
+    std::string source;                     // the item's own texture
+    uint32_t key = 0;
+    std::shared_ptr<const GearPaint::PieceCanvas> canvas;
+    bool live = false;                      // being painted: keeps its pixels, and its canvas changes
+    CTexture* texture = nullptr;
+    int32_t width = 0;
+    int32_t height = 0;
+    Image plain;
+    Image painted;
+    GearPaint::Cells todo = GearPaint::Cells::All();
 };
 
 struct Incoming {
@@ -80,7 +141,12 @@ bool s_said = false;
 std::unordered_map<uint32_t, uint32_t> s_shown;                     // player -> key
 std::unordered_map<uint32_t, std::shared_ptr<const Known>> s_known; // by key; null: it was no painting
 std::unordered_map<uint32_t, Incoming> s_incoming;                  // by key
-std::unordered_set<uint32_t> s_painted;                             // players whose armor has paint on it now
+std::unordered_set<uint32_t> s_painted;                             // players whose gear has paint on it now
+std::vector<std::unique_ptr<Look>> s_looks;
+std::unordered_map<const CTexture*, Look*> s_byTexture;
+bool s_loaded = false;                                              // one more item's texture this frame
+uint32_t s_nextSweep = 0;
+size_t s_mostPacked = GearPaint::kMaxPackedOld;                     // what the realm takes
 std::unique_ptr<Session> s_session;
 std::deque<std::string> s_outbox;
 uint32_t s_nextSend = 0;
@@ -90,6 +156,10 @@ uint32_t s_burst = 0;
 const CSimpleModel* s_frame = nullptr;
 C44Matrix s_projection;
 bool s_drawn = false;
+// A weapon alone in the window: turned upright, its middle at the origin.
+const CM2Model* s_item = nullptr;
+C44Matrix s_upright;
+C3Vector s_itemHalf;                    // half its size then
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
 char s_lastStroke[256];                 // for MadosQAGearPaint
 #endif
@@ -176,6 +246,9 @@ void Learn(uint32_t key, const std::string& text) {
     const std::vector<uint8_t> data = FromText(text);
     if (GearPaint::Unpack(data.data(), data.size(), known->painting)) {
         known->canvas = std::make_shared<const GearPaint::Canvas>(known->painting);
+        for (const GearPaint::Piece& piece : known->painting.pieces) {
+            known->pieces[piece.key] = std::make_shared<const GearPaint::PieceCanvas>(piece, known->painting.colors);
+        }
         s_known[key] = known;
     } else {
         s_known[key] = nullptr;
@@ -232,6 +305,235 @@ void Data(const char* text) {
     }
 }
 
+// ---------------------------------------------------------------- items with paint on them
+
+void Shrink(const C4Pixel* from, int32_t fromWidth, int32_t fromHeight, C4Pixel* to, int32_t width, int32_t height) {
+    for (int32_t y = 0; y < height; y++) {
+        for (int32_t x = 0; x < width; x++) {
+            uint32_t sum[4] = { 2, 2, 2, 2 };
+            for (int32_t i = 0; i < 4; i++) {
+                const C4Pixel& one = from[std::min(y * 2 + i / 2, fromHeight - 1) * fromWidth + std::min(x * 2 + i % 2, fromWidth - 1)];
+                sum[0] += one.m_b;
+                sum[1] += one.m_g;
+                sum[2] += one.m_r;
+                sum[3] += one.m_a;
+            }
+            to[y * width + x] = { static_cast<uint8_t>(sum[0] / 4), static_cast<uint8_t>(sum[1] / 4), static_cast<uint8_t>(sum[2] / 4), static_cast<uint8_t>(sum[3] / 4) };
+        }
+    }
+}
+
+bool Load(Look& look) {
+    char name[260];
+    snprintf(name, sizeof(name), "%s", look.source.c_str());
+    if (char* dot = strrchr(name, '.')) {
+        *dot = '\0';
+    }
+    strncat(name, ".blp", sizeof(name) - strlen(name) - 1);
+    CBLPFile file;
+    if (!file.Open(name, 0)) {
+        return false;
+    }
+    uint32_t width = file.m_header.m_width;
+    uint32_t height = file.m_header.m_height;
+    uint32_t first = 0;
+    RequestImageDimensions(&width, &height, &first);
+    if (!width || !height || first >= file.m_numLevels) {
+        return false;
+    }
+    look.width = static_cast<int32_t>(width);
+    look.height = static_cast<int32_t>(height);
+    look.plain.Make(look.width, look.height);
+    for (uint32_t level = 0; level < look.plain.levels.size(); level++) {
+        const int32_t w = look.width >> level;
+        const int32_t h = look.height >> level;
+        uint8_t* data = nullptr;
+        uint32_t stride = 0;
+        // A file may leave out its smallest sizes.
+        if (w && h && first + level < file.m_numLevels && file.Lock(PIXEL_ARGB8888, first + level, data, stride) && data) {
+            memcpy(look.plain.levels[level], data, static_cast<size_t>(w) * h * sizeof(C4Pixel));
+            file.Unlock(first + level);
+        } else if (level) {
+            Shrink(look.plain.levels[level - 1], std::max(look.width >> (level - 1), 1), std::max(look.height >> (level - 1), 1), look.plain.levels[level], std::max(w, 1), std::max(h, 1));
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Upload(EGxTexCommand command, uint32_t width, uint32_t, uint32_t, uint32_t level, void* userArg, uint32_t& texelStrideInBytes, const void*& texels) {
+    Look& look = *static_cast<Look*>(userArg);
+    switch (command) {
+        case GxTex_Lock:
+            if (look.plain.levels.empty() && !Load(look)) {
+                look.plain.Drop();
+                break;
+            }
+            if (look.painted.levels.empty()) {
+                look.painted.Make(look.width, look.height);
+                look.todo = GearPaint::Cells::All();
+            }
+            if (!look.todo.Empty()) {
+                look.canvas->Blend(look.painted.Bits(), look.plain.Bits(), look.width, look.height, static_cast<uint32_t>(look.painted.levels.size()), look.todo);
+                look.todo = GearPaint::Cells();
+            }
+            break;
+
+        case GxTex_Latch:
+            texelStrideInBytes = width * sizeof(C4Pixel);
+            texels = level < look.painted.levels.size() ? look.painted.levels[level] : nullptr;
+            break;
+
+        case GxTex_Unlock:
+            if (!look.live) {               // read and mixed again if the device ever asks
+                look.plain.Drop();
+                look.painted.Drop();
+            }
+            break;
+
+        default:
+            break;
+    }
+}
+
+void Refresh(Look& look) {
+    int32_t rect[4];
+    look.todo.OnTexture(look.width, look.height, rect);
+    GxTexUpdate(TextureGetGxTex(look.texture, 1, nullptr), rect[0], rect[1], rect[2], rect[3], 1);
+}
+
+const char* SourceOf(CTexture* texture) {
+    const auto look = s_byTexture.find(texture);
+    return look == s_byTexture.end() ? TextureGetFilename(texture) : look->second->source.c_str();
+}
+
+// The item's texture that a model wears now, or nullptr.
+CTexture* ItemTexture(const CM2Model* model) {
+    if (!model || !(model->m_fFlags & 1) || !model->m_shared || !model->m_textures) {
+        return nullptr;
+    }
+    const M2Data* data = model->m_shared->m_data;
+    for (uint32_t i = 0; i < data->m_textures.m_count; i++) {
+        if (data->m_textures[i].m_type == kItemTexture && model->m_textures[i]) {
+            return model->m_textures[i];
+        }
+    }
+    return nullptr;
+}
+
+Look* FindLook(CTexture* original, uint32_t key, const std::shared_ptr<const GearPaint::PieceCanvas>& canvas, bool live) {
+    const std::string source = SourceOf(original);
+    for (const std::unique_ptr<Look>& look : s_looks) {
+        if (look->live == live && look->source == source && (live || look->canvas == canvas)) {
+            if (look->canvas != canvas) {   // painted, rubbed out and painted again
+                look->canvas = canvas;
+                look->todo = GearPaint::Cells::All();
+                Refresh(*look);
+            }
+            return look.get();
+        }
+    }
+    if (s_loaded && !live) {
+        return nullptr;                     // the next frame
+    }
+    s_loaded = true;
+    auto look = std::make_unique<Look>();
+    look->source = source;
+    look->key = key;
+    look->canvas = canvas;
+    look->live = live;
+    if (!Load(*look)) {
+        return nullptr;
+    }
+    CGxTexFlags flags(GxTex_LinearMipNearest, 0, 0, 0, 0, 0, 1);
+    TextureGetGxTexFlags(original, &flags);
+    look->texture = TextureCreate(static_cast<uint32_t>(look->width), static_cast<uint32_t>(look->height), GxTex_Argb8888, GxTex_Argb8888, flags, look.get(), &Upload, "GearPaintPiece", 0);
+    if (!look->texture) {
+        return nullptr;
+    }
+    Refresh(*look);
+    s_byTexture[look->texture] = look.get();
+    s_looks.push_back(std::move(look));
+    return s_looks.back().get();
+}
+
+// Puts the paint on one model, or takes it off.
+void DressOne(CM2Model* model, const Pieces& pieces, bool live) {
+    CTexture* texture = ItemTexture(model);
+    if (!texture || !model || (pieces.empty() && !s_byTexture.count(texture))) {
+        return;
+    }
+    const uint32_t key = GearPaint::PieceKey(SourceOf(texture));
+    const auto piece = pieces.find(key);
+    if (piece != pieces.end()) {
+        const Look* look = FindLook(texture, key, piece->second, live);
+        if (look && look->texture != texture) {
+            model->ReplaceTexture(kItemTexture, look->texture);
+        }
+        return;
+    }
+    const auto look = s_byTexture.find(texture);
+    if (look == s_byTexture.end()) {
+        return;
+    }
+    CStatus status;
+    CGxTexFlags flags(GxTex_LinearMipNearest, 0, 0, 0, 0, 0, 1);
+    if (CTexture* plain = TextureCreate(look->second->source.c_str(), flags, &status, 0)) {
+        model->ReplaceTexture(kItemTexture, plain);
+        HandleClose(reinterpret_cast<HOBJECT>(plain));
+    }
+}
+
+// Where a character carries what can be painted.
+bool CarriesItem(uint32_t link) {
+    switch (link) {
+        case ATTACH_SHIELD:
+        case ATTACH_HANDRIGHT:
+        case ATTACH_HANDLEFT:
+        case kShoulderRight:
+        case kShoulderLeft:
+        case ATTACH_HELM:
+        case ATTACH_SHEATH_MAINHAND:
+        case ATTACH_SHEATH_OFFHAND:
+        case ATTACH_SHEATH_SHIELD:
+        case ATTACH_BACK:
+        case ATTACH_BACK_OFFHAND:
+        case ATTACH_HIP:
+        case ATTACH_HIP_OFFHAND:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// A character with its cape and all it carries, or an item alone.
+void Dress(CM2Model* model, const Pieces& pieces, bool live) {
+    DressOne(model, pieces, live);
+    for (CM2Model* item = model ? model->m_attachList : nullptr; item; item = item->m_attachNext) {
+        if (CarriesItem(item->m_attachmentId)) {
+            DressOne(item, pieces, live);
+        }
+    }
+}
+
+void Sweep() {
+    const uint32_t now = FrameTime::s_curTimeMs;
+    if (static_cast<int32_t>(now - s_nextSweep) < 0) {
+        return;
+    }
+    s_nextSweep = now + kSweep;
+    s_looks.erase(std::remove_if(s_looks.begin(), s_looks.end(), [](const std::unique_ptr<Look>& look) {
+        if (look->live || TextureGetRefCnt(look->texture) > 1) {
+            return false;
+        }
+        s_byTexture.erase(look->texture);
+        GxTexSetCannotUpdate(TextureGetGxTex(look->texture, 1, nullptr));
+        HandleClose(reinterpret_cast<HOBJECT>(look->texture));
+        return true;
+    }), s_looks.end());
+}
+
 // ---------------------------------------------------------------- on the characters
 
 CGPlayer_C* FindPlayer(uint32_t player) {
@@ -248,10 +550,11 @@ const Known* KnownFor(uint32_t player) {
     return known == s_known.end() ? nullptr : known->second.get();
 }
 
-void Paint(uint32_t player, const std::shared_ptr<const GearPaint::Canvas>& canvas) {
+void Paint(uint32_t player, const std::shared_ptr<const GearPaint::Canvas>& canvas, const Pieces& pieces, bool live = false) {
     CGPlayer_C* object = FindPlayer(player);
     if (object && object->m_characterComponent) {
         object->m_characterComponent->SetPaint(canvas);
+        Dress(object->m_characterComponent->m_data.m_model, pieces, live);
     }
     if (canvas) {
         s_painted.insert(player);
@@ -265,11 +568,94 @@ void Preview() {
     }
     // A new picture restarts the work on the last one, so wait for that, or a long stroke would never show.
     const CCharacterComponent* component = player->m_characterComponent;
-    if (s_session->changed && !component->m_request && !component->m_dirtySections) {
+    if (s_session->bodyChanged && !component->m_request && !component->m_dirtySections) {
         s_session->canvas = std::make_shared<const GearPaint::Canvas>(s_session->painting);
-        s_session->changed = false;
+        s_session->bodyChanged = false;
     }
-    Paint(Self(), s_session->canvas);
+    for (const auto& [key, cells] : s_session->changed) {
+        const GearPaint::Piece* piece = s_session->painting.Find(key);
+        if (!piece || piece->Empty()) {
+            s_session->pieces.erase(key);
+            continue;
+        }
+        const auto canvas = std::make_shared<const GearPaint::PieceCanvas>(*piece, s_session->painting.colors);
+        s_session->pieces[key] = canvas;
+        for (const std::unique_ptr<Look>& look : s_looks) {
+            if (look->live && look->key == key) {
+                look->canvas = canvas;
+                look->todo.Add(cells);
+                Refresh(*look);
+            }
+        }
+    }
+    s_session->changed.clear();
+    Paint(Self(), s_session->canvas, s_session->pieces, true);
+    if (s_frame) {
+        Dress(s_frame->m_model, s_session->pieces, true);
+    }
+}
+
+// After an undo: everything in it may look different.
+void AllChanged(const GearPaint::Painting& before) {
+    s_session->bodyChanged = true;
+    for (const GearPaint::Painting* painting : { &before, static_cast<const GearPaint::Painting*>(&s_session->painting) }) {
+        for (const GearPaint::Piece& piece : painting->pieces) {
+            s_session->changed[piece.key] = GearPaint::Cells::All();
+        }
+    }
+}
+
+// An item in a hand: 0 the main hand, 1 the other, 2 the ranged one. False: nothing there that can be seen.
+bool HandItem(const CGPlayer_C* player, uint32_t hand, std::string& model, std::string& texture) {
+    ItemDisplayInfoRec rec;
+    const CGUnitVirtualItem* item = player->GetVirtualItem(hand, true);
+    if (!item || !player->GetVirtualItemDisplayRec(hand, rec) || !*rec.m_modelName[0] || !*rec.m_modelTexture[0]) {
+        return false;
+    }
+    const std::string folder = item->m_inventoryType == INVTYPE_SHIELD ? "Item\\ObjectComponents\\Shield\\" : "Item\\ObjectComponents\\Weapon\\";
+    model = folder + rec.m_modelName[0];
+    texture = folder + rec.m_modelTexture[0] + ".blp";
+    return true;
+}
+
+// The pieces this player wears or carries now.
+std::unordered_set<uint32_t> Worn(const CGPlayer_C* player) {
+    std::unordered_set<uint32_t> worn = { GearPaint::kCape };
+    if (player->m_characterComponent && player->m_characterComponent->m_data.m_model) {
+        for (const CM2Model* item = player->m_characterComponent->m_data.m_model->m_attachList; item; item = item->m_attachNext) {
+            if (CTexture* texture = CarriesItem(item->m_attachmentId) ? ItemTexture(item) : nullptr) {
+                worn.insert(GearPaint::PieceKey(SourceOf(texture)));
+            }
+        }
+    }
+    for (uint32_t hand = 0; hand < 3; hand++) {
+        std::string model;
+        std::string texture;
+        if (HandItem(player, hand, model, texture)) {
+            worn.insert(GearPaint::PieceKey(texture.c_str()));
+        }
+    }
+    return worn;
+}
+
+// A new piece of the open painting. Where there is no room, the oldest paint on something not worn now goes.
+GearPaint::Piece& AddPiece(uint32_t key) {
+    std::vector<GearPaint::Piece>& pieces = s_session->painting.pieces;
+    if (pieces.size() >= GearPaint::kPieces) {
+        s_session->painting.DropEmptyPieces();
+    }
+    if (pieces.size() >= GearPaint::kPieces) {
+        const CGPlayer_C* player = FindPlayer(Self());
+        const std::unordered_set<uint32_t> worn = player ? Worn(player) : std::unordered_set<uint32_t>();
+        auto oldest = std::find_if(pieces.begin(), pieces.end(), [&](const GearPaint::Piece& piece) { return !worn.count(piece.key); });
+        if (oldest == pieces.end()) {
+            oldest = pieces.begin();
+        }
+        s_session->changed[oldest->key] = GearPaint::Cells::All();
+        pieces.erase(oldest);
+    }
+    pieces.emplace_back().key = key;
+    return pieces.back();
 }
 
 // ---------------------------------------------------------------- the brush
@@ -280,7 +666,10 @@ struct Point {
     C2Vector cell;
 };
 
-struct Body {
+// What wears one texture: the body, the cape or an item.
+struct Surface {
+    uint32_t key = 0;                       // the piece, 0 for the body
+    int32_t size = GearPaint::kSize;        // cells across
     std::vector<Point> points;
     std::vector<uint32_t> corners;          // three for each triangle
 };
@@ -293,8 +682,8 @@ C3Vector Cross(const C3Vector& a, const C3Vector& b) {
     return C3Vector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
 
-// The parts of the model that wear the body's own texture, as they were last drawn.
-bool ReadBody(const CM2Model* model, Body& body) {
+// The parts of the model that wear the texture `type`, as they were last drawn.
+bool Read(const CM2Model* model, uint32_t type, Surface& surface) {
     if (!model || !(model->m_fFlags & 1) || !model->m_shared || !model->m_boneMatrices) {
         return false;
     }
@@ -318,12 +707,15 @@ bool ReadBody(const CM2Model* model, Body& body) {
             continue;
         }
         const uint32_t texture = data->m_textureCombos[batch.m_textureComboIndex];
-        if (texture >= data->m_textures.m_count || data->m_textures[texture].m_type != 1) {
+        if (texture >= data->m_textures.m_count || data->m_textures[texture].m_type != type) {
+            continue;
+        }
+        if (data->m_materials[batch.m_materialIndex].m_blendMode >= kFirstGlow) {
             continue;
         }
         taken.insert(index);
 
-        const uint32_t first = static_cast<uint32_t>(body.points.size());
+        const uint32_t first = static_cast<uint32_t>(surface.points.size());
         for (uint32_t v = section.m_vertexStart; v < static_cast<uint32_t>(section.m_vertexStart) + section.m_vertexCount; v++) {
             const M2Vertex& vertex = data->m_vertices[skin->m_vertices[v]];
             C44Matrix bone;
@@ -336,26 +728,50 @@ bool ReadBody(const CM2Model* model, Body& body) {
             const float inverse = fabsf(point.w) > 1e-6f ? 1.0f / point.w : 0.0f;
             point.x = (at.x * p.a0 + at.y * p.b0 + at.z * p.c0 + p.d0) * inverse;
             point.y = (at.x * p.a1 + at.y * p.b1 + at.z * p.c1 + p.d1) * inverse;
-            point.cell = C2Vector(vertex.m_texcoord[0].x * GearPaint::kSize, vertex.m_texcoord[0].y * GearPaint::kSize);
-            body.points.push_back(point);
+            point.cell = C2Vector(vertex.m_texcoord[0].x * surface.size, vertex.m_texcoord[0].y * surface.size);
+            surface.points.push_back(point);
         }
         const uint16_t* indices = &skin->m_indices[section.m_indexStart];
         for (uint32_t k = 0; k + 2 < section.m_indexCount; k += 3) {
             for (uint32_t corner = 0; corner < 3; corner++) {
-                body.corners.push_back(first + indices[k + corner] - section.m_vertexStart);
+                surface.corners.push_back(first + indices[k + corner] - section.m_vertexStart);
             }
         }
     }
-    return !body.corners.empty();
+    return !surface.corners.empty();
 }
 
-// The nearest spot of the body under a point of the frame.
-bool Find(const Body& body, float x, float y, C3Vector& at, C3Vector& normal, float& away) {
+std::vector<Surface> ReadAll(const CM2Model* model) {
+    std::vector<Surface> surfaces;
+    Surface body;
+    if (Read(model, 1, body)) {
+        surfaces.push_back(std::move(body));
+    }
+    const auto add = [&](const CM2Model* item) {
+        CTexture* texture = ItemTexture(item);
+        Surface surface;
+        surface.size = GearPaint::kPieceSize;
+        if (texture && Read(item, kItemTexture, surface)) {
+            surface.key = GearPaint::PieceKey(SourceOf(texture));
+            surfaces.push_back(std::move(surface));
+        }
+    };
+    add(model);
+    for (const CM2Model* item = model ? model->m_attachList : nullptr; item; item = item->m_attachNext) {
+        if (CarriesItem(item->m_attachmentId)) {
+            add(item);
+        }
+    }
+    return surfaces;
+}
+
+// The nearest spot of a surface under a point of the frame, if it is nearer than `away`.
+bool Find(const Surface& surface, float x, float y, C3Vector& at, C3Vector& normal, float& away) {
     bool found = false;
-    for (size_t i = 0; i < body.corners.size(); i += 3) {
-        const Point& a = body.points[body.corners[i]];
-        const Point& b = body.points[body.corners[i + 1]];
-        const Point& c = body.points[body.corners[i + 2]];
+    for (size_t i = 0; i < surface.corners.size(); i += 3) {
+        const Point& a = surface.points[surface.corners[i]];
+        const Point& b = surface.points[surface.corners[i + 1]];
+        const Point& c = surface.points[surface.corners[i + 2]];
         if (a.w <= 0.0f || b.w <= 0.0f || c.w <= 0.0f) {
             continue;
         }
@@ -373,7 +789,7 @@ bool Find(const Body& body, float x, float y, C3Vector& at, C3Vector& normal, fl
         const float wb = u / b.w;
         const float wc = v / c.w;
         const float w = 1.0f / (wa + wb + wc);
-        if (!found || w < away) {
+        if (w < away) {
             found = true;
             away = w;
             at = (a.view * wa + b.view * wb + c.view * wc) * w;
@@ -383,12 +799,10 @@ bool Find(const Body& body, float x, float y, C3Vector& at, C3Vector& normal, fl
     return found;
 }
 
-// Paints what lies within `radius` of a spot of the body and faces the same way.
-bool Dab(const Body& body, const C3Vector& at, const C3Vector& normal, float radius, uint8_t value) {
-    std::array<uint8_t, GearPaint::kSize * GearPaint::kSize>& cells = s_session->painting.cells;
-    bool changed = false;
-    for (size_t i = 0; i < body.corners.size(); i += 3) {
-        const Point* p[] = { &body.points[body.corners[i]], &body.points[body.corners[i + 1]], &body.points[body.corners[i + 2]] };
+// Paints what lies within `radius` of a spot of the surface and faces the same way. `changed` grows by what it painted.
+void Dab(const Surface& surface, uint8_t* cells, const C3Vector& at, const C3Vector& normal, float radius, uint8_t value, GearPaint::Cells& changed) {
+    for (size_t i = 0; i < surface.corners.size(); i += 3) {
+        const Point* p[] = { &surface.points[surface.corners[i]], &surface.points[surface.corners[i + 1]], &surface.points[surface.corners[i + 2]] };
         const auto apart = [&](float C3Vector::*axis) {
             const float low = std::min({ p[0]->view.*axis, p[1]->view.*axis, p[2]->view.*axis });
             const float high = std::max({ p[0]->view.*axis, p[1]->view.*axis, p[2]->view.*axis });
@@ -413,9 +827,9 @@ bool Dab(const Body& body, const C3Vector& at, const C3Vector& normal, float rad
         };
         const float least[] = { edge(b, c), edge(c, a), edge(a, b) };
         const int32_t left = std::max(static_cast<int32_t>(floorf(std::min({ a.x, b.x, c.x }) - kSeam)), 0);
-        const int32_t right = std::min(static_cast<int32_t>(ceilf(std::max({ a.x, b.x, c.x }) + kSeam)), GearPaint::kSize);
+        const int32_t right = std::min(static_cast<int32_t>(ceilf(std::max({ a.x, b.x, c.x }) + kSeam)), surface.size);
         const int32_t top = std::max(static_cast<int32_t>(floorf(std::min({ a.y, b.y, c.y }) - kSeam)), 0);
-        const int32_t bottom = std::min(static_cast<int32_t>(ceilf(std::max({ a.y, b.y, c.y }) + kSeam)), GearPaint::kSize);
+        const int32_t bottom = std::min(static_cast<int32_t>(ceilf(std::max({ a.y, b.y, c.y }) + kSeam)), surface.size);
         for (int32_t y = top; y < bottom; y++) {
             for (int32_t x = left; x < right; x++) {
                 const float dx = x + 0.5f - a.x;
@@ -426,15 +840,35 @@ bool Dab(const Body& body, const C3Vector& at, const C3Vector& normal, float rad
                     continue;
                 }
                 const C3Vector off = p[0]->view * (1.0f - u - v) + p[1]->view * u + p[2]->view * v - at;
-                uint8_t& cell = cells[y * GearPaint::kSize + x];
+                uint8_t& cell = cells[y * surface.size + x];
                 if (Dot(off, off) <= radius * radius && cell != value) {
                     cell = value;
-                    changed = true;
+                    changed.Add(x, y);
                 }
             }
         }
     }
-    return changed;
+}
+
+// Before the window's model is drawn: a weapon alone stands upright and fills the frame, whatever its size.
+void Placed(const CSimpleModel* frame, const C44Matrix& projection) {
+    if (frame != s_frame || !s_item || frame->m_model != s_item) {
+        return;
+    }
+    C44Matrix& matrix = frame->m_model->m_worldTransform;
+    const float scale = sqrtf(matrix.a0 * matrix.a0 + matrix.a1 * matrix.a1 + matrix.a2 * matrix.a2);
+    const float round = sqrtf(s_itemHalf.x * s_itemHalf.x + s_itemHalf.y * s_itemHalf.y);
+    const float fit = kItemFills * kItemAway / std::max({ s_itemHalf.z * fabsf(projection.b1), round * fabsf(projection.a0), 1e-4f });
+    C44Matrix upright = s_upright;
+    upright.a0 *= fit; upright.a1 *= fit; upright.a2 *= fit;
+    upright.b0 *= fit; upright.b1 *= fit; upright.b2 *= fit;
+    upright.c0 *= fit; upright.c1 *= fit; upright.c2 *= fit;
+    upright.d0 *= fit; upright.d1 *= fit; upright.d2 *= fit;
+    const float one = scale > 1e-6f ? 1.0f / scale : 1.0f;
+    matrix.a0 *= one; matrix.a1 *= one; matrix.a2 *= one;
+    matrix.b0 *= one; matrix.b1 *= one; matrix.b2 *= one;
+    matrix.c0 *= one; matrix.c1 *= one; matrix.c2 *= one;
+    matrix = upright * matrix;
 }
 
 void Drawn(const CSimpleModel* frame, const C44Matrix& projection) {
@@ -466,9 +900,12 @@ int32_t Script_Open(lua_State* L) {
     s_frame = frame;
     s_drawn = false;
     CSimpleModel::s_drawnCallback = &Drawn;
+    CSimpleModel::s_placeCallback = &Placed;
+    s_item = nullptr;
     s_session = std::make_unique<Session>();
     if (const Known* known = KnownFor(Self())) {
         s_session->painting = known->painting;
+        AllChanged(known->painting);
     }
     lua_pushboolean(L, 1);
     return 1;
@@ -478,25 +915,132 @@ int32_t Script_Open(lua_State* L) {
 int32_t Script_Close(lua_State*) {
     s_session.reset();
     s_frame = nullptr;
+    s_item = nullptr;
     CSimpleModel::s_drawnCallback = nullptr;
+    CSimpleModel::s_placeCallback = nullptr;
+    for (const std::unique_ptr<Look>& look : s_looks) {
+        if (look->live) {                   // the window's model may hold it until it is opened again
+            look->live = false;
+            look->plain.Drop();
+            look->painted.Drop();
+        }
+    }
     return 0;
 }
 
-// CenturionPaint_Bare(model): takes away what hides the body and cannot be painted. After every SetUnit.
+// CenturionPaint_Bare(model, helm, shoulders, cape): of what is worn over the body leaves only these. Weapons have
+// their own view. After every SetUnit.
 int32_t Script_Bare(lua_State* L) {
     const CGCharacterModelBase* frame = Frame(L);
     CM2Model* model = frame ? frame->m_model : nullptr;
+    s_item = nullptr;
     if (!model || !(model->m_fFlags & 1)) {
         return 0;
     }
+    const bool helm = lua_toboolean(L, 2);
+    const bool shoulders = lua_toboolean(L, 3);
     for (int32_t link = 0; link < NUM_ATTACH_LINKS; link++) {
-        if (link != ATTACH_HELM) {
+        if (!(link == ATTACH_HELM && helm) && !((link == kShoulderRight || link == kShoulderLeft) && shoulders)) {
             CCharacterComponent::RemoveLinkpt(model, static_cast<GEOCOMPONENTLINKS>(link));
         }
     }
-    model->SetGeometryVisible(1502, 1599, 0);
-    model->SetGeometryVisible(1501, 1501, 1);
+    if (!lua_toboolean(L, 4)) {
+        model->SetGeometryVisible(1502, 1599, 0);
+        model->SetGeometryVisible(1501, 1501, 1);
+    }
     return 0;
+}
+
+// The turn that stands an item on its longest side, with the flat of it to the camera (+x) and its middle at the origin.
+bool StandUp(const M2Data* data) {
+    if (!data->m_vertices.m_count) {
+        return false;
+    }
+    float low[3] = { 1e9f, 1e9f, 1e9f };
+    float high[3] = { -1e9f, -1e9f, -1e9f };
+    for (uint32_t i = 0; i < data->m_vertices.m_count; i++) {
+        const C3Vector& at = data->m_vertices[i].m_position;
+        const float axes[3] = { at.x, at.y, at.z };
+        for (int32_t axis = 0; axis < 3; axis++) {
+            low[axis] = std::min(low[axis], axes[axis]);
+            high[axis] = std::max(high[axis], axes[axis]);
+        }
+    }
+    int32_t order[3] = { 0, 1, 2 };         // thin, wide, long
+    std::sort(order, order + 3, [&](int32_t a, int32_t b) { return high[a] - low[a] < high[b] - low[b]; });
+    // The end away from the hand is up.
+    const float up = high[order[2]] + low[order[2]] < 0.0f ? -1.0f : 1.0f;
+    float turn[3][3] = {};
+    turn[order[2]][2] = up;
+    turn[order[1]][1] = 1.0f;
+    const bool even = (order[0] + 1) % 3 == order[1];
+    turn[order[0]][0] = (even ? 1.0f : -1.0f) * up;     // no mirror image
+    float middle[3] = {};
+    for (int32_t to = 0; to < 3; to++) {
+        for (int32_t from = 0; from < 3; from++) {
+            middle[to] -= (high[from] + low[from]) * 0.5f * turn[from][to];
+        }
+    }
+    s_upright = C44Matrix(turn[0][0], turn[0][1], turn[0][2], 0.0f, turn[1][0], turn[1][1], turn[1][2], 0.0f, turn[2][0], turn[2][1], turn[2][2], 0.0f, middle[0], middle[1], middle[2], 1.0f);
+    s_itemHalf = C3Vector((high[order[0]] - low[order[0]]) * 0.5f, (high[order[1]] - low[order[1]]) * 0.5f, (high[order[2]] - low[order[2]]) * 0.5f);
+    return true;
+}
+
+// CenturionPaint_Item(model, hand): shows a weapon alone; 1 the main hand, 2 the other, 3 the ranged one. nil when
+// that hand has none.
+int32_t Script_Item(lua_State* L) {
+    CGCharacterModelBase* frame = Frame(L);
+    const CGPlayer_C* player = FindPlayer(Self());
+    const uint32_t hand = static_cast<uint32_t>(luaL_checknumber(L, 2)) - 1;
+    std::string path;
+    std::string texturePath;
+    lua_pushnil(L);
+    if (!frame || !player || hand > 2 || !HandItem(player, hand, path, texturePath)) {
+        return 1;
+    }
+    CM2Model* model = frame->GetScene()->CreateModel(path.c_str(), 0);
+    if (!model) {
+        return 1;
+    }
+    if (!(model->m_fFlags & 1)) {
+        model->WaitForLoad(nullptr);
+    }
+    CStatus status;
+    CGxTexFlags flags(GxTex_LinearMipNearest, 0, 0, 0, 0, 0, 1);
+    CTexture* texture = TextureCreate(texturePath.c_str(), flags, &status, 0);
+    if (!texture || !(model->m_fFlags & 1) || !StandUp(model->m_shared->m_data)) {
+        if (texture) {
+            HandleClose(reinterpret_cast<HOBJECT>(texture));
+        }
+        model->Release();
+        return 1;
+    }
+    model->ReplaceTexture(kItemTexture, texture);
+    HandleClose(reinterpret_cast<HOBJECT>(texture));
+    s_drawn = false;
+    s_item = model;
+    frame->SetModel(model);
+    CCamera* camera = CameraCreate();
+    CameraSetFloat(camera, 4, 0.5f);
+    CameraSetCoord(camera, 8, C3Vector(0.0f, 0.0f, 0.0f));
+    CameraSetCoord(camera, 7, C3Vector(kItemAway, 0.0f, 0.0f));
+    CameraSetFloat(camera, 3, 0.027777778f);
+    frame->SetCamera(camera);
+    HandleClose(reinterpret_cast<HOBJECT>(camera));
+    model->Release();
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// CenturionPaint_Hands(): is there something to paint in the main hand, the other, the ranged one?
+int32_t Script_Hands(lua_State* L) {
+    const CGPlayer_C* player = FindPlayer(Self());
+    for (uint32_t hand = 0; hand < 3; hand++) {
+        std::string model;
+        std::string texture;
+        lua_pushboolean(L, player && HandItem(player, hand, model, texture));
+    }
+    return 3;
 }
 
 // CenturionPaint_Begin(): a new step for Undo.
@@ -515,8 +1059,11 @@ int32_t Script_Begin(lua_State*) {
 // touched the body.
 int32_t Script_Stroke(lua_State* L) {
     const CGCharacterModelBase* frame = Frame(L);
-    Body body;
-    if (!s_session || !s_drawn || frame != s_frame || !ReadBody(frame->m_model, body)) {
+    std::vector<Surface> surfaces;
+    if (s_session && s_drawn && frame == s_frame) {
+        surfaces = ReadAll(frame->m_model);
+    }
+    if (surfaces.empty()) {
         lua_pushboolean(L, 0);
         return 1;
     }
@@ -535,15 +1082,38 @@ int32_t Script_Stroke(lua_State* L) {
         const float part = static_cast<float>(i) / steps;
         C3Vector at;
         C3Vector normal;
-        float away = 0.0f;
-        if (Find(body, x1 + (x2 - x1) * part, y1 + (y2 - y1) * part, at, normal, away)) {
-            touched = true;
-            s_session->changed |= Dab(body, at, normal, size * away / scale, value);
-#ifdef MADOS_DEV_CLIENT_AUTOMATION
-            snprintf(s_lastStroke, sizeof(s_lastStroke), "size %.4f away %.3f b1 %.3f c3 %.3f d3 %.3f radius %.4f at %.3f %.3f %.3f, %zu triangles", size, away, s_projection.b1,
-                s_projection.c3, s_projection.d3, size * away / scale, at.x, at.y, at.z, body.corners.size() / 3);
-#endif
+        float away = 1e9f;
+        const Surface* hit = nullptr;
+        for (const Surface& surface : surfaces) {
+            if (Find(surface, x1 + (x2 - x1) * part, y1 + (y2 - y1) * part, at, normal, away)) {
+                hit = &surface;
+            }
         }
+        if (!hit) {
+            continue;
+        }
+        touched = true;
+        uint8_t* cells = s_session->painting.cells.data();
+        if (hit->key) {
+            GearPaint::Piece* piece = s_session->painting.Find(hit->key);
+            if (!piece && !value) {
+                continue;
+            }
+            cells = (piece ? *piece : AddPiece(hit->key)).cells.data();
+        }
+        GearPaint::Cells changed;
+        Dab(*hit, cells, at, normal, size * away / scale, value, changed);
+        if (changed.right) {
+            if (hit->key) {
+                s_session->changed[hit->key].Add(changed);
+            } else {
+                s_session->bodyChanged = true;
+            }
+        }
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+        snprintf(s_lastStroke, sizeof(s_lastStroke), "size %.4f away %.3f radius %.4f at %.3f %.3f %.3f, %zu triangles, piece %08X, cells %d,%d to %d,%d", size, away, size * away / scale,
+            at.x, at.y, at.z, hit->corners.size() / 3, hit->key, changed.left, changed.top, changed.right, changed.bottom);
+#endif
     }
     lua_pushboolean(L, touched);
     return 1;
@@ -552,18 +1122,28 @@ int32_t Script_Stroke(lua_State* L) {
 // CenturionPaint_Undo(): how many steps are left.
 int32_t Script_Undo(lua_State* L) {
     if (s_session && !s_session->undo.empty()) {
+        const GearPaint::Painting before = std::move(s_session->painting);
         s_session->painting = std::move(s_session->undo.back());
         s_session->undo.pop_back();
-        s_session->changed = true;
+        AllChanged(before);
     }
     lua_pushnumber(L, s_session ? static_cast<lua_Number>(s_session->undo.size()) : 0);
     return 1;
 }
 
+// CenturionPaint_Clear(): takes the paint off all that the window shows now.
 int32_t Script_Clear(lua_State*) {
-    if (s_session) {
-        s_session->painting = GearPaint::Painting();
-        s_session->changed = true;
+    if (!s_session || !s_frame) {
+        return 0;
+    }
+    for (const Surface& surface : ReadAll(s_frame->m_model)) {
+        if (!surface.key) {
+            s_session->painting.cells.fill(0);
+            s_session->bodyChanged = true;
+        } else if (GearPaint::Piece* piece = s_session->painting.Find(surface.key)) {
+            piece->cells.fill(0);
+            s_session->changed[surface.key] = GearPaint::Cells::All();
+        }
     }
     return 0;
 }
@@ -577,11 +1157,13 @@ int32_t Script_Save(lua_State* L) {
     } else if (s_session->painting.Empty()) {
         why = "empty";
     } else {
-        const std::vector<uint8_t> packed = GearPaint::Pack(s_session->painting);
+        GearPaint::Painting painting = s_session->painting;
+        painting.DropEmptyPieces();
+        const std::vector<uint8_t> packed = GearPaint::Pack(painting);
         const Known* known = KnownFor(Self());
-        if (packed.empty() || packed.size() > GearPaint::kMaxPacked) {
+        if (packed.empty() || packed.size() > s_mostPacked) {
             why = "big";
-        } else if (known && known->painting.cells == s_session->painting.cells && known->painting.colors == s_session->painting.colors) {
+        } else if (known && known->painting.cells == painting.cells && known->painting.colors == painting.colors && known->painting.pieces == painting.pieces) {
             why = "same";
         } else {
             text = ToText(packed);
@@ -604,7 +1186,8 @@ int32_t Script_Save(lua_State* L) {
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
 // Self-test harness only. MadosQAGearPaint([unit]): is the unit painted, how many cells the open painting has, how many
-// paintings are known, the numbers of the last dab.
+// paintings are known, the numbers of the last dab, which of the unit's items have paint on them (by where they hang,
+// "cape" for that), how many cells the open painting's pieces have, how many painted textures there are.
 int32_t Script_Qa(lua_State* L) {
     WOWGUID guid = ClntObjMgrGetActivePlayer();
     if (const char* token = lua_tolstring(L, 1, nullptr)) {
@@ -615,7 +1198,28 @@ int32_t Script_Qa(lua_State* L) {
     lua_pushnumber(L, s_session ? static_cast<lua_Number>(s_session->painting.cells.size() - std::count(s_session->painting.cells.begin(), s_session->painting.cells.end(), 0)) : -1);
     lua_pushnumber(L, static_cast<lua_Number>(s_known.size()));
     lua_pushstring(L, s_lastStroke);
-    return 4;
+    std::string items;
+    if (player && player->m_characterComponent) {
+        const CM2Model* model = player->m_characterComponent->m_data.m_model;
+        if (s_byTexture.count(ItemTexture(model))) {
+            items = "cape ";
+        }
+        for (const CM2Model* item = model ? model->m_attachList : nullptr; item; item = item->m_attachNext) {
+            if (CarriesItem(item->m_attachmentId) && s_byTexture.count(ItemTexture(item))) {
+                items += std::to_string(item->m_attachmentId) + " ";
+            }
+        }
+    }
+    lua_pushstring(L, items.c_str());
+    size_t cells = 0;
+    if (s_session) {
+        for (const GearPaint::Piece& piece : s_session->painting.pieces) {
+            cells += piece.cells.size() - std::count(piece.cells.begin(), piece.cells.end(), 0);
+        }
+    }
+    lua_pushnumber(L, static_cast<lua_Number>(cells));
+    lua_pushnumber(L, static_cast<lua_Number>(s_looks.size()));
+    return 7;
 }
 #endif
 
@@ -626,6 +1230,8 @@ const struct {
     { "CenturionPaint_Open", &Script_Open },
     { "CenturionPaint_Close", &Script_Close },
     { "CenturionPaint_Bare", &Script_Bare },
+    { "CenturionPaint_Item", &Script_Item },
+    { "CenturionPaint_Hands", &Script_Hands },
     { "CenturionPaint_Begin", &Script_Begin },
     { "CenturionPaint_Stroke", &Script_Stroke },
     { "CenturionPaint_Undo", &Script_Undo },
@@ -646,6 +1252,8 @@ void Update() {
         Queue("HI:1");
     }
     SendSome();
+    s_loaded = false;
+    static const Pieces none;
 
     // A character that went out of sight and came back has a new body without paint, so this asks every frame;
     // where nothing changed it costs a comparison.
@@ -655,20 +1263,21 @@ void Update() {
         if (wanted) {
             ++one;
         } else {
-            Paint(*one, nullptr);
+            Paint(*one, nullptr, none);
             one = s_painted.erase(one);
         }
     }
     for (const auto& [player, key] : s_shown) {
         if ((player != self && s_showOthers->m_intValue) || (player == self && !s_session)) {
             if (const Known* known = KnownFor(player)) {
-                Paint(player, known->canvas);
+                Paint(player, known->canvas, known->pieces);
             }
         }
     }
     if (s_session) {
         Preview();
     }
+    Sweep();
 }
 
 void Reset() {
@@ -686,6 +1295,10 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
     const char* text = message + 6;
     unsigned player = 0;
     unsigned key = 0;
+    if (sscanf(text, "ON:%u", &key) == 1) {
+        s_mostPacked = key >= 2 ? GearPaint::kMaxPacked : GearPaint::kMaxPackedOld;
+        return true;
+    }
     if (sscanf(text, "SEE:%u:%u", &player, &key) == 2) {
         See(player, key);
         return true;

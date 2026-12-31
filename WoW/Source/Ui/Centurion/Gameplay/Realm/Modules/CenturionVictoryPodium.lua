@@ -14,7 +14,7 @@
 -- the Play of the Game to the scoreboard stays there, and so does who arrives when the match is about
 -- to close. Show Podium on the final scoreboard brings it, or brings it back, at any time.
 --
--- Options > Interface, "In a match": "Victory podium" (CVar victoryPodium, on by default).
+-- Interface > PvP: "Victory podium" (CVar victoryPodium, on by default).
 
 if ( not CenturionPodium_Show or not WorldStateScoreFrame ) then
 	return;

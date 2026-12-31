@@ -7,9 +7,10 @@
 --                  Interact Key Sound Cue
 --   Accessibility: Press and Hold Casting (the same setting again), Show Target Tooltip,
 --                  Interact Key Icons
--- Here those are Interface > Combat and Interface > Controls (the stock 3.3.5 pages, in their
--- free space) and a new Interface > Accessibility page. The option names are Forever's; the
--- tooltips are written here. Like Forever's, the options apply as they are clicked.
+-- Here those are sections of Interface > Combat, Controls and Accessibility (Options.lua). Each is
+-- listed once: Press and Hold Casting on Combat, Interact Key Icons with the rest of the Interact
+-- Key on Controls. The option names are Forever's; the tooltips are written here. Like
+-- Forever's, the options apply as they are clicked.
 -- Forever has no checkbox for ActionButtonUseKeyDown (cast on key press); it is a cvar only.
 
 --------------------------------------------------------------------------------------------
@@ -41,9 +42,6 @@ local strings = {
 	INTERACT_ICONS_DEFAULT = "NPCs Only (Default)",
 	INTERACT_ICONS_SHOW_ALL = "Show All",
 	INTERACT_ICONS_SHOW_NONE = "Show None",
-	ACCESSIBILITY_LABEL = "Accessibility",
-	ACCESSIBILITY_SUBTEXT = "Options that make the game easier to see, hear and control.",
-	ACCESSIBILITY_GENERAL_LABEL = "General",
 };
 for name, text in pairs(strings) do
 	if ( _G[name] == nil ) then
@@ -170,6 +168,7 @@ end
 -- Combat
 --------------------------------------------------------------------------------------------
 local combat = InterfaceOptionsCombatPanel;
+local casting = CenturionOptions.Section(combat, "casting");
 local pressAndHoldGet = function() return GetCVarBool("ActionButtonUseKeyHeldSpell"); end;
 local pressAndHoldSet = function(on) SetCVar("ActionButtonUseKeyHeldSpell", on and "1" or "0"); end;
 
@@ -177,7 +176,7 @@ if ( combat ) then
 	-- Mouseover Cast, and the key that has to be held for it (NONE: no key needed)
 	local mouseover = CVarCheck(combat, "CenturionMouseoverCastCheck", "enableMouseoverCast",
 		ENABLE_MOUSEOVER_CAST, OPTION_TOOLTIP_ENABLE_MOUSEOVER_CAST, false);
-	mouseover:SetPoint("TOPLEFT", InterfaceOptionsCombatPanelSelfCastKeyDropDown, "BOTTOMLEFT", 13, 0);
+	casting:Place(mouseover, 26, -2, -2);
 
 	local key = DropDown(combat, "CenturionMouseoverCastKeyDropDown", MOUSEOVER_CAST_KEY, nil, {
 			{ "ALT", ALT_KEY, OPTION_TOOLTIP_MOUSEOVER_CAST_ALT_KEY },
@@ -191,7 +190,7 @@ if ( combat ) then
 			SaveBindings(GetCurrentBindingSet());
 		end,
 		"NONE");
-	key:SetPoint("TOPLEFT", InterfaceOptionsCombatPanelFocusCastKeyDropDown, "BOTTOMLEFT", 0, -24);
+	casting:Place(key, 32, -16, 18);
 	mouseover.onChange = function(on)
 		if ( on ) then
 			UIDropDownMenu_EnableDropDown(key);
@@ -202,14 +201,14 @@ if ( combat ) then
 
 	local hold = Check(combat, "CenturionPressAndHoldCastingCheck", PRESS_AND_HOLD_CASTING_OPTION,
 		PRESS_AND_HOLD_CASTING_OPTION_TOOLTIP, pressAndHoldGet, pressAndHoldSet, false);
-	hold:SetPoint("TOPLEFT", mouseover, "BOTTOMLEFT", 0, -1);
+	casting:Place(hold, 26, -2, -2);
 
 	local actionTargeting = Check(combat, "CenturionActionTargetingCheck", ACTION_TARGETING_OPTION,
 		OPTION_TOOLTIP_ACTION_TARGETING,
 		function() return tonumber(GetCVar("softTargetEnemy")) == Flags.Any; end,
 		function(on) SetCVar("softTargetEnemy", on and Flags.Any or Flags.Gamepad); end,
 		false);
-	actionTargeting:SetPoint("TOPLEFT", hold, "BOTTOMLEFT", 0, -1);
+	CenturionOptions.Section(combat, "targeting"):Place(actionTargeting, 26, -2, -2);
 end
 
 --------------------------------------------------------------------------------------------
@@ -286,21 +285,21 @@ end
 
 local controls = InterfaceOptionsControlsPanel;
 if ( controls ) then
+	local interact = CenturionOptions.Section(controls, "interact", "Interacting");
 	local leftClick = CVarCheck(controls, "CenturionInteractOnLeftClickCheck", "interactOnLeftClick",
 		INTERACT_ON_LEFT_CLICK_TEXT, OPTION_TOOLTIP_INTERACT_ON_LEFT_CLICK, true);
-	-- the page's right half is empty in 3.3.5
-	leftClick:SetPoint("TOPLEFT", InterfaceOptionsControlsPanelSubText, "BOTTOMLEFT", 203, -8);
+	interact:Place(leftClick, 26, -2, -2);
 
 	local interactKey = Check(controls, "CenturionEnableInteractKeyCheck", ENABLE_INTERACT_TEXT,
 		OPTION_TOOLTIP_ENABLE_INTERACT,
 		function() return tonumber(GetCVar("softTargetInteract")) == Flags.Any; end,
 		function(on) SetCVar("softTargetInteract", on and Flags.Any or Flags.Gamepad); end,
 		false);
-	interactKey:SetPoint("TOPLEFT", leftClick, "BOTTOMLEFT", 0, -8);
+	interact:Place(interactKey, 26, -2, -2);
 
 	-- the Interact With Target key binding, as Forever lists it here
 	local label = controls:CreateFontString("CenturionInteractKeyLabel", "ARTWORK", "GameFontHighlight");
-	label:SetPoint("TOPLEFT", interactKey, "BOTTOMLEFT", 4, -10);
+	interact:Place(label, 12, 2, 6);
 	label:SetText(BINDING_NAME_INTERACTTARGET);
 	local keys = {};
 	local function RefreshKeys()
@@ -309,41 +308,57 @@ if ( controls ) then
 		end
 	end
 	keys[1] = KeyButton(controls, "CenturionInteractKeyButton1", 1, RefreshKeys);
-	keys[1]:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -6);
+	interact:Place(keys[1], 22, 2, 6);
 	keys[2] = KeyButton(controls, "CenturionInteractKeyButton2", 2, RefreshKeys);
 	keys[2]:SetPoint("LEFT", keys[1], "RIGHT", 6, 0);
 	table.insert(Page(controls), { refresh = RefreshKeys, reset = function() end });
 
 	local sound = CVarCheck(controls, "CenturionInteractKeySoundCheck", "softTargettingInteractKeySound",
 		ENABLE_INTERACT_SOUND_OPTION, ENABLE_INTERACT_SOUND_OPTION_TOOLTIP, false);
-	sound:SetPoint("TOPLEFT", keys[1], "BOTTOMLEFT", -4, -10);
+	interact:Place(sound, 26, -2, 4);
+
+	local ICON_SETS = {
+		-- enemy, interact, game object, low priority
+		[1] = { "0", "1", "0", "0" },
+		[2] = { "1", "1", "1", "1" },
+		[3] = { "0", "0", "0", "0" },
+	};
+	local ICON_CVARS = { "SoftTargetIconEnemy", "SoftTargetIconInteract", "SoftTargetIconGameObject", "SoftTargetLowPriorityIcons" };
+	local interactIcons = DropDown(controls, "CenturionInteractIconsDropDown", INTERACT_ICONS_OPTION,
+		OPTION_TOOLTIP_INTERACT_ICONS, {
+			{ 1, INTERACT_ICONS_DEFAULT },
+			{ 2, INTERACT_ICONS_SHOW_ALL },
+			{ 3, INTERACT_ICONS_SHOW_NONE },
+		},
+		function()
+			-- anything but exactly "all" or "none" reads as the default
+			for value = 2, 3 do
+				local set, same = ICON_SETS[value], true;
+				for index, cvar in ipairs(ICON_CVARS) do
+					same = same and GetCVar(cvar) == set[index];
+				end
+				if ( same ) then
+					return value;
+				end
+			end
+			return 1;
+		end,
+		function(value)
+			local set = ICON_SETS[value];
+			if ( set ) then
+				for index, cvar in ipairs(ICON_CVARS) do
+					SetCVar(cvar, set[index]);
+				end
+			end
+		end,
+		1);
+	interact:Place(interactIcons, 32, -16, 20);
 end
 
 --------------------------------------------------------------------------------------------
 -- Accessibility
 --------------------------------------------------------------------------------------------
-local access = CreateFrame("Frame", "CenturionAccessibilityOptionsPanel", UIParent);
-access.name = ACCESSIBILITY_LABEL;
-access:Hide();
-access.okay = function() end;
-access.cancel = function() end;
-access.refresh = function() end;
-
-local title = access:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge");
-title:SetPoint("TOPLEFT", 16, -16);
-title:SetText(ACCESSIBILITY_LABEL);
-local subText = access:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
-subText:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8);
-subText:SetText(ACCESSIBILITY_SUBTEXT);
-local general = access:CreateFontString(nil, "ARTWORK", "GameFontNormal");
-general:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -16);
-general:SetText(ACCESSIBILITY_GENERAL_LABEL);
-
--- Press and Hold Casting: the Combat page's setting again
-local accessHold = Check(access, "CenturionAccessPressAndHoldCastingCheck", PRESS_AND_HOLD_CASTING_OPTION,
-	PRESS_AND_HOLD_CASTING_OPTION_TOOLTIP, pressAndHoldGet, pressAndHoldSet, false);
-accessHold:SetPoint("TOPLEFT", general, "BOTTOMLEFT", -2, -8);
-
+local access = CenturionAccessibilityOptionsPanel;
 local targetTooltip = Check(access, "CenturionTargetTooltipCheck", TARGET_TOOLTIP_OPTION,
 	OPTION_TOOLTIP_TARGET_TOOLTIP,
 	function() return GetCVarBool("SoftTargetTooltipEnemy") and GetCVarBool("SoftTargetTooltipInteract"); end,
@@ -352,44 +367,4 @@ local targetTooltip = Check(access, "CenturionTargetTooltipCheck", TARGET_TOOLTI
 		SetCVar("SoftTargetTooltipInteract", on and "1" or "0");
 	end,
 	false);
-targetTooltip:SetPoint("TOPLEFT", accessHold, "BOTTOMLEFT", 0, -8);
-
-local ICON_SETS = {
-	-- enemy, interact, game object, low priority
-	[1] = { "0", "1", "0", "0" },
-	[2] = { "1", "1", "1", "1" },
-	[3] = { "0", "0", "0", "0" },
-};
-local ICON_CVARS = { "SoftTargetIconEnemy", "SoftTargetIconInteract", "SoftTargetIconGameObject", "SoftTargetLowPriorityIcons" };
-local interactIcons = DropDown(access, "CenturionInteractIconsDropDown", INTERACT_ICONS_OPTION,
-	OPTION_TOOLTIP_INTERACT_ICONS, {
-		{ 1, INTERACT_ICONS_DEFAULT },
-		{ 2, INTERACT_ICONS_SHOW_ALL },
-		{ 3, INTERACT_ICONS_SHOW_NONE },
-	},
-	function()
-		-- anything but exactly "all" or "none" reads as the default
-		for value = 2, 3 do
-			local set, same = ICON_SETS[value], true;
-			for index, cvar in ipairs(ICON_CVARS) do
-				same = same and GetCVar(cvar) == set[index];
-			end
-			if ( same ) then
-				return value;
-			end
-		end
-		return 1;
-	end,
-	function(value)
-		local set = ICON_SETS[value];
-		if ( set ) then
-			for index, cvar in ipairs(ICON_CVARS) do
-				SetCVar(cvar, set[index]);
-			end
-		end
-	end,
-	1);
-interactIcons:SetPoint("TOPLEFT", targetTooltip, "BOTTOMLEFT", -13, -30);
-UIDropDownMenu_SetWidth(interactIcons, 170);
-
-InterfaceOptions_AddCategory(access);
+CenturionOptions.Section(access, "target", "Targeting"):Place(targetTooltip, 26, -2, 2);

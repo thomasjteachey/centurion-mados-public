@@ -8,6 +8,10 @@
 
 class CDataStore;
 
+namespace MissilePath {
+    struct Data;
+}
+
 class PendingSpellCastData {
     public:
     /* 0000 */ WOWGUID m_castItem;
@@ -45,6 +49,7 @@ class PendingSpellCastData {
     /* 0124 */ uint32_t m_glyphSlot;
     /* 0128 */ uint32_t unused_0128;
     /* 012C */ uint32_t unused_012C;
+    const MissilePath::Data* m_missilePath; // Centurion: only set while OnSpellGo launches the missiles
 
     PendingSpellCastData();
     C3Vector GetDestLocation() const;

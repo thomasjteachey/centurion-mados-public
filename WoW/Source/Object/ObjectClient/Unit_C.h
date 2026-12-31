@@ -750,6 +750,8 @@ class CGUnit_C : public CGObject_C, public CGUnit {
     void RefreshDataPointers();
     void InitializeActivePlayerComponent();
     void PlayBaseAnimation(uint32_t animId, int32_t flags);
+    bool IsLeaping() const;
+    bool IsMoonkinFlapping() const;
     void SetAnimType(uint8_t animTier);
     void RegisterScript(uint32_t flags);
     void UnregisterScript(uint32_t flags);

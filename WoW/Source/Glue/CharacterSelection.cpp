@@ -26,6 +26,7 @@
 #include "WoW/Source/Glue/CGlueLoading.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
 #include "WoW/Source/Glue/CSimpleModelFFX.h"
+#include "WoW/Source/Glue/CharacterFightTalents.h"
 #include "WoW/Source/Glue/CharacterRoster.h"
 #include "WoW/Source/Glue/CharacterSelectionDisplay.h"
 #include "WoW/Source/Glue/ComponentData.h"
@@ -694,6 +695,7 @@ void CCharacterSelection::UpdateCharacterList() {
     }
 
     FrameScript_SignalEvent(GLUE_EVENT_CHARACTER_LIST_UPDATE, nullptr);
+    CharacterFightTalents::Ask(); // Claude FIGHT
 }
 
 // VERIFY: 83731d6e auto

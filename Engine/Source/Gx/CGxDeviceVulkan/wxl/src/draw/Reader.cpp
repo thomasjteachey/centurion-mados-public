@@ -67,6 +67,7 @@
 extern thread_local float g_hdM2DrawReach;
 extern thread_local uint32_t g_hdM2DrawBones;
 extern thread_local const float* g_hdM2Wear;   // Claude WEAR: Model2/M2BattleWear.h
+extern thread_local const float* g_hdParticleRows;   // Claude PARTICLES: Services/HdParticles.h
 // Claude INST1: set by CM2Model::RenderBatchShadowMap round a hardware-instanced draw
 extern thread_local uint32_t g_hdM2InstCount;
 extern thread_local uint32_t g_hdM2InstRows;
@@ -1005,6 +1006,18 @@ namespace wxlvk::draw
             c.wear = 1u;
             std::memcpy(c.pixelConst[Cmd::kWearRow], g_hdM2Wear, sizeof c.pixelConst[Cmd::kWearRow]);
             std::memcpy(c.pixelConst[Cmd::kWearMarksRow], g_hdM2Wear + 4, sizeof c.pixelConst[Cmd::kWearMarksRow]);
+        }
+        if (g_hdParticleRows)   // Claude PARTICLES: rows 0 to 13 but the fog colour's
+        {
+            constexpr uint32_t kFog = 2, kRows = 14;
+            static_assert(kRows == Cmd::kWearRow + 1 && Cmd::kPixelRegs >= kRows, "the particle rows end before the device's own");
+            std::memcpy(c.pixelConst[0], g_hdParticleRows, kFog * sizeof c.pixelConst[0]);
+            std::memcpy(c.pixelConst[kFog + 1], g_hdParticleRows + (kFog + 1) * 4, (kRows - kFog - 1) * sizeof c.pixelConst[0]);
+            // The engine picks one of many permutations by lamps and shadow; the row of kShaderRows is under a name of its own.
+            std::memset(c.vs, 0, sizeof c.vs);
+            std::memset(c.ps, 0, sizeof c.ps);
+            std::memcpy(c.vs, Cmd::kHdParticle, sizeof Cmd::kHdParticle);
+            std::memcpy(c.ps, Cmd::kHdParticle, sizeof Cmd::kHdParticle);
         }
         c.instanceCount = g_hdM2InstCount;   // Claude INST1
         c.instanceRows  = g_hdM2InstRows;

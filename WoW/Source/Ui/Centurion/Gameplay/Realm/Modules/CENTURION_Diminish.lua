@@ -554,7 +554,7 @@ SlashCmdList["DIMINISH"] = function()
     chat("test DR icon shown on target.")
 end
 
--- For Interface > Game > Centurion > Unit Frames (CENTURION_Options.lua):
+-- For Interface > Unit Frames > Combo Points and DR (CENTURION_Options.lua):
 -- puts the current size, spacing and grey-out on the icons already made.
 function CenturionDiminish_Refresh()
     for _, container in pairs(f.containers) do

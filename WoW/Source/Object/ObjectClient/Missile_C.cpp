@@ -37,6 +37,26 @@
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/DB/Rec/SpellMissileMotionRec.h"
+#include "WoW/Source/Object/ObjectClient/MissilePath.h"
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+#include <cstdio>
+#include <string>
+#include <vector>
+#include "Engine/Source/FrameScript/FrameScript.h"
+#include "Engine/Source/lua-5.1/src/lua.h"
+
+namespace {
+    // Where the last missile with a path was drawn, for the self-test.
+    struct PathSample {
+        C3Vector m_position;
+        float m_ground;
+        float m_straight;
+    };
+
+    std::vector<PathSample> s_pathSamples;
+}
+#endif
 
 // STATIC: 0x00CA0B58
 CMissile* CMissile::s_inFlightMissileList;
@@ -953,6 +973,7 @@ CMissile::CMissile() {
     this->m_targetHitResults.SetCount(0);
     this->m_targetMissReasons.SetCount(0);
     this->m_targetPoints.SetCount(0);
+    this->m_pathStep = 0.0f;
 }
 
 // VERIFY: fd33567b manual
@@ -1069,7 +1090,16 @@ CMissile* CMissile::CopyMissile(const CMissile* source) {
     missile->m_targetHitResults.Set(source->m_targetHitResults.m_count, source->m_targetHitResults.m_data);
     missile->m_targetMissReasons.Set(source->m_targetMissReasons.m_count, source->m_targetMissReasons.m_data);
     missile->m_targetPoints.Set(source->m_targetPoints.m_count, source->m_targetPoints.m_data);
+    missile->m_pathHeights.Set(source->m_pathHeights.m_count, source->m_pathHeights.m_data);
+    missile->m_pathStep = source->m_pathStep;
     return missile;
+}
+
+// Centurion: fly this way to the destination (which must be set already), pointing where it goes.
+void CMissile::SetPath(const MissilePath::Data& path) {
+    this->m_pathHeights.Set(path.m_count, path.m_heights);
+    this->m_pathStep = path.m_step;
+    this->m_flags |= 0x800;
 }
 
 // VERIFY: f9a1bf6f auto
@@ -1747,6 +1777,22 @@ void CMissile::CalcPosition(int32_t advance) {
         this->m_position.x = target.x * t + this->m_launchPos.x * keep;
         this->m_position.y = target.y * t + this->m_launchPos.y * keep;
         this->m_position.z = keep * this->m_launchPos.z + target.z * t;
+
+        if (this->m_pathHeights.m_count && !this->m_currentTarget) {
+            float dx = target.x - this->m_launchPos.x;
+            float dy = target.y - this->m_launchPos.y;
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+            float straight = this->m_position.z;
+#endif
+            this->m_position.z = target.z + MissilePath::Fly(this->m_pathHeights.m_data, this->m_pathHeights.m_count, this->m_pathStep, sqrt(dx * dx + dy * dy), t, this->m_launchPos.z - target.z);
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+            C3Vector down(this->m_position.x, this->m_position.y, this->m_position.z - 60.0f);
+            C3Vector hit(0.0f, 0.0f, 0.0f);
+            float part = 1.0f;
+            bool ground = World::Intersect(this->m_position, down, &hit, &part, 0x111, nullptr) != 0;
+            s_pathSamples.push_back(PathSample{ this->m_position, ground ? hit.z : -100000.0f, straight });
+#endif
+        }
     } else {
         if (step > 0.0f) {
             if (this->m_flags & 0x4000) {
@@ -2212,4 +2258,27 @@ void CMissile::InstallMotionScriptFunction(int32_t motionId) {
     desc.m_returns = s_msfReturns;
     desc.m_stringReturns = nullptr;
     this->m_motionScriptFunction = CSimpleScriptManager::s_instance->CreateFunction(motionId, desc);
+}
+
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+// MadosQAMissilePath(): "x y z ground straight" for every frame of the missiles with a path drawn since the last call.
+static int32_t Script_QaMissilePath(lua_State* L) {
+    std::string text;
+    char line[160];
+
+    for (const PathSample& sample : s_pathSamples) {
+        snprintf(line, sizeof(line), "%.2f %.2f %.2f %.2f %.2f;", sample.m_position.x, sample.m_position.y, sample.m_position.z, sample.m_ground, sample.m_straight);
+        text += line;
+    }
+
+    s_pathSamples.clear();
+    lua_pushstring(L, text.c_str());
+    return 1;
+}
+#endif
+
+void CMissile::RegisterScripts() {
+#ifdef MADOS_DEV_CLIENT_AUTOMATION
+    FrameScript_RegisterFunction("MadosQAMissilePath", &Script_QaMissilePath);
+#endif
 }

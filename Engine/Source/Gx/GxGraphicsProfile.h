@@ -107,6 +107,7 @@ inline constexpr Setting autoHd[] = {
     {"hdSunQuality",      {"0","0","0","1","1"}},
     {"hdSunContact",      {"0","0","0","1","1"}},
     {"hdRays",            {"0","0","0","1","1"}},
+    {"hdParticles",       {"0","1","2","3","3"}}, // Claude PARTICLES
 };
 
 enum Action { Skip, Preserve, Detect };

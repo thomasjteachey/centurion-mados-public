@@ -9,6 +9,7 @@
 #include "Engine/Source/Tempest/C44Matrix.h"
 
 class C3Vector;
+class CAaBox;
 class CM2Cache;
 class CM2Lighting;
 class CM2Model;
@@ -69,6 +70,7 @@ class CM2SceneRender {
     uint32_t DrawParticle(uint32_t index, M2Element* elements, uint32_t* indices, uint32_t count);
     void DrawRibbon();
     void RenderBatchedParticle(CParticleEmitter2* emitter, CGxBuf* buf, EGxVertexBufferFormat format, uint32_t vertexCount, uint32_t indexCount);
+    void HdRenderBatchedParticle(CParticleEmitter2* emitter, const CAaBox& bounds, CGxBuf* buf, uint32_t vertexCount, uint32_t indexCount);
     void SetBatchVertices(int32_t sharedVertices);
     void SetupBillboardView(const C3Vector& position);
     void SetupLighting();

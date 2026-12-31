@@ -352,50 +352,27 @@ end)
 
 -- ------------------------------------------------------------------ the options
 
--- A page of its own, which joins the list once the realm has said that it has sprays.
-local function AddPage()
-    local page = CenturionOptions.Page("CenturionSpraysOptionsPanel", "Sprays", 37,
-        "Stamp your emblem on the wall or the ground in front of you.")
-    CenturionOptions.Slots(page, { "yours", "others" })
-
-    local section = CenturionOptions.Section(page, "yours", "Your spray")
-    local row = section:Row(46, 4)
-    local picture = PictureButton(row, 44)
-    picture:SetPoint("TOPLEFT", 2, 0)
-    picture:SetScript("OnClick", CenturionSprays_Toggle)
-    picture.chosen:Hide()
-    local name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    name:SetPoint("TOPLEFT", picture, "TOPRIGHT", 10, -1)
-    name:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    name:SetHeight(14)
-    name:SetJustifyH("LEFT")
-    local choose = CreateFrame("Button", "CenturionOptionsSpraysChoose", row, "UIPanelButtonTemplate")
-    choose:SetWidth(110)
-    choose:SetHeight(22)
-    choose:SetText("Choose...")
-    choose:SetPoint("BOTTOMLEFT", picture, "BOTTOMRIGHT", 8, 0)
-    choose:SetScript("OnClick", CenturionSprays_Toggle)
-    section:Note("Set a key for it under Key Bindings, Sprays, or type /spray.")
-    local function Show()
-        picture.number = Chosen()
-        SetPicture(picture.picture, picture.number)
-        name:SetText(NameOf(picture.number))
-    end
-    tinsert(listeners, Show)
-    page:HookScript("OnShow", Show)
-
-    CenturionOptions.Section(page, "others", "Other players"):CVarCheck("CenturionOptionsSpraysOthers",
-        "sprayShowOthers", "Show other players' sprays",
+local home = CenturionOptions.home
+home:HookScript("OnShow", function()
+    if home.sections.sprays or not CenturionSprays_IsActive() then return end
+    local section = CenturionOptions.Section(home, "sprays", "Sprays")
+    local others = section:CVarCheck("CenturionOptionsSpraysOthers", "sprayShowOthers", "Show other players' sprays",
         "Shows the emblems other players put on walls and on the ground.")
-end
+    others:Load()
 
-local joiner = CreateFrame("Frame")
-joiner:RegisterEvent("PLAYER_ENTERING_WORLD")
-joiner:RegisterEvent("CHAT_MSG_ADDON")
-joiner:SetScript("OnEvent", function(self)
-    if not CenturionSprays_IsActive() then return end
-    self:UnregisterAllEvents()
-    AddPage()
+    local pick = CreateFrame("Button", "CenturionOptionsSpraysChoose", section, "UIPanelButtonTemplate")
+    pick:SetWidth(110)
+    pick:SetHeight(22)
+    pick:SetText("Your spray...")
+    pick:SetPoint("RIGHT", others, "LEFT", section:GetWidth(), 0)
+    pick:SetScript("OnClick", CenturionSprays_Toggle)
+    local picture = section:CreateTexture(nil, "ARTWORK")
+    picture:SetWidth(26)
+    picture:SetHeight(26)
+    picture:SetPoint("RIGHT", pick, "LEFT", -6, 0)
+    local function Show() SetPicture(picture, Chosen()) end
+    tinsert(listeners, Show)
+    Show()
 end)
 
 -- ------------------------------------------------------------------ the key

@@ -48,6 +48,8 @@ struct Missile {
     bool shot;
 };
 
+bool s_endless;                             // nobody dies or runs out of mana
+
 struct Ground {                             // a spell that lies on a place: blizzard, a trap, consecration
     uint32 spell;
     int32 from;
@@ -264,6 +266,9 @@ bool AddAura(Player* caster, SpellInfo const* spell, uint32 mask, Unit* target, 
 
         if (old->info == spell && mine && spell->StackAmount > 1) {
             same = old.get();
+        } else if (old->info == spell && TakesPlace(spell, spell, mine)) {
+            // The same once more only lasts longer: nobody is told that it ends.
+            old->ended = true;
         } else if (TakesPlace(spell, old->info, mine)) {
             EndAura(old.get());
         } else if (mine && old->info != spell && spell->GetSpellSpecific() == SPELL_SPECIFIC_NORMAL && spell->HasAura(SPELL_AURA_MOD_STEALTH) && old->info->HasAura(SPELL_AURA_MOD_STEALTH)) {
@@ -542,7 +547,9 @@ void Hurt(Unit* attacker, Unit* victim, SpellInfo const* spell, float amount, ui
     Tell(PlayerbotFight::KIND_HURT, victim, attacker, spell ? spell->Id : 0, float(loss));
     victim->health -= loss;
 
-    if (victim->health <= 0) {
+    if (victim->health <= 0 && s_endless) {
+        victim->health = victim->healthMost;
+    } else if (victim->health <= 0) {
         Fall(victim, attacker);
     }
 }
@@ -1671,6 +1678,10 @@ void TickPower(Player* self) {
     mine.carry -= whole;
     self->power[type] = std::clamp(self->power[type] + whole, 0, self->powerMost[type]);
 
+    if (s_endless) {
+        self->power[POWER_MANA] = self->powerMost[POWER_MANA];
+    }
+
     if (!self->IsInCombat() && !self->combat.refs.empty()) {
         for (auto& ref : self->combat.refs) {
             delete ref.second;
@@ -1850,9 +1861,8 @@ void TickGrounds() {
                 if (spell->Name == "Freezing Trap") {
                     Trigger(from, 14309, near.front());
                 } else if (spell->Name == "Frost Trap") {
-                    for (Unit* unit : near) {
-                        Trigger(from, 13810, unit);
-                    }
+                    // One field of ice for all of them.
+                    Trigger(from, 13810, near.front());
                 } else if (spell->Name == "Immolation Trap") {
                     Trigger(from, 14301, near.front());
                 } else {
@@ -1888,7 +1898,19 @@ void TickGrounds() {
                 }
 
                 if (effect.ApplyAuraName == SPELL_AURA_MOD_DECREASE_SPEED && unit->IsAlive()) {
-                    AddAura(from, spell, 1u << effect.EffectIndex, unit, 0, true);
+                    // It lasts for as long as one stands in it, and is a new one only for who has just come in.
+                    auto in = [&]() {
+                        auto there = std::find_if(unit->auras.begin(), unit->auras.end(), [&](std::unique_ptr<Aura> const& a) { return !a->ended && a->info == spell && a->caster == from->GetGUID(); });
+                        return there != unit->auras.end() ? there->get() : nullptr;
+                    };
+
+                    if (!in()) {
+                        AddAura(from, spell, 1u << effect.EffectIndex, unit, 0, true);
+                    }
+
+                    if (Aura* aura = in()) {
+                        aura->duration = 1500;
+                    }
                 }
             }
         }
@@ -2145,8 +2167,9 @@ Creature* ObjectAccessor::GetCreature(WorldObject const&, ObjectGuid const& guid
 
 namespace Bridge {
 
-void Begin(PlayerbotData::Source* source, uint32_t seed) {
+void Begin(PlayerbotData::Source* source, uint32_t seed, bool endless) {
     s_source = source;
+    s_endless = endless;
     s_dice = seed ? seed : 1;
     Forget();
 
@@ -2167,6 +2190,10 @@ void Begin(PlayerbotData::Source* source, uint32_t seed) {
 
             for (int i = 0; i < 5; i++) {
                 s_talents.back()->SpellRank[i] = talent.ranks[i];
+
+                if (talent.ranks[i]) {
+                    s_talentRanks.insert(uint32(talent.ranks[i]));
+                }
             }
 
             sTalentStore.push_back(s_talents.back().get());
@@ -2181,10 +2208,53 @@ void End() {
     s_source = nullptr;
 }
 
-void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, PlayerbotFight::Arms arms, PlayerbotFight::Shot shot, float radius) {
+// The tree the bots see in some talents, -1 for none.
+int32 TreeOfTalents(int32 classID, std::unordered_set<uint32> const& talents) {
+    if (talents.empty()) {
+        return -1;
+    }
+
+    std::unique_ptr<Player> probe(new Player);
+    probe->classID = uint8(classID);
+    probe->talents = talents;
+    return int32(DetectClassicClassProfile(probe.get()).profile) - int32(ClassicClassProfile::PrimaryClassic);
+}
+
+// What somebody with these talents knows, when a bot of the same tree knows these spells: the ranks a trainer teaches of
+// its own talents, and none of a talent that it lacks (export_builds.py does the same for the bots).
+void Learn(Player& self, int const* spells, int count) {
+    for (int i = 0; i < count; i++) {
+        auto chain = s_chainOf.find(spells[i]);
+        const bool lacks = chain != s_chainOf.end() && s_talentRanks.count(chain->second->front())
+            && std::none_of(chain->second->begin(), chain->second->end(), [&](uint32 rank) { return self.talents.count(rank) != 0; });
+
+        if (!lacks) {
+            self.known[spells[i]] = PlayerSpell();
+        }
+    }
+
+    for (uint32 talent : self.talents) {
+        self.known[talent] = PlayerSpell();
+        auto chain = s_chainOf.find(talent);
+
+        for (uint32 rank : chain != s_chainOf.end() ? *chain->second : std::vector<uint32>()) {
+            SpellInfo const* spell = s_talentRanks.count(rank) ? nullptr : sSpellMgr->GetSpellInfo(rank);
+
+            if (spell && spell->SpellLevel <= 60) {
+                self.known[rank] = PlayerSpell();
+            }
+        }
+    }
+}
+
+void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, PlayerbotFight::Arms arms, PlayerbotFight::Shot shot, float radius, const std::vector<int32_t>& talents) {
     if (slot < 0 || slot >= PlayerbotFight::MOST) {
         return;
     }
+
+    const std::unordered_set<uint32> own(talents.begin(), talents.end());
+    const int32 ownTree = TreeOfTalents(classID, own);
+    tree = ownTree >= 0 ? ownTree : tree;
 
     std::vector<int const*> builds;
 
@@ -2211,11 +2281,16 @@ void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t t
     mine.tree = build[1];
     mine.shotKind = shot;
 
-    for (int i = 0; i < build[2] + build[3]; i++) {
-        self.known[build[4 + i]] = PlayerSpell();
+    if (ownTree >= 0) {
+        self.talents = own;
+        Learn(self, build + 4 + build[2], build[3]);
+    } else {
+        for (int i = 0; i < build[2] + build[3]; i++) {
+            self.known[build[4 + i]] = PlayerSpell();
 
-        if (i < build[2]) {
-            self.talents.insert(build[4 + i]);
+            if (i < build[2]) {
+                self.talents.insert(build[4 + i]);
+            }
         }
     }
 
@@ -2463,6 +2538,7 @@ PlayerbotFight::State Look(int32_t slot) {
     state.power = self->GetPowerPct(self->GetPowerType()) * 0.01f;
     state.enemy = SlotOf(enemy);
     state.form = int32(self->shapeForm);
+    state.owlkin = self->shapeForm == FORM_MOONKIN && self->HasAura(81514);
     state.speed = std::max(0.2f, 1.0f + (self->MostOf(SPELL_AURA_MOD_INCREASE_SPEED) + self->LeastOf(SPELL_AURA_MOD_DECREASE_SPEED)) * 0.01f);
     state.stands = self->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED);
     state.changed = self->IsPolymorphed();

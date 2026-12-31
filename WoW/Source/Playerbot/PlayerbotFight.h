@@ -28,7 +28,7 @@ enum Kind {
     KIND_HURT,                              // who is the one hurt; amount
     KIND_HEAL,
     KIND_FALL,
-    KIND_AURA,                              // it has come under a spell
+    KIND_AURA,                              // it has come under a spell, or stays under it for longer
     KIND_AURA_END,
     KIND_LEAP,                              // charges, blinks or is thrown to a place; seconds, 0 = at once
 };
@@ -56,6 +56,7 @@ struct State {
     float power;
     int32_t enemy;                          // whom it fights, -1 = nobody
     int32_t form;                           // a druid's or shaman's, 0 = its own
+    bool owlkin;                            // the moonkin with Empowered Moonkin
     float speed;                            // 1 = running
     bool stands;                            // cannot take a step
     bool helpless;                          // stunned, asleep or changed into something
@@ -66,12 +67,14 @@ struct State {
     bool healer;
 };
 
-// A fight on the ground the source knows. Only one at a time.
-void Begin(PlayerbotData::Source* source, uint32_t seed);
+// A fight on the ground the source knows. Only one at a time. In an endless one nobody dies or runs out of mana: a blow that
+// would kill gives all the health back instead, so that there is still somebody to heal.
+void Begin(PlayerbotData::Source* source, uint32_t seed, bool endless = false);
 void End();
 
-// Somebody comes in, fresh; tree 0 to 2 is the talents (as the bots count them), -1 any.
-void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, Arms arms, Shot shot, float radius);
+// Somebody comes in, fresh; tree 0 to 2 is the talents (as the bots count them), -1 any. With talents of its own, given as
+// their spells, it plays those and tree does not matter, unless they say nothing of what it is.
+void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, Arms arms, Shot shot, float radius, const std::vector<int32_t>& talents = {});
 void Leave(int32_t slot);
 bool There(int32_t slot);
 

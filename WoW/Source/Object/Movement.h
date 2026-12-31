@@ -79,7 +79,8 @@ class CMovement_C : public CMovementShared {
     enum class AirJumpPhase : uint8_t { Ready, Used, Forced };
     AirJumpPhase m_airJumpPhase = AirJumpPhase::Ready;
     bool m_wyvernFlip = false;
-    bool m_moonkinFlap = false;
+    // In the air from a jump or a leap, not from walking off an edge: a moonkin flaps all the way down.
+    bool m_tookOff = false;
 
     CMovement_C(const C3Vector& position, float facing, const WOWGUID& ownerGuid, CGUnit_C* unit);
     ~CMovement_C();

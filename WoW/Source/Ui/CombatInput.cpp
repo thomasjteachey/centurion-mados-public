@@ -512,6 +512,24 @@ int32_t Script_QaMovement(lua_State* L) {
     lua_pushnumber(L, movement.m_currentSpeed);
     return 7;
 }
+
+// MadosQAAnimation([unit]) -> the animation ids of the whole body and of the upper body (-1: none of its own), the
+// shapeshift form. MadosQAAnimation(unit, id) also plays that animation, as a spell or a swing would.
+int32_t Script_QaAnimation(lua_State* L) {
+    const char* name = lua_tolstring(L, 1, nullptr);
+    CGUnit_C* unit = GetUnitFromName(name ? name : "player");
+    if (!unit || !unit->m_worldModel || !unit->m_worldModel->IsLoaded(0, 0)) {
+        return 0;
+    }
+    if (lua_isnumber(L, 2)) {
+        unit->PlayBaseAnimation(static_cast<uint32_t>(lua_tonumber(L, 2)), 0);
+    }
+    const auto playing = [&](uint32_t bone) { return static_cast<int32_t>(unit->m_worldModel->GetBoneSequenceId(bone)); };
+    lua_pushnumber(L, playing(0xFFFFFFFF));
+    lua_pushnumber(L, unit->m_torsoKeyBone == -1 ? -1 : playing(unit->m_torsoKeyBone));
+    lua_pushnumber(L, unit->GetShapeshiftForm());
+    return 3;
+}
 #endif
 }
 
@@ -577,6 +595,7 @@ void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("CenturionCombatInput_Qa", &Script_Qa);
     FrameScript_RegisterFunction("MadosQASecure", &Script_QaSecure);
     FrameScript_RegisterFunction("MadosQAMovement", &Script_QaMovement);
+    FrameScript_RegisterFunction("MadosQAAnimation", &Script_QaAnimation);
 #endif
 }
 
@@ -589,6 +608,7 @@ void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("CenturionCombatInput_Qa");
     FrameScript_UnregisterFunction("MadosQASecure");
     FrameScript_UnregisterFunction("MadosQAMovement");
+    FrameScript_UnregisterFunction("MadosQAAnimation");
 #endif
 }
 
