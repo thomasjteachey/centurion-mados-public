@@ -217,6 +217,13 @@ watcher:SetScript("OnUpdate", function(self, elapsed)
 	elseif ( frame and frame:IsShown() ) then
 		-- Over: the picture behind the black is the player's own again.
 		if ( not skipped ) then
+			-- Unless something else begins under this black: CenturionAfterPlayOfTheGame() returns true when it takes over
+			-- the screen, black and with the interface away (UIParent hidden, SetUIVisibility(false)), and puts all of that
+			-- back itself. It is not asked after the player has chosen the scores.
+			if ( CenturionAfterPlayOfTheGame and CenturionAfterPlayOfTheGame() ) then
+				frame:Hide();
+				return;
+			end
 			Skip();
 		end
 		SetUIVisibility(true);
