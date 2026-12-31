@@ -875,7 +875,7 @@ do
     section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits (restart required)")
 
     -- SillyGraphics.cpp
-    section = O.Section(graphics, "silly", "Silly graphics")
+    section = O.Section(graphics, "silly", "Filters")
     local silly = section:DropDown("CenturionSillyGraphicsDropDown", 130, {
         { "0", "Off" },
         { "1", "PlayStation 1" },
@@ -914,10 +914,8 @@ do
     section = O.Section(effects, "sillymove", "Silly movement")
     local clowns = section:DropDown("CenturionSillyMovementDropDown", 130, {
         { "0", "Off" },
-        { "1", "Wobble" },
         { "2", "Silly run and fight" },
-        { "3", "All of it" },
-    }, function() return GetCVar("sillyMovement") end, function(value) SetCVar("sillyMovement", value) end)
+    }, function() return GetCVar("sillyMovement") == "0" and "0" or "2" end, function(value) SetCVar("sillyMovement", value) end)
     clowns.Default = function() SetCVar("sillyMovement", GetCVarDefault("sillyMovement")) end
 
     section = O.Section(effects, "fights", "Fights")
