@@ -840,7 +840,7 @@ C3Vector Muzzle(const Fighter& fighter) {
                 const C3Vector at(held.d0, held.d1, held.d2);
 
                 if ((at - chest).SquaredMag() < 9.0f) {
-                    return C3Vector(at.x + std::cos(fighter.facing) * 0.3f, at.y + std::sin(fighter.facing) * 0.3f, at.z);
+                    return C3Vector(at.x + std::cos(fighter.facing) * 1.1f, at.y + std::sin(fighter.facing) * 1.1f, at.z);     // its trail begins at its tail
                 }
             }
         }
@@ -891,7 +891,7 @@ void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
 
     Missile missile = {};
     missile.thing = spell.missile ? CharacterFightScene::Add(spell.missile) : CharacterFightScene::Thing{Ammunition(fighter), nullptr};
-    missile.scale = spell.missile ? spell.missileScale : 1.0f;
+    missile.scale = spell.missile ? spell.missileScale : 1.4f;      // the camera is further away than a player's
     missile.at = Muzzle(fighter);
     missile.from = from;
     missile.draw = Shoots(fighter) && CharacterFightBots::IsShot(spellID) ? DRAW : 0.0f;
