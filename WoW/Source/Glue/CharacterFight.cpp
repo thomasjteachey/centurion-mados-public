@@ -150,6 +150,7 @@ struct Missile {
     float patience;                         // how long it waits for its model
     int32_t from;
     float draw;                             // at most until the weapon lets it go, 0 = it has
+    bool sent;                              // it plays its flight
 };
 
 Fighter s_fighters[FIGHTERS];
@@ -859,6 +860,20 @@ void Released(CM2Model*, uint32_t, uint32_t event, uint32_t, const C3Vector*, ui
     }
 }
 
+// As CMissile_C does it: an arrow's trail and much of a spell's are to be seen only in this animation.
+void Send(Missile& missile) {
+    CM2Model* model = missile.thing.model;
+    M2SequenceInfo info;
+    float speed = 1.0f;
+    missile.sent = true;
+
+    if (model->IsLoaded(0, 0) && model->HasSequence(ANIM_IN_FLIGHT) && (info.Clear(), model->GetSequenceInfo(ANIM_IN_FLIGHT, 0, info), info.m_flags & 1)) {
+        speed = info.m_duration * 0.001f / std::max(0.05f, missile.left);
+    }
+
+    model->SetBoneSequence(0xFFFFFFFF, ANIM_IN_FLIGHT, 0, 0, speed, 1, 1);
+}
+
 // Something flies to somebody and is there in some seconds.
 void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
     const Fighter& fighter = s_fighters[from];
@@ -912,6 +927,10 @@ void Fly(float elapsed) {
             }
 
             missile.at = InField(missile.from) ? Muzzle(s_fighters[missile.from]) : missile.at;
+        }
+
+        if (!missile.sent) {
+            Send(missile);
         }
 
         const float part = elapsed / std::max(0.001f, missile.left);
