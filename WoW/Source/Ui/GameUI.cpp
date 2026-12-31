@@ -9,7 +9,7 @@
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
-#include "WoW/Source/Ui/VictoryPodium.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WarsongGhost.h"
 #include "GameUI.h"
 #include "CenturionScripts.h"
@@ -2876,10 +2876,6 @@ void CGGameUI::AcceptAreaSpiritHeal() {
 // VERIFY: 7e358d82 manual
 // OFFSET: 0x00524BF0
 void CGGameUI::Target(WOWGUID guid) {
-    if (guid && VictoryPodium::IsUp()) { // Centurion: victory podium, neither a stand-in nor somebody who is not seen
-        return;
-    }
-
     if (!guid) {
         CGGameUI::unused_BD08CC = 0;
 
@@ -2904,7 +2900,7 @@ void CGGameUI::Target(WOWGUID guid) {
         return;
     }
 
-    if (PlayOfTheGame::Showing()) { // Claude POTG: neither a stand-in nor somebody who is not seen
+    if (MatchEnd::Showing()) { // Centurion: neither a stand-in nor somebody who is not seen
         return;
     }
 

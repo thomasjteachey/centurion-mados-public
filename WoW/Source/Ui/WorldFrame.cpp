@@ -102,6 +102,7 @@
 #include <cfloat>
 #include <cmath>
 #include "WoW/Source/Ui/SpellBookFrame.h"
+#include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/WorldClient/HD/HdTime.h" // HD: hdTime cvar
 #include "WoW/Source/WorldClient/HD/HdFog.h" // HD: hdFog cvar
@@ -2257,7 +2258,7 @@ void CGWorldFrame::OnWorldUpdate() {
     this->m_camera->SetupWorldProjection(this->m_viewportDDC);
     this->UpdateDayNight(elapsedSec);
 
-    if (!this->m_camera->HasModelCamera() && !PlayOfTheGame::Showing() /* Claude POTG */ && s_listenerAtCharacterVar && s_listenerAtCharacterVar->m_intValue) {
+    if (!this->m_camera->HasModelCamera() && !MatchEnd::Showing() /* Centurion: the ears are with the camera */ && s_listenerAtCharacterVar && s_listenerAtCharacterVar->m_intValue) {
         CGObject_C* focus = CGObject_C::GetFocusObject();
 
         if (focus) {

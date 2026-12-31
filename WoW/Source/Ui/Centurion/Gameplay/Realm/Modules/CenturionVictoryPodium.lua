@@ -10,6 +10,10 @@
 -- Then the interface comes back with the scores on the left, and the podium moves over to the right
 -- of them. It stays until the player leaves or the match closes.
 --
+-- It comes by itself once a match, and never over scores the player has asked for: whoever goes from
+-- the Play of the Game to the scoreboard stays there, and so does who arrives when the match is about
+-- to close. Show Podium on the final scoreboard brings it, or brings it back, at any time.
+--
 -- Options > Interface, "In a match": "Victory podium" (CVar victoryPodium, on by default).
 
 if ( not CenturionPodium_Show or not WorldStateScoreFrame ) then
@@ -18,6 +22,7 @@ end
 
 local FADE = 0.3;
 local ALONE = 9;                -- seconds before the scores open beside it
+local ENOUGH = 10;              -- it does not begin by itself when the match closes sooner than that
 local FIRST_EMOTE, BETWEEN_WINNERS, REST = 1.0, 0.7, 7;
 
 -- The part of WorldStateScoreFrame its art fills, in its own units (WorldStateFrame.xml): the
@@ -54,7 +59,9 @@ local state;            -- nil, "dark" (to black, and until everything is loaded
 local dark;             -- how black the picture is
 local beside;           -- the interface is back, the scores beside the podium
 local began;            -- when it was "up"
-local waiting;          -- for the end of the Play of the Game
+local waiting;          -- for the end of the Play of the Game: the frames since then
+local done;             -- it has begun by itself in this match, or is not to any more
+local again;            -- Show Podium, on the scoreboard
 local anchor;           -- where the scoreboard was before it made room
 
 CenturionPodium_Show(false);    -- the interface was loaded anew in the middle of it
@@ -74,6 +81,11 @@ end
 
 local function PlayOfTheGame()
 	return CenturionPlayOfTheGame and CenturionPlayOfTheGame("state") == "playing";
+end
+
+local function ClosesSoon()
+	local left = GetBattlefieldInstanceExpiration() / 1000;
+	return left > 0 and left < ENOUGH;
 end
 
 local function PutScoresBack()
@@ -99,6 +111,34 @@ local function Arrange()
 	CenturionPodium_SetView(left, 1);
 end
 
+-- The button on the final scoreboard: there while the podium does not have the screen for itself.
+local Begin;
+local function UpdateAgain()
+	local offered = Wanted() and (not state or beside) and not PlayOfTheGame();
+	if ( offered and not again ) then
+		local leave = WorldStateScoreFrameLeaveButton;
+		again = CreateFrame("Button", "CenturionVictoryPodiumAgain", WorldStateScoreFrame, "UIPanelButtonTemplate");
+		again:SetWidth(120);
+		again:SetHeight(leave:GetHeight());
+		again:SetPoint("LEFT", leave, "RIGHT", 6, 0);
+		again:SetFrameLevel(leave:GetFrameLevel());
+		again:SetText("Show Podium");
+		again:SetScript("OnClick", function()
+			PlaySound("igMainMenuOptionCheckBoxOn");
+			if ( Wanted() ) then
+				Begin(0);
+			end
+		end);
+	end
+	if ( again ) then
+		if ( offered ) then
+			again:Show();
+		else
+			again:Hide();
+		end
+	end
+end
+
 local function ShowScores()
 	beside = true;
 	frame.scores:Hide();
@@ -108,7 +148,7 @@ local function ShowScores()
 	frame:SetFrameStrata("BACKGROUND");
 	UIParent:Show();
 	SetUIVisibility(false);         -- the nameplates and marks of those who are not to be seen; not the interface
-	WorldStateScoreFrame_Update();  -- opens the scores if they are not
+	WorldStateScoreFrame_Update();  -- opens the scores if they are not, and Refresh below follows
 end
 
 local function PutBack()
@@ -157,6 +197,12 @@ end
 local function OnUpdate(self, elapsed)
 	if ( not Wanted() ) then
 		PutBack();
+		UpdateAgain();
+		return;
+	end
+	if ( state == "dark" and self.unasked and ClosesSoon() ) then
+		PutBack();              -- the time comes right behind the scores: too late for it
+		UpdateAgain();
 		return;
 	end
 
@@ -246,14 +292,17 @@ local function Colour()
 	return 0.25, 0.50, 1.0;
 end
 
--- `from` is how black the screen already is. `scores`: the player has asked for them, so they stay open over it.
-local function Begin(from, scores)
+-- `from` is how black the screen already is. `unasked`: it begins by itself.
+function Begin(from, unasked)
 	if ( not frame ) then
 		Build();
 	end
 	waiting = nil;
+	done = true;
+	frame.unasked = unasked;
 	state = "dark";
 	dark = from;
+	beside = nil;
 	frame.title:SetText(WorldStateScoreWinnerFrameText and WorldStateScoreWinnerFrameText:GetText() or "");
 	frame.title:SetTextColor(Colour());
 	for index, place in ipairs(places) do
@@ -270,18 +319,13 @@ local function Begin(from, scores)
 	end
 	frame:SetScale(UIParent:GetScale());
 	frame.leave:SetText(IsActiveBattlefieldArena() and LEAVE_ARENA or LEAVE_BATTLEGROUND or "Leave Battleground");
-	if ( scores ) then
-		ShowScores();
-	else
-		beside = nil;
-		frame.scores:Show();
-		frame.leave:Show();
-		frame:EnableMouse(true);        -- the world behind it is not the one the player is in
-		frame:EnableMouseWheel(true);
-		frame:SetFrameStrata("FULLSCREEN_DIALOG");
-		UIParent:Hide();
-		SetUIVisibility(false);
-	end
+	frame.scores:Show();
+	frame.leave:Show();
+	frame:EnableMouse(true);        -- the world behind it is not the one the player is in
+	frame:EnableMouseWheel(true);
+	frame:SetFrameStrata("FULLSCREEN_DIALOG");
+	UIParent:Hide();
+	SetUIVisibility(false);
 	black:SetAlpha(dark);
 	words:SetAlpha(0);
 	frame:Show();
@@ -289,22 +333,22 @@ end
 
 -- The Play of the Game is over and leaves its black screen to whatever follows.
 function CenturionAfterPlayOfTheGame()
-	if ( state or not Wanted() ) then
+	if ( done or not Wanted() or ClosesSoon() ) then
 		return false;
 	end
-	Begin(1, false);
+	Begin(1, true);
 	return true;
 end
 
 local function Refresh()
-	if ( state or not Wanted() ) then
-		return;
+	if ( not done and Wanted() ) then
+		if ( PlayOfTheGame() ) then
+			waiting = 0;
+		elseif ( not waiting ) then
+			Begin(0, true);
+		end
 	end
-	if ( PlayOfTheGame() ) then
-		waiting = true;
-	else
-		Begin(0, false);
-	end
+	UpdateAgain();
 end
 
 hooksecurefunc("WorldStateScoreFrame_Update", Refresh);
@@ -314,13 +358,19 @@ WorldStateScoreFrame:HookScript("OnHide", PutScoresBack);
 local watcher = CreateFrame("Frame");
 watcher:RegisterEvent("PLAYER_ENTERING_WORLD");
 watcher:RegisterEvent("PLAYER_LEAVING_WORLD");
-watcher:SetScript("OnEvent", PutBack);
--- The player went from the Play of the Game straight to the scores, and CenturionAfterPlayOfTheGame was not called.
+watcher:SetScript("OnEvent", function(_, event)
+	PutBack();
+	done = event ~= "PLAYER_ENTERING_WORLD";
+	UpdateAgain();
+end);
+-- Nobody called CenturionAfterPlayOfTheGame, in the frame the play ended or the next: the player went from it to the scores.
 watcher:SetScript("OnUpdate", function()
 	if ( waiting and not PlayOfTheGame() ) then
-		waiting = nil;
-		if ( Wanted() ) then
-			Begin(0, true);
+		waiting = waiting + 1;
+		if ( waiting > 2 ) then
+			waiting = nil;
+			done = true;
+			UpdateAgain();
 		end
 	end
 end);
@@ -329,5 +379,10 @@ if ( CenturionOptions ) then
 	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
 	section:CVarCheck("CenturionVictoryPodiumCheck", "victoryPodium", "Victory podium",
 		"When a battleground or arena ends, see the three best players of the winning side on a podium before the final scores. You can skip it at any time.",
-		Refresh);
+		function()
+			if ( GetBattlefieldWinner() ) then
+				done = true;    -- with the scores open: only their button comes and goes
+			end
+			Refresh();
+		end);
 end

@@ -11,6 +11,7 @@
 #include "Engine/Source/ConsoleBase/Types.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Services/AsyncFile.h"
+#include "Engine/Source/SoundEngine/SoundEngine.h"
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
@@ -68,6 +69,7 @@ Scene s_scene;
 bool s_wanted;          // the interface wants to see it
 bool s_up;              // the stand-ins are there, everybody else is hidden
 bool s_ready;
+uint32_t s_putUp;
 uint32_t s_since;       // when it went up, then when it was ready
 
 float s_viewMiddle;     // of the part of the screen it is seen in, -1 to 1 ...
@@ -169,7 +171,7 @@ void PutUp() {
     KillCam::OnMove();      // one other picture at a time
     s_up = true;
     s_ready = false;
-    s_since = FrameTime::s_curTimeMs;
+    s_since = s_putUp = FrameTime::s_curTimeMs;
     s_middle = s_viewMiddle;
     s_half = s_viewHalf;
 
@@ -205,6 +207,8 @@ void TakeDown() {
         }
     }
 
+    // Their last cheers do not go on where the ears are back again.
+    SE2::StopRecentSounds("SFX", FrameTime::s_curTimeMs - s_putUp, 0.3f);
     s_scene.objects.clear();
     s_up = false;
     s_ready = false;
