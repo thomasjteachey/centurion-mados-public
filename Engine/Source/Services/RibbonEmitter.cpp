@@ -515,7 +515,10 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
 
         CShaderEffect::SetEmissive(emissive);
         CShaderEffect::SetFogEnabled(material.m_fogged);
-        CShaderEffect::SetLightingEnabled(material.m_lit);
+        // Claude TRAILS: a ribbon has colours but no normals, and for such vertices the lit half of the effect's shaders (Color_T1, every
+        // odd permutation) puts out solid white: the trails of Sprint, Dash and Charge lost their colour and their opacity, here as in
+        // 3.3.5. With shaders every ribbon is drawn in its own colour, as the unlit ones always were.
+        CShaderEffect::SetLightingEnabled(material.m_lit && !CShaderEffect::s_enableShaders);
         g_theGxDevicePtr->RsSet(GxRs_DepthTest, static_cast<int32_t>(material.m_depthTest));
         g_theGxDevicePtr->RsSet(GxRs_DepthWrite, static_cast<int32_t>(material.m_depthWrite));
         g_theGxDevicePtr->RsSet(GxRs_Culling, static_cast<int32_t>(material.m_cull));
