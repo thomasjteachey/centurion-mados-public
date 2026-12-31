@@ -273,9 +273,4 @@ hooksecurefunc("WorldStateScoreFrame_Resize", Refresh);
 -- In the match after this one it opens where it always does.
 WorldStateScoreFrame:HookScript("OnHide", PutBack);
 
-if ( CenturionOptions ) then
-	local section = CenturionOptions.Section(CenturionOptions.home, "match", "In a match");
-	section:CVarCheck("CenturionVictoryPodiumCheck", "victoryPodium", "Victory podium",
-		"When a battleground or arena ends, the three best players of the winning side stand on a podium beside the final scores.",
-		Refresh);
-end
+-- No box in the options yet: no realm has the podium switched on, and the page has no room for it above Sprays.
