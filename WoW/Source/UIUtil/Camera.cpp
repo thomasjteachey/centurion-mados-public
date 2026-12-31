@@ -2175,6 +2175,11 @@ void CGCamera::UpdateBobbingState(int32_t moving) {
 // VERIFY: acb663e0 manual
 // OFFSET: 0x00600A10
 void CGCamera::UpdateMountHeightOrOffset(CGUnit_C* unit) {
+    // A flipping mount (Acrobatics) does not take the camera around with it.
+    if (unit->IsMountFlipping()) {
+        return;
+    }
+
     this->m_flags &= ~0x80;
     this->m_mountHeight = 0.0f;
 

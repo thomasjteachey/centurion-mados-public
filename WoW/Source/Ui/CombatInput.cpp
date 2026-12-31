@@ -514,7 +514,7 @@ int32_t Script_QaMovement(lua_State* L) {
 }
 
 // MadosQAAnimation([unit]) -> the animation ids of the whole body and of the upper body (-1: none of its own), the
-// shapeshift form. MadosQAAnimation(unit, id) also plays that animation, as a spell or a swing would.
+// shapeshift form, how far the mount's Acrobatics flip is (0: none, to 1). MadosQAAnimation(unit, id) also plays that animation, as a spell or a swing would.
 int32_t Script_QaAnimation(lua_State* L) {
     const char* name = lua_tolstring(L, 1, nullptr);
     CGUnit_C* unit = GetUnitFromName(name ? name : "player");
@@ -528,7 +528,8 @@ int32_t Script_QaAnimation(lua_State* L) {
     lua_pushnumber(L, playing(0xFFFFFFFF));
     lua_pushnumber(L, unit->m_torsoKeyBone == -1 ? -1 : playing(unit->m_torsoKeyBone));
     lua_pushnumber(L, unit->GetShapeshiftForm());
-    return 3;
+    lua_pushnumber(L, unit->MountFlipTurn());
+    return 4;
 }
 #endif
 }

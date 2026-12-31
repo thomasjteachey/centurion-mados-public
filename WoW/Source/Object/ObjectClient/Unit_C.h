@@ -278,6 +278,8 @@ class CGUnit_C : public CGObject_C, public CGUnit {
     /* 09D0 */ uint32_t m_critterDisplayCreatureId;
     /* 09D4 */ int32_t m_displayId;
     /* 09D8 */ C3Vector m_groundNormal;
+    uint32_t m_mountFlipStart = 0;      // Acrobatics: when the mount began to turn over in its jump
+    C3Vector m_mountFlipName = C3Vector(0.0f, 0.0f, 0.0f);     // the name's place over the unit, held for the flip
     /* 09E4 */ uint32_t m_targetChangeTime;
     /* 09E8 */ uint32_t m_lastMissileTime;
     /* 09EC */ CMissile* m_missiles;
@@ -752,6 +754,11 @@ class CGUnit_C : public CGObject_C, public CGUnit {
     void PlayBaseAnimation(uint32_t animId, int32_t flags);
     bool IsLeaping() const;
     bool IsMoonkinFlapping() const;
+    bool RollsAcrobatics() const;
+    void StartMountFlip();
+    bool IsMountFlipping() const;
+    float MountFlipTurn() const;
+    void FlipMount(CM2Model& mount, float elapsed);
     void SetAnimType(uint8_t animTier);
     void RegisterScript(uint32_t flags);
     void UnregisterScript(uint32_t flags);
