@@ -2,7 +2,7 @@
 #include <cstring>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Storm/H/storm.h"
-#include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/UnitCrunch.h"
 #include "WoW/Source/Object/ObjectClient/UnitRagdoll.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
@@ -2560,7 +2560,7 @@ int32_t CombatLog::HandleSpellNonMeleeDamageLog(CDataStore* msg, int32_t timeOff
     msg->Get(debug);
     UnitRagdoll::OnBlow(target, caster, static_cast<int32_t>(overkill)); // Claude RAGDOLL
     KillCam::OnBlow(target, caster, static_cast<int32_t>(overkill)); // Claude KILLCAM
-    if (!periodic && (school & 1)) UnitBattleWear::OnBlow(target, caster, static_cast<int32_t>(damage), (hitInfo & 0x2) != 0, false); // Claude WEAR
+    if (!periodic && (school & 1)) UnitBloodSpray::OnAbility(target, caster, static_cast<int32_t>(damage), (hitInfo & 0x2) != 0); // Claude SPRAY, and through it WEAR
     UnitCrunch::OnSpellDamage(target, caster, spellId, damage, blocked, (hitInfo & 0x2) != 0, periodic != 0); // Claude CRUNCH
 
     bool crit = (hitInfo & 0x2) != 0;

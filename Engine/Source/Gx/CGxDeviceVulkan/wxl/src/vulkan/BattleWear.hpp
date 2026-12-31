@@ -14,12 +14,15 @@
 // follows (the light, the normal map, the shadows, the fog, the G-buffer) is the module's own and unchanged, and a
 // draw without wear never sees any of it. A module this cannot patch leaves the draw to its plain pipeline (Record.cpp).
 //
-// The numbers of a draw travel in pixel row p[13] (Cmd::kWearRow), which no module reads:
+// The numbers of a draw travel in pixel rows no model's module reads. p[13] (Cmd::kWearRow):
 //   x  the blood, the mud and the snow, 0..255 each: blood * 65536 + mud * 256 + snow
 //   y  the pattern's seed 0..63, + 64 * what it lies on (0 a body, 1 a helm or a shoulder piece, 2 something held),
-//      + 256 * the skull's radius in hundredths of a yard
+//      + 256 * the skull's radius in hundredths of a yard, + 65536 * the part of the blood that is not red, 0..255
 //   z  the middle of the head, forward
 //   w  the middle of the head, up: the size of the body
+// p[1] (Cmd::kWearMarksRow):
+//   x, y, w  how much of the blood is on the legs, the trunk and the head: in front, left, behind, right, six bits each
+//   z  the colour of the blood that is not red: r * 65536 + g * 256 + b
 namespace wxlvk::vk::wear {
     constexpr uint32_t Key = 16384;
 
@@ -33,7 +36,7 @@ namespace wxlvk::vk::wear {
         OpAccessChain = 65, OpDecorate = 71, OpMemberDecorate = 72, OpSampleImplicitLod = 87, OpLabel = 248,
         DecorationLocation = 30, DecorationBinding = 33, DecorationDescriptorSet = 34,
         StorageInput = 1, StorageUniform = 2, StorageOutput = 3,
-        PlaceLocation = 11, NormalLocation = 12, WearRow = 13
+        PlaceLocation = 11, NormalLocation = 12, WearRow = 13, MarksRow = 1
     };
 
     // What both patches need of a module.
@@ -230,14 +233,15 @@ namespace wxlvk::vk::wear {
         }
         w.Emit(OpVariable, {input, place, StorageInput});
         w.Emit(OpVariable, {input, normal, StorageInput});
-        const Word first = w.next++, row = w.next++;
+        const Word first = w.next++, row = w.next++, marks = w.next++;
         w.Emit(OpConstant, {m.integer, first, 0});
         w.Emit(OpConstant, {m.integer, row, WearRow});
+        w.Emit(OpConstant, {m.integer, marks, MarksRow});
 
-        std::vector<Word> value(4 + std::size(kConstants));
+        std::vector<Word> value(5 + std::size(kConstants));
         for (size_t k = 0; k < std::size(kConstants); k++) {
-            value[4 + k] = w.next++;
-            w.Emit(OpConstant, {m.number, value[4 + k], kConstants[k]});
+            value[5 + k] = w.next++;
+            w.Emit(OpConstant, {m.number, value[5 + k], kConstants[k]});
         }
 
         // The read keeps its place under a new name; the last instruction takes the old one, so all that used the
@@ -247,12 +251,14 @@ namespace wxlvk::vk::wear {
         const size_t renamed = w.out.size() + 2;
         w.CopyTo(sample + (code[sample] >> 16));
         value[0] = w.out[renamed] = w.next++;
-        const Word chain = w.next++;
-        for (Word k = 1; k < 4; k++) value[k] = w.next++;
+        const Word chain = w.next++, second = w.next++;
+        for (Word k = 1; k < 5; k++) value[k] = w.next++;
         w.Emit(OpLoad, {m.vec[2], value[1], place});
         w.Emit(OpLoad, {m.vec[2], value[2], normal});
         w.Emit(OpAccessChain, {uniform, chain, rows, first, row});
         w.Emit(OpLoad, {m.vec[2], value[3], chain});
+        w.Emit(OpAccessChain, {uniform, second, rows, first, marks});
+        w.Emit(OpLoad, {m.vec[2], value[4], second});
 
         for (size_t i = 0; i < std::size(kCode);) {
             const Word op = kCode[i] & 65535, n = kCode[i] >> 16;

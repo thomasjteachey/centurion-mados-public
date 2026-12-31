@@ -77,6 +77,7 @@
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
 #include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/LootRoll.h"
 #include "WoW/Source/Object/ObjectClient/Missile_C.h"
 #include "WoW/Source/Object/ObjectClient/Movement_C.h"
@@ -1590,6 +1591,7 @@ void ClientDestroyGame(int32_t charSelect, int32_t resumeGlue, int32_t worldLogi
     KillCam::Leave(); // Claude KILLCAM
     PlayOfTheGame::Leave(); // Claude POTG
     UnitBattleWear::Leave(); // Claude WEAR
+    UnitBloodSpray::Leave(); // Claude SPRAY
     s_botCheckEnabled = 0;
     EventUnregister(EVENT_ID_IDLE, ClientIdle);
     ClientServices::ClearMessageHandler(SMSG_NOTIFICATION);

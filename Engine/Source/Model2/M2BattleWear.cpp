@@ -41,6 +41,17 @@ uint32_t KindOf(const CM2Model* item) {
     }
 }
 
+uint32_t Most(uint32_t marks) {
+    return std::max({marks >> 18, marks >> 12 & 63, marks >> 6 & 63, marks & 63});
+}
+
+// The same everywhere on an item: a weapon in the hand has all there is, the rest what the body has about there.
+uint32_t MarksOfItem(const CM2Model* item, const M2BattleWear& wear, uint32_t kind) {
+    const bool weapon = kind == KIND_HELD && (item->m_attachmentId == 1 || item->m_attachmentId == 2);
+    const uint32_t most = weapon ? 63 : kind == KIND_HELD ? Most(wear.m_marks[1]) : std::max(Most(wear.m_marks[1]), Most(wear.m_marks[2]));
+    return most * (1u << 18 | 1u << 12 | 1u << 6 | 1u);
+}
+
 }
 
 const float* M2BattleWear::Row(const CM2Model* model, float alpha, const M2Material& material) {
@@ -80,12 +91,17 @@ const float* M2BattleWear::Row(const CM2Model* model, float alpha, const M2Mater
         return nullptr;
     }
 
-    static thread_local float row[4];
+    static thread_local float row[8];
     const float skull = std::min(floorf(wear.m_skull * 100.0f + 0.5f), 255.0f);
     row[0] = static_cast<float>(amounts);
-    row[1] = static_cast<float>((wear.m_seed & 63) + 64 * kind) + 256.0f * std::max(skull, 1.0f);
+    row[1] = static_cast<float>((wear.m_seed & 63) + 64 * kind) + 256.0f * std::max(skull, 1.0f) + 65536.0f * static_cast<float>(wear.m_tint >> 24);
     row[2] = wear.m_headX;
     row[3] = wear.m_headZ;
+    const uint32_t same = kind == KIND_BODY ? 0 : MarksOfItem(model, wear, kind);
+    row[4] = static_cast<float>(kind == KIND_BODY ? wear.m_marks[0] : same);
+    row[5] = static_cast<float>(kind == KIND_BODY ? wear.m_marks[1] : same);
+    row[6] = static_cast<float>(wear.m_tint & 0xFFFFFF);
+    row[7] = static_cast<float>(kind == KIND_BODY ? wear.m_marks[2] : same);
     return row;
 }
 

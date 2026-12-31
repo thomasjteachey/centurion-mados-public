@@ -413,7 +413,7 @@ bool IsContact(uint32_t eventId) {
 }
 
 // How long until the attack animation the unit is in lands, in ms; 0 when none is about to.
-uint32_t UntilContact(const CGUnit_C* unit) {
+uint32_t LandsIn(const CGUnit_C* unit) {
     const CM2Model* model = unit ? unit->m_worldModel : nullptr;
 
     if (!model || !(model->m_fFlags & 1) || !model->m_scene || !model->m_bones) {
@@ -459,7 +459,7 @@ void LandLater(const Blow& blow) {
         return;
     }
 
-    const uint32_t left = blow.melee ? UntilContact(Unit(blow.attacker)) : 0;
+    const uint32_t left = blow.melee ? LandsIn(Unit(blow.attacker)) : 0;
 
     if (!left || s_waiting.size() >= 64) {
         Land(blow);
@@ -629,4 +629,8 @@ void UnitCrunch::Update() {
             i++;
         }
     }
+}
+
+uint32_t UnitCrunch::UntilContact(const CGUnit_C* unit) {
+    return LandsIn(unit);
 }

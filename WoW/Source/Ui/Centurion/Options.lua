@@ -611,6 +611,10 @@ do
         function() return (tonumber(GetCVar("battleWear")) or 0) * 100 end,
         function(value) SetCVar("battleWear", format("%.2f", value / 100)) end)
     slider.tooltipText = "Blood, mud and snow on characters after a fight, a run over bare ground or a snowfall. Water washes it off."
+    -- UnitBloodSpray.cpp: works with Battle Wear at 0 too, the drops then leave no stains
+    section.used = section.used - 4 -- close under its slider; the page has no room for more either
+    section:CVarCheck("CenturionBloodSprayCheck", "bloodSpray", "Blood Spray",
+        "Blood flies out of whoever is hit in close combat. With Battle Wear on, it stains the characters it lands on.")
 end
 
 do

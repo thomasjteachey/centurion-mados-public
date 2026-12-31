@@ -27,6 +27,8 @@ namespace UnitCrunch {
     void OnContact(CGUnit_C* attacker);
     // Once a frame.
     void Update();
+    // How long until the attack animation this unit is in lands, in ms; 0 when none is about to.
+    uint32_t UntilContact(const CGUnit_C* unit);
 }
 
 #endif

@@ -15,6 +15,7 @@
 #include "WoW/Source/Object/Movement.h"
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/Object/Types.h"
 #include "WoW/Source/Object/Unit.h"
@@ -44,7 +45,10 @@ constexpr float kSnowMelts = 25.0f;         // anywhere it is not cold
 constexpr float kWashed = 2.0f;             // in deep water
 
 struct Wear {
-    float blood = 0.0f, mud = 0.0f, snow = 0.0f;    // 0 to 1
+    float blood[3][4] = {};                         // 0 to 1: on the legs, the trunk, the head; in front, left, behind, right
+    float share = 0.0f;                             // of the blood: the part that is not red
+    C3Vector tint;                                  // and the colour of that part
+    float mud = 0.0f, snow = 0.0f;                  // 0 to 1
     float cold = 0.0f;                              // on snow or just off it, 0 to 1
     float shown = 0.0f;                             // eases in when a see-through character turns solid
     uint32_t seen = 0;
@@ -57,8 +61,39 @@ struct Wear {
     float skull = 0.0f, headX = 0.0f, headZ = 0.0f;
 
     void Clean() {
-        this->blood = this->mud = this->snow = this->cold = 0.0f;
+        this->mud = this->snow = this->cold = 0.0f;
+        this->Blood(0.0f);
     }
+
+    void Blood(float value) {
+        for (auto& height : this->blood) {
+            std::fill(std::begin(height), std::end(height), value);
+        }
+
+        this->share = 0.0f;
+    }
+
+    // Where there is most of it.
+    float Blood() const {
+        float most = 0.0f;
+
+        for (const auto& height : this->blood) {
+            most = std::max(most, *std::max_element(std::begin(height), std::end(height)));
+        }
+
+        return most;
+    }
+
+    void Dry(float step) {
+        for (auto& height : this->blood) {
+            for (float& value : height) {
+                value = std::max(value - step, 0.0f);
+            }
+        }
+    }
+
+    // More of one kind, before it is added.
+    void Mix(float amount, uint32_t kind);
 };
 
 CVar* s_battleWear;
@@ -95,10 +130,58 @@ bool Dead(const CGUnit_C* unit) {
         || (Player(unit) && (static_cast<const CGPlayer_C*>(unit)->m_player->m_playerFlags & kGhost) != 0);
 }
 
-// Red blood or the dark blood of the undead. Green blood, the kind low violence settings show, stains nobody.
-bool Bleeds(CGUnit_C* unit) {
+// The stain a kind of blood leaves, when it is not red. UnitBlood.dbc: 1 red, 2 green (the undead, spiders), 3 dark (demons, much else), 4 blue (draenei).
+bool TintOf(uint32_t kind, C3Vector& tint) {
+    switch (kind) {
+        case 2:
+            tint = C3Vector(0.085f, 0.150f, 0.018f);
+            return true;
+        case 3:
+            tint = C3Vector(0.046f, 0.027f, 0.022f);
+            return true;
+        case 4:
+            tint = C3Vector(0.020f, 0.050f, 0.165f);
+            return true;
+        default:
+            return false;
+    }
+}
+
+void Wear::Mix(float amount, uint32_t kind) {
+    float mass = 0.0f;
+
+    for (const auto& height : this->blood) {
+        for (const float value : height) {
+            mass += value;
+        }
+    }
+
+    C3Vector tint;
+    const float other = mass * this->share + (TintOf(kind, tint) ? amount : 0.0f);
+
+    if (mass + amount <= 0.0f) {
+        return;
+    }
+
+    if (TintOf(kind, tint)) {
+        const float fresh = amount / other;
+        this->tint.x += (tint.x - this->tint.x) * fresh;
+        this->tint.y += (tint.y - this->tint.y) * fresh;
+        this->tint.z += (tint.z - this->tint.z) * fresh;
+    }
+
+    this->share = other / (mass + amount);
+}
+
+// Without blood that flies, all of it is red and the dark kind counts as such; green blood, the kind low violence
+// settings show, stains nobody then. With it every kind keeps its colour. 0: this one does not bleed.
+uint32_t BloodOf(CGUnit_C* unit) {
+    if (UnitBloodSpray::On()) {
+        return UnitBloodSpray::KindOf(unit);
+    }
+
     const UnitBloodRec* blood = unit->GetBloodRecord();
-    return blood && (blood->m_id == 1 || blood->m_id == 3);
+    return blood && (blood->m_id == 1 || blood->m_id == 3) ? 1 : 0;
 }
 
 // How strong the weather of one kind is, 0 to 1.
@@ -149,7 +232,7 @@ void Age(Wear& wear, CGUnit_C* unit, float seconds, const C3Vector& at) {
     const float depth = deep ? 1.0f : unit->m_swimDepth / tall;
 
     if (!(unit->m_unit->m_unitFieldFlags & kInCombat)) {
-        wear.blood = Towards(wear.blood, 0.0f, seconds / kBloodFades);
+        wear.Dry(seconds / kBloodFades);
         wear.mud = Towards(wear.mud, 0.0f, seconds / kMudFades);
     }
 
@@ -192,7 +275,7 @@ void Age(Wear& wear, CGUnit_C* unit, float seconds, const C3Vector& at) {
 
     // Water: over the waist it takes everything, about the feet only mud, and that slowly.
     if (depth >= 0.5f) {
-        wear.blood = Towards(wear.blood, 0.0f, seconds / kWashed);
+        wear.Dry(seconds / kWashed);
         wear.mud = Towards(wear.mud, 0.0f, seconds / kWashed);
         wear.snow = Towards(wear.snow, 0.0f, seconds / kWashed);
         wear.cold = 0.0f;
@@ -243,7 +326,7 @@ int32_t Script_QaWear(lua_State* L) {
             continue;
         }
 
-        entry.second.blood = Clamp01(static_cast<float>(lua_tonumber(L, 2)));
+        entry.second.Blood(Clamp01(static_cast<float>(lua_tonumber(L, 2))));
         entry.second.mud = Clamp01(static_cast<float>(lua_tonumber(L, 3)));
         entry.second.snow = Clamp01(static_cast<float>(lua_tonumber(L, 4)));
         entry.second.held = lua_toboolean(L, 5) != 0;
@@ -287,7 +370,7 @@ int32_t Script_QaWearInfo(lua_State* L) {
         World::QueryGroundType(unit->m_worldObject, &ground);
     }
 
-    const float values[] = {wear.blood, wear.mud, wear.snow, wear.shown, static_cast<float>(ground),
+    const float values[] = {wear.Blood(), wear.mud, wear.snow, wear.shown, static_cast<float>(ground),
         World::s_weather ? static_cast<float>(World::s_weather->GetType()) : 0.0f, World::s_weather ? World::s_weather->m_intensity : 0.0f,
         (unit->m_clientFlags & kInDeepWater) ? 1.0f : unit->m_swimDepth / std::max(unit->m_movementData.m_collisionHeight, 0.5f),
         wear.head ? 1.0f : 0.0f, wear.skull, wear.headZ, static_cast<float>(s_wear.size())};
@@ -297,6 +380,32 @@ int32_t Script_QaWearInfo(lua_State* L) {
     }
 
     return static_cast<int32_t>(std::size(values));
+}
+
+// MadosQAWearMarks(unit): the blood on the legs, the trunk and the head, each in front, left, behind and right; then how
+// much of it is not red, and the colour of that.
+int32_t Script_QaWearMarks(lua_State* L) {
+    CGUnit_C* unit = QaUnit(L);
+    const auto found = unit ? s_wear.find(unit->m_obj->m_guid.m_guid) : s_wear.end();
+
+    if (found == s_wear.end()) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    const Wear& wear = found->second;
+
+    for (const auto& height : wear.blood) {
+        for (const float value : height) {
+            lua_pushnumber(L, value);
+        }
+    }
+
+    lua_pushnumber(L, wear.share);
+    lua_pushnumber(L, wear.tint.x);
+    lua_pushnumber(L, wear.tint.y);
+    lua_pushnumber(L, wear.tint.z);
+    return 16;
 }
 #endif
 
@@ -314,6 +423,7 @@ void UnitBattleWear::RegisterScripts() {
     FrameScript_RegisterFunction("MadosQAWearEverybody", &Script_QaWearEverybody);
     FrameScript_RegisterFunction("MadosQAWearWeather", &Script_QaWearWeather);
     FrameScript_RegisterFunction("MadosQAWearInfo", &Script_QaWearInfo);
+    FrameScript_RegisterFunction("MadosQAWearMarks", &Script_QaWearMarks);
 #endif
 }
 
@@ -350,7 +460,7 @@ void UnitBattleWear::PreAnimate(CGUnit_C* unit) {
 
     // What fades goes on fading while nobody looks.
     if (away > 0.25f && !wear.held) {
-        wear.blood = Towards(wear.blood, 0.0f, away / kBloodFades);
+        wear.Dry(away / kBloodFades);
         wear.mud = Towards(wear.mud, 0.0f, away / kMudFades);
     }
 
@@ -405,7 +515,26 @@ void UnitBattleWear::PreAnimate(CGUnit_C* unit) {
         return static_cast<uint32_t>(Clamp01(value * much) * 255.0f + 0.5f);
     };
     M2BattleWear& drawn = model->m_battleWear;
-    drawn.m_amounts = byte(wear.blood) << 16 | byte(wear.mud) << 8 | byte(wear.snow);
+    const float blood = wear.Blood();
+    drawn.m_amounts = byte(blood) << 16 | byte(wear.mud) << 8 | byte(wear.snow);
+    drawn.m_tint = 0;
+
+    if (blood > 0.0f) {
+        const auto part = [blood](float value) {
+            return static_cast<uint32_t>(value / blood * 63.0f + 0.5f);
+        };
+        const auto colour = [](float value) {
+            return static_cast<uint32_t>(Clamp01(value) * 255.0f + 0.5f);
+        };
+
+        for (uint32_t i = 0; i < 3; i++) {
+            const float* height = wear.blood[i];
+            drawn.m_marks[i] = part(height[0]) << 18 | part(height[1]) << 12 | part(height[2]) << 6 | part(height[3]);
+        }
+
+        drawn.m_tint = colour(wear.share) << 24 | colour(wear.tint.x) << 16 | colour(wear.tint.y) << 8 | colour(wear.tint.z);
+    }
+
     drawn.m_seed = static_cast<uint32_t>((unit->m_obj->m_guid.m_guid * 0x9E3779B97F4A7C15ull) >> 58);
     drawn.m_skull = wear.skull;
     drawn.m_headX = wear.headX;
@@ -428,7 +557,9 @@ void UnitBattleWear::OnBlow(const WOWGUID& victimGuid, const WOWGUID& attackerGu
     CGUnit_C* victim = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(victimGuid, TYPEMASK_UNIT, __FILE__, __LINE__));
     CGUnit_C* attacker = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(attackerGuid, TYPEMASK_UNIT, __FILE__, __LINE__));
 
-    if (!victim || !attacker || victim == attacker || !Bleeds(victim)) {
+    const uint32_t kind = victim && attacker && victim != attacker ? BloodOf(victim) : 0;
+
+    if (!kind) {
         return;
     }
 
@@ -445,14 +576,81 @@ void UnitBattleWear::OnBlow(const WOWGUID& victimGuid, const WOWGUID& attackerGu
     const float part = health > 0.0f ? std::min(damage / health, 0.3f) : 0.05f;
     const float much = critical ? 1.4f : 1.0f;
 
-    const auto splash = [much](const WOWGUID& guid, float amount) {
+    const auto splash = [much, kind](const WOWGUID& guid, float amount) {
         const auto found = s_wear.find(guid.m_guid);
 
         if (found != s_wear.end() && !found->second.held) {
-            found->second.blood = Clamp01(found->second.blood + amount * much * (1.0f - 0.6f * found->second.blood));
+            found->second.Mix(12.0f * amount * much, kind);
+
+            for (auto& height : found->second.blood) {
+                for (float& value : height) {
+                    value = Clamp01(value + amount * much * (1.0f - 0.6f * value));
+                }
+            }
         }
     };
 
     splash(victimGuid, 0.025f + 0.9f * part);
     splash(attackerGuid, 0.012f + 0.5f * part);
+}
+
+bool UnitBattleWear::Shows() {
+    return Strength() > 0.0f;
+}
+
+void UnitBattleWear::OnDrop(CGUnit_C* unit, const C3Vector& at, float amount, uint32_t kind) {
+    const auto found = s_wear.find(unit->m_obj->m_guid.m_guid);
+
+    if (found == s_wear.end() || found->second.held || amount <= 0.0f) {
+        return;
+    }
+
+    Wear& wear = found->second;
+    const C3Vector feet = unit->GetPosition();
+    const float facing = unit->GetSmoothFacing();
+    const float x = at.x - feet.x, y = at.y - feet.y;
+    const float ahead = x * cosf(facing) + y * sinf(facing), left = y * cosf(facing) - x * sinf(facing);
+    const float round = ahead * ahead + left * left;
+    const float head = wear.headZ > 0.0f ? wear.headZ * unit->GetTrueScale() : unit->m_movementData.m_collisionHeight * 0.9f;
+    const float high = (at.z - feet.z) / std::max(head, 0.3f);
+
+    // As the shader has it (battle_wear_pattern.py).
+    const auto smooth = [](float from, float to, float value) {
+        const float t = Clamp01((value - from) / (to - from));
+        return t * t * (3.0f - 2.0f * t);
+    };
+    const float above = smooth(0.34f, 0.60f, high), top = smooth(0.76f, 0.98f, high);
+    const float heights[3] = {(1.0f - above) * (1.0f - top), above * (1.0f - top), top};
+    float sides[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+
+    if (round > 0.0001f) {
+        sides[0] = ahead > 0.0f ? ahead * ahead / round : 0.0f;
+        sides[1] = left > 0.0f ? left * left / round : 0.0f;
+        sides[2] = ahead > 0.0f ? 0.0f : ahead * ahead / round;
+        sides[3] = left > 0.0f ? 0.0f : left * left / round;
+    }
+
+    // A mark that shows, however little there is about it: the pattern has none below this. It has least on the legs.
+    static const float marks[3] = {0.50f, 0.36f, 0.36f};
+    float next[3][4];
+    float added = 0.0f;
+
+    for (uint32_t h = 0; h < 3; h++) {
+        for (uint32_t s = 0; s < 4; s++) {
+            // The arms, at the sides, get some of what comes from the front.
+            const float here = heights[h] * std::min(sides[s] + 0.3f * (sides[(s + 1) & 3] + sides[(s + 3) & 3]), 1.0f);
+            float value = wear.blood[h][s];
+
+            if (here > 0.02f) {
+                value = std::max(value, marks[h] * std::min(1.2f * here, 1.0f));
+                value = Clamp01(value + amount * here * (1.0f - 0.6f * value));
+            }
+
+            next[h][s] = value;
+            added += value - wear.blood[h][s];
+        }
+    }
+
+    wear.Mix(added, kind);
+    std::copy(&next[0][0], &next[0][0] + 12, &wear.blood[0][0]);
 }
