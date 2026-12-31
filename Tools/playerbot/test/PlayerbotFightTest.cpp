@@ -161,6 +161,18 @@ struct Files : PlayerbotData::Source {
 struct Body { float x, y, facing; bool runs; float stray; };
 struct Record { int fights = 0, casts = 0, swings = 0, shots = 0, falls = 0, kicks = 0; double hurt = 0, heal = 0, alive = 0, idle = 0, runs = 0, mana = 0; std::map<std::string, int> spells; std::map<std::string, int> refused; };
 
+#include "WoW/Source/Playerbot/Data/PlayerbotBuilds.inl"
+
+// The talents of a build, to come in with as a player's character does.
+std::vector<int32_t> TalentsOf(int classID, int tree) {
+    for (int const* at = BUILDS; at[0]; at += 4 + at[2] + at[3]) {
+        if (at[0] == classID && at[1] == tree) {
+            return std::vector<int32_t>(at + 4, at + 4 + at[2]);
+        }
+    }
+    return {};
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { return 2; }
     SetUnhandledExceptionFilter(Crash);
@@ -171,21 +183,31 @@ int main(int argc, char** argv) {
     std::map<std::string, Record> records;
     static const int CLASSES[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
     static const char* const NAMES[12] = {"", "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "", "Shaman", "Mage", "Warlock", "", "Druid"};
-    int next = 0, finished = 0;
+    int next = 0, finished = 0, wrong = 0, fallen = 0;
+    float lowest = 1.0f;
+    const bool own = getenv("OWN_TALENTS") != nullptr;      // everybody plays given talents, with another tree said on purpose
+    const bool endless = getenv("ENDLESS") != nullptr;      // nobody dies or runs dry
     double length = 0;
 
     for (int fight = 0; fight < fights; fight++) {
-        Begin(&files, 1000 + fight);
+        Begin(&files, 1000 + fight, endless);
         srand(fight);
         std::vector<Body> bodies(side * 2);
         std::vector<std::string> who(side * 2);
+        std::vector<bool> manaUser(side * 2);
         for (int i = 0; i < side * 2; i++) {
             const int which = next++ * 7 % 27, classID = CLASSES[which / 3], tree = which % 3;
             const Arms arms = classID == 4 || (classID == 1 && tree == 1) || (classID == 7 && tree == 1) ? ARMS_PAIR : classID == 1 && tree == 2 || (classID == 2 && tree < 2) || (classID == 7 && tree != 1) ? ARMS_SHIELD : classID == 1 || classID == 2 || classID == 3 ? ARMS_TWO : ARMS_STAFF;
             Join(i, i % 2, classID, classID == 11 ? (i % 2 ? 6 : 4) : i % 2 ? 2 : 1, tree, arms, classID == 3 ? SHOT_BOW : classID == 5 || classID == 8 || classID == 9 ? SHOT_WAND : SHOT_NONE, 0.8f);
+            if (own) {
+                const std::string meant = TreeOf(i);
+                Join(i, i % 2, classID, classID == 11 ? (i % 2 ? 6 : 4) : i % 2 ? 2 : 1, (tree + 1) % 3, arms, classID == 3 ? SHOT_BOW : classID == 5 || classID == 8 || classID == 9 ? SHOT_WAND : SHOT_NONE, 0.8f, TalentsOf(classID, tree));
+                if (meant != TreeOf(i)) { printf("WRONG TREE class %d: %s, not %s\n", classID, TreeOf(i), meant.c_str()); wrong++; }
+            }
             bodies[i] = {i % 2 ? 32.0f : -32.0f, (i / 2 - side / 2) * 4.0f, i % 2 ? 3.14f : 0.0f, false, 0.0f};
             who[i] = std::string(NAMES[classID]) + " " + TreeOf(i);
             records[who[i]].fights++;
+            manaUser[i] = classID != 1 && classID != 4 && classID != 11;
             Place(i, bodies[i].x, bodies[i].y, 0.0f, bodies[i].facing, false);
         }
         Prepare();
@@ -207,7 +229,7 @@ int main(int argc, char** argv) {
                     case KIND_SHOOT: r.shots++; last[e.who] = time; break;
                     case KIND_HURT: if (e.other >= 0) { records[who[e.other]].hurt += e.amount; } break;
                     case KIND_HEAL: if (e.other >= 0) { records[who[e.other]].heal += e.amount; } break;
-                    case KIND_FALL: r.falls++; break;
+                    case KIND_FALL: r.falls++; fallen++; break;
                     case KIND_STOP: r.kicks += e.amount == 0.0f; break;
                     case KIND_LEAP: bodies[e.who].x = e.to[0]; bodies[e.who].y = e.to[1]; break;
                     default: break;
@@ -224,6 +246,7 @@ int main(int argc, char** argv) {
                 r.alive += 0.05;
                 r.idle += time - last[i] > 4.0 && !state.helpless && !state.afraid ? 0.05 : 0.0;
                 r.mana += 0.05 * state.power;
+                lowest = std::min(lowest, manaUser[i] ? state.power : 1.0f);
                 const std::string thought = Thought(i);
                 const size_t no = thought.find("refused: ");
                 if (no != std::string::npos) { r.refused[thought]++; }
@@ -272,7 +295,8 @@ int main(int argc, char** argv) {
 
     End();
     printf("%d fights, %d decided, %.0f s each\n%-24s %3s %6s %6s %5s %5s %6s %6s %5s %5s %5s %5s\n", fights, finished, length / fights, "", "n", "dps", "hps", "cast", "blows", "runs%", "idle%", "pow%", "stop", "fall", "live");
-    bool good = true;
+    bool good = !wrong && !(endless && (fallen || lowest < 0.5f));
+    printf("%s: %d fell, least mana %.0f%%\n", endless ? "endless" : "mortal", fallen, lowest * 100);
     for (auto const& [name, r] : records) {
         const double minutes = r.alive / 60;
         const bool bad = r.idle > r.alive * 0.35 || r.hurt + r.heal < r.alive * 30 || (r.casts < minutes * 6);

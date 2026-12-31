@@ -51,6 +51,12 @@ namespace CharacterFightScene {
     void Show(CM2Model* on, int32_t kit, float seconds, int32_t key = 0);
     void Hide(CM2Model* on, int32_t key);
 
+    // Lets what is there with a key go on for some seconds more, without beginning anew; false if there is nothing.
+    bool Prolong(CM2Model* on, int32_t key, float seconds);
+
+    // How many states have gone from their beginning into their hold so far, for the self-test.
+    int32_t Held();
+
     // Takes everything off it that is on it now.
     void Hide(CM2Model* on);
     void Idle(float elapsed);

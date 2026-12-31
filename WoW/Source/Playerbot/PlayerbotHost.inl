@@ -10,6 +10,7 @@ MotionMaster s_motion;
 std::unique_ptr<Player> s_players[PlayerbotFight::MOST];
 std::vector<std::unique_ptr<Pet>> s_pets;
 std::vector<std::unique_ptr<TalentEntry>> s_talents;
+std::unordered_set<uint32> s_talentRanks;       // the spells of all of them
 std::unordered_map<uint32, std::unique_ptr<SpellInfo>> s_spells;
 std::unordered_map<uint32, std::vector<uint32> const*> s_chainOf;
 std::vector<std::unique_ptr<std::vector<uint32>>> s_chains;

@@ -26,6 +26,8 @@ namespace CharacterFightGround {
 
     // The walkable point nearest to one, on the way from it to the middle.
     C2Vector Reachable(const C2Vector& at);
+
+    // Whether one can walk straight from a point to another: on ground all the way, and through nothing.
     bool Straight(const C2Vector& from, const C2Vector& to);
 
     // The corners of the way there, the end last; empty if there is none.

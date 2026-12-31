@@ -16,11 +16,14 @@ constexpr float DEEPEST = 6.0f;             // below the middle: nobody runs dow
 constexpr float WAIST = 0.9f;
 constexpr uint32_t WALLS = 0x100171;
 constexpr int32_t AROUND[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+constexpr int32_t BACK[4] = {1, 0, 3, 2};
 
 C3Vector s_middle;
 std::array<float, CELLS> s_height;
 std::array<bool, CELLS> s_walkable;
 std::array<bool, CELLS> s_edge;             // next to where one cannot go
+std::array<uint8_t, CELLS> s_ways;          // the first four of AROUND, a bit for each that is free: a thin wall can stand
+                                            // between two cells that can both be reached
 std::vector<int32_t> s_open;                // in the order they were found
 size_t s_looked;
 
@@ -46,26 +49,46 @@ void Open(int32_t cell, float height) {
     s_open.push_back(cell);
 }
 
+// From a cell to one of the eight around it. Across a corner only if it is free both ways round.
+bool Free(int32_t cell, int32_t way) {
+    if (way < 4) {
+        return s_ways[cell] & 1u << way;
+    }
+
+    const int32_t x = AROUND[way][0] > 0 ? 0 : 1;
+    const int32_t y = AROUND[way][1] > 0 ? 2 : 3;
+    return Free(cell, x) && Free(cell, y) && Free(Neighbour(cell, x), y) && Free(Neighbour(cell, y), x);
+}
+
 void LookFrom(int32_t cell) {
     const C2Vector from = PointOf(cell);
 
     for (int32_t way = 0; way < 4; way++) {
         const int32_t next = Neighbour(cell, way);
 
-        if (next < 0 || s_walkable[next]) {
+        if (next < 0 || Free(cell, way)) {
             continue;
         }
 
         const C2Vector to = PointOf(next);
         const float height = s_height[cell];
-        float ground;
+        float ground = s_height[next];
 
-        if (!CharacterFightMap::Ground(to.x, to.y, height + 1.8f, height - 2.0f, ground) || std::fabs(ground - height) > STEP_UP || ground < s_middle.z - DEEPEST) {
+        if (!s_walkable[next] && !CharacterFightMap::Ground(to.x, to.y, height + 1.8f, height - 2.0f, ground)) {
+            continue;
+        }
+
+        if (std::fabs(ground - height) > STEP_UP || ground < s_middle.z - DEEPEST) {
             continue;
         }
 
         if (CharacterFightMap::Reach(C3Vector(from.x, from.y, height + WAIST), C3Vector(to.x, to.y, ground + WAIST), WALLS) >= 1.0f) {
-            Open(next, ground);
+            s_ways[cell] |= 1u << way;
+            s_ways[next] |= 1u << BACK[way];
+
+            if (!s_walkable[next]) {
+                Open(next, ground);
+            }
         }
     }
 }
@@ -76,6 +99,7 @@ void CharacterFightGround::Start(const C3Vector& middle) {
     s_middle = middle;
     s_walkable.fill(false);
     s_edge.fill(false);
+    s_ways.fill(0);
     s_open.clear();
     s_looked = 0;
 
@@ -109,7 +133,7 @@ bool CharacterFightGround::Look(uint32_t milliseconds) {
     for (int32_t cell : s_open) {
         for (int32_t way = 0; way < 8; way++) {
             const int32_t next = Neighbour(cell, way);
-            s_edge[cell] = s_edge[cell] || next < 0 || !s_walkable[next];
+            s_edge[cell] = s_edge[cell] || next < 0 || !s_walkable[next] || (way < 4 && !Free(cell, way));
         }
     }
 
@@ -161,13 +185,30 @@ C2Vector CharacterFightGround::Reachable(const C2Vector& at) {
 bool CharacterFightGround::Straight(const C2Vector& from, const C2Vector& to) {
     const float length = std::hypot(to.x - from.x, to.y - from.y);
     const int32_t steps = static_cast<int32_t>(length / (CELL * 0.5f)) + 1;
+    int32_t before = CellOf(from);
 
     for (int32_t i = 1; i <= steps; i++) {
         const float part = static_cast<float>(i) / steps;
+        const int32_t cell = CellOf(C2Vector(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part));
 
-        if (!Walkable(C2Vector(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part))) {
+        if (cell < 0 || !s_walkable[cell]) {
             return false;
         }
+
+        // Someone pushed a little off the ground may come back from there.
+        if (cell != before && before >= 0 && s_walkable[before]) {
+            bool free = false;
+
+            for (int32_t way = 0; way < 8; way++) {
+                free = free || (Neighbour(before, way) == cell && Free(before, way));
+            }
+
+            if (!free) {
+                return false;
+            }
+        }
+
+        before = cell;
     }
 
     return true;
@@ -215,8 +256,7 @@ void CharacterFightGround::Way(const C2Vector& from, const C2Vector& to, std::ve
                 continue;
             }
 
-            // No cutting of corners.
-            if (way >= 4 && (!s_walkable[cell + AROUND[way][0] * SIDE] || !s_walkable[cell + AROUND[way][1]])) {
+            if (s_walkable[other] && !Free(cell, way)) {
                 continue;
             }
 

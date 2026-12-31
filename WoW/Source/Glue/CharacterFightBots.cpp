@@ -167,7 +167,7 @@ public:
         for (float way = 0.5f; way <= distance; way += 0.5f) {
             const C2Vector at(from[0] + std::cos(facing) * way, from[1] + std::sin(facing) * way);
 
-            if (!CharacterFightGround::Walkable(at)) {
+            if (!CharacterFightGround::Straight(C2Vector(to[0], to[1]), at)) {
                 break;
             }
 
