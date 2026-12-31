@@ -71,6 +71,7 @@ constexpr float START_PATIENCE = 6.0f;
 constexpr float LIST_PATIENCE = 3.0f;       // for the character list, then the others begin alone
 constexpr int32_t START_FIGHTERS = 5;
 constexpr int32_t ARROW = 2512;
+constexpr int32_t BULLET = 2516;
 
 constexpr float FOV = 1.35f;
 constexpr float CAMERA_DISTANCE = 8.0f;
@@ -664,12 +665,12 @@ void Hurt(int32_t slot, int32_t by, float power) {
     }
 }
 
-// An arrow for a bow, a bullet for a gun; both are made of what the quiver holds.
+// An arrow for a bow and a crossbow, a bullet for a gun; both are made of what the quiver holds.
 CM2Model* Ammunition(const Fighter& fighter) {
-    const ItemRec* item = g_itemDB.GetRecord(ARROW);
+    const ItemRec* item = g_itemDB.GetRecord(fighter.body.bullets ? BULLET : ARROW);
     ItemDisplayInfoRec display;
 
-    if (!item || fighter.body.hold != HOLD_BOW || !g_itemDisplayInfoDB.GetRecord(item->m_displayInfoID, &display)) {
+    if (!item || !Shoots(fighter) || !g_itemDisplayInfoDB.GetRecord(item->m_displayInfoID, &display)) {
         return nullptr;
     }
 

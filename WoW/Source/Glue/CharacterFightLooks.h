@@ -17,6 +17,7 @@ namespace CharacterFightLooks {
         CCharacterComponent* component;
         CharacterFightScene::Thing thing;
         Hold hold;
+        bool bullets;           // a gun, not a crossbow, which is held like one
         float scale;
         float radius;
         float height;

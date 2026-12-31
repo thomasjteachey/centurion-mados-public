@@ -126,6 +126,14 @@ bool ShootsWith(const CHARACTER_INFO& info) {
         && (info.m_inventoryItemType[INVSLOT_RANGED] == INVTYPE_RANGED || info.m_inventoryItemType[INVSLOT_RANGED] == INVTYPE_RANGEDRIGHT);
 }
 
+// The list tells a gun from a crossbow only by its looks.
+bool LoadsBullets(const CHARACTER_INFO& info) {
+    ItemDisplayInfoRec display;
+    return ShootsWith(info) && info.m_inventoryItemType[INVSLOT_RANGED] == INVTYPE_RANGEDRIGHT
+        && g_itemDisplayInfoDB.GetRecord(info.m_inventoryItemDisplayID[INVSLOT_RANGED], &display)
+        && !SStrStrI(display.m_modelName[0], "crossbow");
+}
+
 CharacterFightLooks::Hold HoldOf(const CHARACTER_INFO& info) {
     using namespace CharacterFightLooks;
 
@@ -342,6 +350,7 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     Dress(body.component, info);
     Measure(body, info);
     body.hold = HoldOf(info);
+    body.bullets = LoadsBullets(info);
     body.tabard = !invented && WearsGuildTabard(info);
 
     if (body.tabard) {
