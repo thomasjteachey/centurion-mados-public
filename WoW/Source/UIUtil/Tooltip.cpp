@@ -1825,9 +1825,10 @@ int32_t CGTooltip::SetUnit(const WOWGUID& guid, int32_t showHealth, const WOWGUI
         uint32_t monster = (unit->m_obj->m_type & TYPEMASK_PLAYER) || unit->m_unit->m_unitFieldPetnumber ? 0 : unit->m_unit->m_unitFieldPetNameTimestamp;
 
         if (RolledGear::MonsterRarity(monster) != RolledGear::WHITE) {
-            uint32_t shade = RolledGear::Color(RolledGear::MonsterRarity(monster));
-            const CImVector& monsterColor = *reinterpret_cast<const CImVector*>(&shade);
-            this->AddLine(title, nullptr, monsterColor, monsterColor, 0);
+            // In the text itself: the interface colors this line by reaction afterwards.
+            char shaded[1024 + 16];
+            SStrPrintf(shaded, sizeof(shaded), "|c%08x%s|r", RolledGear::Color(RolledGear::MonsterRarity(monster)), title);
+            this->AddLine(shaded, nullptr, titleColor, titleColor, 0);
 
             for (uint32_t i = 0; i < 4; i++) {
                 if (uint8_t mod = RolledGear::MonsterModAt(monster, i)) {
