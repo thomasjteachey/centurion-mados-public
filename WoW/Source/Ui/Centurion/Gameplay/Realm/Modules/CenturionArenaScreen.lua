@@ -1,5 +1,5 @@
 -- The screen over the Gurubashi Arena: a small bar that says what is on while you are near it, and the window where a
--- video is queued for gold. The screen, the player and the talk with the realm are in the client
+-- video is queued for gold, by those who talk to the goblin beside the arena master. The screen, the player and the talk with the realm are in the client
 -- (WorldClient/ArenaScreen.cpp); a realm without a screen shows none of this.
 
 local ROWS, ROW = 8, 18
@@ -7,6 +7,7 @@ local ASK_AFTER = 0.4           -- seconds after the last letter typed
 local LOOK_EVERY = 0.2
 
 local REFUSED = {
+    npc = "Talk to Flicks Reelspinner beside the arena master to queue a video.",
     far = "You are too far from the arena screen.",
     muted = "You can't queue videos while you are muted.",
     full = "The queue is full. Try again when a video is over.",
@@ -43,6 +44,19 @@ local function Error(text)
 end
 
 -- ------------------------------------------------------------------ the window
+
+-- Without the goblin the window only tells what is on.
+local function UpdateTalk()
+    local talking = select(5, CenturionArenaScreen_GetState())
+    if talking == window.talking then return end
+    window.talking = talking
+    for _, part in ipairs(window.asking) do
+        if talking then part:Show() else part:Hide() end
+    end
+    if talking then window.where:Hide() else window.where:Show() end
+    window.address:SetText("")
+    if talking then window.address:SetFocus() end
+end
 
 local function UpdatePrice()
     local _, count = CenturionArenaScreen_GetState()
@@ -151,7 +165,8 @@ local function MakeWindow()
     title:SetText("Arena Screen")
     CreateFrame("Button", nil, window, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
 
-    Text(window, "GameFontNormal", "LEFT", 400, "TOPLEFT", 24, -34):SetText("Address of a YouTube video")
+    local label = Text(window, "GameFontNormal", "LEFT", 400, "TOPLEFT", 24, -34)
+    label:SetText("Address of a YouTube video")
     window.address = CreateFrame("EditBox", "CenturionArenaScreenFrameAddress", window, "InputBoxTemplate")
     window.address:SetWidth(400)
     window.address:SetHeight(20)
@@ -173,6 +188,11 @@ local function MakeWindow()
     window.queue:SetPoint("TOPRIGHT", -26, -94)
     window.queue:SetText("Queue it")
     window.queue:SetScript("OnClick", Queue)
+    window.asking = { label, window.address, window.result, window.note, window.queue }
+    window.where = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    window.where:SetPoint("TOP", 0, -64)
+    window.where:SetWidth(380)
+    window.where:SetText("Want to show everybody a video? Talk to |cffffd100Flicks Reelspinner|r beside the arena master.")
 
     Text(window, "GameFontNormal", "LEFT", 200, "TOPLEFT", 24, -130):SetText("On the screen")
     window.scroll = CreateFrame("ScrollFrame", "CenturionArenaScreenFrameScroll", window, "FauxScrollFrameTemplate")
@@ -222,6 +242,8 @@ local function MakeWindow()
         window.show:SetChecked(GetCVar("arenaScreen") ~= "0")
         window.volume:SetValue(tonumber(GetCVar("arenaScreenVolume")) or 0.5)
         window.count = nil
+        window.talking = nil
+        UpdateTalk()
         UpdatePrice()
     end)
     window:SetScript("OnHide", function() PlaySound("igCharacterInfoClose") end)
@@ -236,6 +258,7 @@ local function MakeWindow()
         self.look = (self.look or 0) - elapsed
         if self.look > 0 then return end
         self.look = LOOK_EVERY
+        UpdateTalk()
         local code, what, seconds, title = CenturionArenaScreen_TakeAnswer()
         if code and code == self.asked then
             self.asked = nil
@@ -255,12 +278,16 @@ local function MakeWindow()
     end)
 end
 
+local function Open()
+    if not window then MakeWindow() end
+    if window:IsShown() then UpdateTalk() else window:Show() end
+end
+
 local function Toggle()
     if window and window:IsShown() then
         window:Hide()
     elseif CenturionArenaScreen_GetState() then
-        if not window then MakeWindow() end
-        window:Show()
+        Open()
     else
         Error("The arena screen hangs over the Gurubashi Arena in Stranglethorn Vale.")
     end
@@ -300,7 +327,7 @@ local function MakeBar()
         self:SetBackdropBorderColor(1, 0.82, 0)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:SetText("Arena Screen", 1, 1, 1)
-        GameTooltip:AddLine("Click to queue a YouTube video for everybody here, to see what comes next, or to change the volume.", nil, nil, nil, 1)
+        GameTooltip:AddLine("Click to see what comes next or to change the volume. Flicks Reelspinner, beside the arena master, puts videos on for gold.", nil, nil, nil, 1)
         GameTooltip:Show()
     end)
     bar:SetScript("OnLeave", function(self)
@@ -321,7 +348,7 @@ local function UpdateBar()
     local seconds, title, who = CenturionArenaScreen_GetItem(1)
     if not seconds then
         bar.title:SetText("Arena Screen")
-        bar.line:SetText("Nothing is on. Click to queue a video.")
+        bar.line:SetText("Nothing is on. Talk to Flicks Reelspinner.")
         return
     end
     bar.title:SetText(title)
@@ -344,6 +371,10 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:SetScript("OnEvent", function(_, _, prefix, message, channel, sender)
     if prefix ~= "CCGAME" or channel ~= "WHISPER" or sender ~= UnitName("player") then return end
+    if message == "SCREEN:OPEN" then
+        Open()
+        return
+    end
     local why = message:match("^SCREEN:NO:(%a+)$")
     if why then
         Error(REFUSED[why] or REFUSED.video)

@@ -43,7 +43,9 @@ constexpr int32_t kEarly = 1000;            // a video is loaded this long befor
 constexpr uint32_t kKeepBrowser = 60000;    // after the last use
 constexpr float kLean = 0.12f;              // how much the sides look down, yards a yard
 constexpr float kFrame = 0.7f;              // the frame around the picture
+constexpr uint32_t kBright = 0xA0A0A0;      // of the picture: the full screen glow adds the rest
 constexpr float kRim = 0.18f;               // the gold line in it
+constexpr float kTalk = 8.0f;                // from where the realm's goblin was spoken to; then the talk is over
 constexpr float kLoudTo = 0.35f;            // of the way to where it cannot be heard any more
 
 struct Item {
@@ -77,6 +79,8 @@ int32_t s_volume = -1;
 Texture s_video;
 Texture s_card;
 bool s_videoShows;          // it has a picture of the item that is on
+C3Vector s_talkedAt;
+bool s_talking;             // to the goblin who puts the videos on
 CVar* s_show;
 CVar* s_loudness;
 
@@ -300,7 +304,7 @@ void Build(Builder& box, Builder& pictures) {
         const float bottom = out + low * kLean;
         box.Quad({ at(-top, high, 0.0f), at(top, high, 0.0f), at(-bottom, low, 0.0f), at(bottom, low, 0.0f) }, false, 0x2A2019);
         rect(box, s_width * 0.5f + kRim, -kRim, height + kRim, 0.06f, false, 0xB08A3C);
-        rect(pictures, s_width * 0.5f, 0.0f, height, 0.12f, true, 0xFFFFFF);
+        rect(pictures, s_width * 0.5f, 0.0f, height, 0.12f, true, kBright);
         corners[0][side] = at(-top, high, 0.0f);
         corners[1][side] = at(-bottom, low, 0.0f);
     }
@@ -396,6 +400,7 @@ void Draw() {
 void Forget() {
     StopVideo();
     s_known = false;
+    s_talking = false;
     s_items.clear();
     s_coming.clear();
     s_expected = 0;
@@ -465,14 +470,20 @@ const char* StateName() {
     }
 }
 
-// CenturionArenaScreen_GetState() -> near enough to see it, videos in the queue, seconds the first has been on, what the player does.
+// CenturionArenaScreen_GetState() -> near enough to see it, videos in the queue, seconds the first has been on, what the player does,
+// whether one still stands with the goblin who puts them on.
 int32_t Script_GetState(lua_State* L) {
     const CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     lua_pushboolean(L, s_known && player && DistanceTo(player->GetPosition()) <= s_seenFrom);
     lua_pushnumber(L, static_cast<double>(s_items.size()));
     lua_pushnumber(L, s_items.empty() ? 0.0 : Elapsed() / 1000.0);
     lua_pushstring(L, StateName());
-    return 4;
+    if (s_talking) {
+        const C3Vector away = player ? player->GetPosition() - s_talkedAt : C3Vector();
+        s_talking = player && away.x * away.x + away.y * away.y + away.z * away.z < kTalk * kTalk;
+    }
+    lua_pushboolean(L, s_talking);
+    return 5;
 }
 
 // CenturionArenaScreen_GetRules() -> longest video in seconds, most videos, copper base, copper a minute, percent more for each in front.
@@ -591,6 +602,12 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
         List(text + 5);
     } else if (!strncmp(text, "ITEM:", 5)) {
         AddItem(text + 5);
+    } else if (!strcmp(text, "OPEN")) {
+        if (const CGPlayer_C* player = ClntObjMgrGetActivePlayerObj()) {
+            s_talkedAt = player->GetPosition();
+            s_talking = s_known;
+        }
+        return false;       // the window opens
     } else if (!strcmp(text, "OFF")) {
         Forget();
         s_nextHello = FrameTime::s_curTimeMs + kAskEvery;
