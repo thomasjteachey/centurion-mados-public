@@ -90,6 +90,8 @@ constexpr uint32_t LOGIN_FIRST = 600;       // milliseconds the login screen has
 constexpr uint32_t LOGIN_PATIENCE = 4000;
 constexpr int32_t ARROW = 2512;
 constexpr int32_t BULLET = 2516;
+constexpr uint32_t RELEASE = 0x52574224;    // $BWR, in the animations of a shot: the moment it leaves the weapon
+constexpr float DRAW = 0.7f;                // seconds: when that moment does not come
 constexpr uint32_t TORSO = 4;               // the bone the upper body hangs on
 
 constexpr float FOV = 1.35f;
@@ -146,6 +148,8 @@ struct Missile {
     int32_t target;
     float left;                             // seconds until it is there
     float patience;                         // how long it waits for its model
+    int32_t from;
+    float draw;                             // at most until the weapon lets it go, 0 = it has
 };
 
 Fighter s_fighters[FIGHTERS];
@@ -275,7 +279,7 @@ C3Vector Chest(const Fighter& fighter) {
 }
 
 bool Shoots(const Fighter& fighter) {
-    return fighter.body.hold == HOLD_BOW || fighter.body.hold == HOLD_GUN;
+    return fighter.body.shoots != HOLD_FISTS;
 }
 
 CM2Model* Model(const Fighter& fighter) {
@@ -703,6 +707,10 @@ void ComeIn(int32_t slot, bool first) {
         s_quiver[fighter.body.bullets] = Ammunition(fighter);
     }
 
+    if (Shoots(fighter)) {
+        fighter.body.thing.model->SetEventCallback(reinterpret_cast<void*>(&Released), static_cast<uint64_t>(slot));
+    }
+
     const int32_t team = TeamOf(slot);
     const int32_t number = slot % TEAM_MOST;
     const int32_t classID = fighter.info.m_classID;
@@ -815,6 +823,40 @@ CM2Model* Ammunition(const Fighter& fighter) {
     return CCharacterComponent::MakeAmmoModel(fighter.body.thing.model, &display, INVTYPE_AMMO);
 }
 
+// Where a shot leaves the weapon. Not the chest: from behind, the body would hide it.
+C3Vector Muzzle(const Fighter& fighter) {
+    C3Vector chest = Chest(fighter);
+    CM2Model* model = Model(fighter);
+
+    if (Shoots(fighter) && !fighter.turned && model->IsLoaded(0, 0)) {
+        const bool bow = fighter.body.shoots == HOLD_BOW;
+
+        for (const uint32_t place : {bow ? 35u : 36u, bow ? 2u : 1u}) {
+            if (model->HasAttachment(place)) {
+                const C44Matrix held = model->GetAttachmentWorldTransform(place);
+                const C3Vector at(held.d0, held.d1, held.d2);
+
+                if ((at - chest).SquaredMag() < 9.0f) {
+                    return C3Vector(at.x + std::cos(fighter.facing) * 0.3f, at.y + std::sin(fighter.facing) * 0.3f, at.z);
+                }
+            }
+        }
+    }
+
+    chest.x += std::cos(fighter.facing) * 0.8f;
+    chest.y += std::sin(fighter.facing) * 0.8f;
+    return chest;
+}
+
+// The bow is drawn first, and only then the arrow flies.
+void Released(CM2Model*, uint32_t, uint32_t event, uint32_t, const C3Vector*, uint32_t, uint64_t slot) {
+    for (Missile& missile : s_missiles) {
+        if (event == RELEASE && missile.draw > 0.0f && missile.from == static_cast<int32_t>(slot)) {
+            missile.draw = 0.0001f;
+        }
+    }
+}
+
 // Something flies to somebody and is there in some seconds.
 void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
     const Fighter& fighter = s_fighters[from];
@@ -833,22 +875,9 @@ void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
     Missile missile = {};
     missile.thing = spell.missile ? CharacterFightScene::Add(spell.missile) : CharacterFightScene::Thing{Ammunition(fighter), nullptr};
     missile.scale = spell.missile ? spell.missileScale : 1.0f;
-    missile.at = Chest(fighter);
-    float ahead = 0.8f;
-
-    // Out of the weapon, not out of the chest: from behind, the body would hide it.
-    if (const uint32_t hand = fighter.body.hold == HOLD_BOW ? 2 : 1; Shoots(fighter) && !fighter.turned && Model(fighter)->IsLoaded(0, 0) && Model(fighter)->HasAttachment(hand)) {
-        const C44Matrix held = Model(fighter)->GetAttachmentWorldTransform(hand);
-        const C3Vector at(held.d0, held.d1, held.d2);
-
-        if ((at - missile.at).SquaredMag() < 9.0f) {
-            missile.at = at;
-            ahead = 0.5f;
-        }
-    }
-
-    missile.at.x += std::cos(fighter.facing) * ahead;
-    missile.at.y += std::sin(fighter.facing) * ahead;
+    missile.at = Muzzle(fighter);
+    missile.from = from;
+    missile.draw = Shoots(fighter) && CharacterFightBots::IsShot(spellID) ? DRAW : 0.0f;
     missile.target = target;
     missile.left = seconds;
     missile.patience = 0.6f;
@@ -871,6 +900,16 @@ void Fly(float elapsed) {
             missile.patience -= elapsed;
             s_tally.late += missile.patience <= 0.0f;
             continue;
+        }
+
+        if (missile.draw > 0.0f) {
+            missile.draw = std::max(0.0f, missile.draw - elapsed);
+
+            if (missile.draw > 0.0f && InField(missile.target)) {
+                continue;
+            }
+
+            missile.at = InField(missile.from) ? Muzzle(s_fighters[missile.from]) : missile.at;
         }
 
         const float part = elapsed / std::max(0.001f, missile.left);
@@ -939,6 +978,14 @@ void Happen(const PlayerbotFight::Event& event) {
 
     Fighter& fighter = s_fighters[event.who];
     const int32_t other = event.other != event.who && InField(event.other) ? event.other : -1;
+
+    if (Shoots(fighter) && !fighter.turned) {
+        if (event.kind == PlayerbotFight::KIND_SWING || (event.kind == PlayerbotFight::KIND_GO && CharacterFightBots::IsBlow(event.spell))) {
+            CharacterFightLooks::Draw(fighter.body, fighter.info, true);
+        } else if (event.kind == PlayerbotFight::KIND_SHOOT || ((event.kind == PlayerbotFight::KIND_CAST || event.kind == PlayerbotFight::KIND_GO) && CharacterFightBots::IsShot(event.spell))) {
+            CharacterFightLooks::Draw(fighter.body, fighter.info, false);
+        }
+    }
 
     switch (event.kind) {
         case PlayerbotFight::KIND_CAST: {

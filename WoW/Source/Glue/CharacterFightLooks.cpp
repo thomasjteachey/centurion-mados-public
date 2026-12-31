@@ -134,10 +134,10 @@ bool LoadsBullets(const CHARACTER_INFO& info) {
         && !SStrStrI(display.m_modelName[0], "crossbow");
 }
 
-CharacterFightLooks::Hold HoldOf(const CHARACTER_INFO& info) {
+CharacterFightLooks::Hold HoldOf(const CHARACTER_INFO& info, bool shoots) {
     using namespace CharacterFightLooks;
 
-    if (ShootsWith(info)) {
+    if (shoots) {
         return info.m_inventoryItemType[INVSLOT_RANGED] == INVTYPE_RANGED ? HOLD_BOW : HOLD_GUN;
     }
 
@@ -154,16 +154,32 @@ CharacterFightLooks::Hold HoldOf(const CHARACTER_INFO& info) {
     return info.m_inventoryItemDisplayID[INVSLOT_OFFHAND] && IsWeapon(info.m_inventoryItemType[INVSLOT_OFFHAND]) ? HOLD_PAIR : HOLD_ONE;
 }
 
+// The bow, or what is held in the two hands.
+void Arm(CM2Model* model, const CHARACTER_INFO& info, bool shoots) {
+    for (const int32_t slot : {INVSLOT_MAINHAND, INVSLOT_OFFHAND, INVSLOT_RANGED}) {
+        const int32_t displayID = info.m_inventoryItemDisplayID[slot];
+        ItemDisplayInfoRec display;
+
+        if ((slot == INVSLOT_RANGED) != shoots || !displayID || !g_itemDisplayInfoDB.GetRecord(displayID, &display)) {
+            continue;
+        }
+
+        const int32_t visual = g_itemVisualsDB.GetRecord(display.m_itemVisual) ? 0 : info.m_inventoryItemVisualID[slot];
+        // A bow is held in the left hand, a gun and a crossbow in the right one.
+        const bool right = slot == INVSLOT_RANGED && info.m_inventoryItemType[slot] == INVTYPE_RANGEDRIGHT;
+        CCharacterComponent::AddHandItem(model, &display, static_cast<INVENTORY_SLOTS>(slot), SHEATHE_NONE, false, info.m_inventoryItemType[slot] == INVTYPE_SHIELD, right, visual);
+    }
+}
+
 // As CCharacterSelection::BuildCharacter dresses a character, except that a hunter without a bow keeps its other weapons.
 void Dress(CCharacterComponent* component, const CHARACTER_INFO& info) {
-    CM2Model* model = component->m_data.m_model;
-    const bool shoots = ShootsWith(info);
+    Arm(component->m_data.m_model, info, ShootsWith(info));
 
     for (int32_t slot = 0; slot <= INVSLOT_TABARD; slot++) {
         const int32_t displayID = info.m_inventoryItemDisplayID[slot];
         ItemDisplayInfoRec display;
 
-        if (!displayID || !g_itemDisplayInfoDB.GetRecord(displayID, &display)) {
+        if (slot == INVSLOT_MAINHAND || slot == INVSLOT_OFFHAND || slot == INVSLOT_RANGED || !displayID || !g_itemDisplayInfoDB.GetRecord(displayID, &display)) {
             continue;
         }
 
@@ -172,17 +188,6 @@ void Dress(CCharacterComponent* component, const CHARACTER_INFO& info) {
         }
 
         const int32_t visual = g_itemVisualsDB.GetRecord(display.m_itemVisual) ? 0 : info.m_inventoryItemVisualID[slot];
-
-        if (slot == INVSLOT_MAINHAND || slot == INVSLOT_OFFHAND || slot == INVSLOT_RANGED) {
-            if ((slot == INVSLOT_RANGED) == shoots) {
-                // A bow is held in the left hand, a gun and a crossbow in the right one.
-                const bool right = slot == INVSLOT_RANGED && info.m_inventoryItemType[slot] == INVTYPE_RANGEDRIGHT;
-                CCharacterComponent::AddHandItem(model, &display, static_cast<INVENTORY_SLOTS>(slot), SHEATHE_NONE, false, info.m_inventoryItemType[slot] == INVTYPE_SHIELD, right, visual);
-            }
-
-            continue;
-        }
-
         component->AddItemBySlot(static_cast<INVENTORY_SLOTS>(slot), displayID, visual);
     }
 }
@@ -349,7 +354,8 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     model->SetBoneSequence(0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 1.0f, 1, 1);
     Dress(body.component, info);
     Measure(body, info);
-    body.hold = HoldOf(info);
+    body.hold = HoldOf(info, ShootsWith(info));
+    body.shoots = ShootsWith(info) ? body.hold : HOLD_FISTS;
     body.bullets = LoadsBullets(info);
     body.tabard = !invented && WearsGuildTabard(info);
 
@@ -360,6 +366,22 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     body.component->RenderPrep(0);
     body.started = OsGetAsyncTimeMs();
     return true;
+}
+
+void CharacterFightLooks::Draw(Body& body, const CHARACTER_INFO& info, bool near) {
+    const Hold hold = near ? HoldOf(info, false) : body.shoots;
+
+    // Without any other weapon it is the bow all the time.
+    if (!body.thing.model || body.shoots == HOLD_FISTS || hold == HOLD_FISTS || hold == body.hold) {
+        return;
+    }
+
+    for (const GEOCOMPONENTLINKS link : {ATTACH_SHIELD, ATTACH_HANDRIGHT, ATTACH_HANDLEFT}) {
+        CCharacterComponent::RemoveLinkpt(body.thing.model, link);
+    }
+
+    Arm(body.thing.model, info, !near);
+    body.hold = hold;
 }
 
 bool CharacterFightLooks::Complete(Body& body) {

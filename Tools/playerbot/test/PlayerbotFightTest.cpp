@@ -184,6 +184,8 @@ int main(int argc, char** argv) {
     static const int CLASSES[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
     static const char* const NAMES[12] = {"", "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "", "Shaman", "Mage", "Warlock", "", "Druid"};
     int next = 0, finished = 0, wrong = 0, fallen = 0;
+    int bowShots = 0, tooNear = 0, bowSwings = 0;           // of hunters: what leaves the bow, and from nearer than one can shoot
+    float nearest = 999.0f;
     float lowest = 1.0f;
     const bool own = getenv("OWN_TALENTS") != nullptr;      // everybody plays given talents, with another tree said on purpose
     const bool endless = getenv("ENDLESS") != nullptr;      // nobody dies or runs dry
@@ -221,6 +223,15 @@ int main(int argc, char** argv) {
                 if (verbose && e.kind != KIND_AURA_END) {
                     static const char* const kinds[] = {"cast", "stop", "go", "throw", "land", "swing", "miss", "shoot", "hurt", "heal", "fall", "aura", "aura end", "leap"};
                     printf("%6.2f %d %-22s %-8s %-22s %s %.0f %.1f\n", time, e.who, who[e.who].c_str(), kinds[e.kind], e.other >= 0 ? who[e.other].c_str() : "", name, e.amount, e.seconds);
+                }
+                if (who[e.who].compare(0, 6, "Hunter") == 0 && e.other >= 0 && e.other != e.who) {
+                    const float way = std::hypot(bodies[e.other].x - bodies[e.who].x, bodies[e.other].y - bodies[e.who].y);
+                    bowSwings += e.kind == KIND_SWING;
+                    if (e.kind == KIND_SHOOT || ((e.kind == KIND_GO || e.kind == KIND_THROW) && (s.rangeFlags & 2))) {
+                        bowShots++;
+                        tooNear += way < s.rangeMin[0] + 5.0f - 0.4f;       // what one walks in a step of this test
+                        nearest = std::min(nearest, way);
+                    }
                 }
                 switch (e.kind) {
                     case KIND_GO: r.casts++; r.spells[name]++; last[e.who] = time; break;
@@ -295,7 +306,8 @@ int main(int argc, char** argv) {
 
     End();
     printf("%d fights, %d decided, %.0f s each\n%-24s %3s %6s %6s %5s %5s %6s %6s %5s %5s %5s %5s\n", fights, finished, length / fights, "", "n", "dps", "hps", "cast", "blows", "runs%", "idle%", "pow%", "stop", "fall", "live");
-    bool good = !wrong && !(endless && (fallen || lowest < 0.5f));
+    printf("hunters: %d shots, %d of them from too near, the nearest from %.1f yd; %d blows by hand\n", bowShots, tooNear, nearest, bowSwings);
+    bool good = !wrong && !tooNear && !(endless && (fallen || lowest < 0.5f));
     printf("%s: %d fell, least mana %.0f%%\n", endless ? "endless" : "mortal", fallen, lowest * 100);
     for (auto const& [name, r] : records) {
         const double minutes = r.alive / 60;
