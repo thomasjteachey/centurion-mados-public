@@ -40,6 +40,22 @@
 -- A finished notice is handed in by touching any board: the server pays it
 -- out before the board even opens.
 --
+-- Hired help (scripts/Custom/custom_hirelings.cpp) - a posted bot, or a copy of
+-- another player, that fights at the reader's side for a paid time:
+--
+--   receives  CCGAME     BBHO:<on>,<likenesses on>,<levels above>,<cut %>,<min level>,
+--                             <lapse hours>,<minutes>/<minutes>/...
+--                        BBPH:<guid>|<copper an hour, 0 no>|<why not>   on a poster
+--                        BBGL:<guid>,<level>,<race>,<class>,<t1>,<t2>,<t3>,
+--                             <copper an hour>,<free>,<name>;...        likenesses
+--                        BBGM:<copper an hour, 0 none>,<out now>,<times hired>,<earned>
+--                        BBGE:<count>                                   end of the page
+--                        BBGH:<state>,<kind>,<left>,<total>,<class>,<level>,<staying>,<name>
+--                             your own: 1 here, 2 coming, 3 paused, 4 dead; "0" for nobody
+--   sends     CCGAMEREQ  BOUNTY:HIRE:<guid>:<minutes> | GUARDS:0 | OFFER:<copper an hour> |
+--                        GUARD:<guid>:<minutes>:<copper an hour as read>
+--                        HIRELING:<STATE|FOLLOW|STAY|ATTACK|DISMISS>    from anywhere
+--
 -- Notices can be filtered by class and by a level range, so a player can hunt
 -- for the gear they want; the filter is remembered per character. "Every
 -- contested zone" heads the zone list and reads all of them at once - asked for
@@ -115,13 +131,18 @@ local shownNemeses = false
 -- Still arriving: [zoneId] = { [guid] = ... } until that zone's BBRE, and the
 -- hierarchy and the rumours until their end markers. One table, not three
 -- locals: the main chunk sits close to Lua 5.1's 200-local limit.
-local pending = { nemesis = {}, hierarchy = {}, rumours = {}, mw = {}, writz = {}, shop = {}, killers = {}, writs = {} }
+local pending = { nemesis = {}, hierarchy = {}, rumours = {}, mw = {}, writz = {}, shop = {}, killers = {}, writs = {}, guards = {} }
 
 -- The board's newer pages and what they show, in one table for the same reason:
 -- the Quartermaster (seals buy things), vengeance writs (a price on a killer),
 -- and each zone's Most Wanted.
 local BBX = {
-	view = { shop = false, writs = false },
+	view = { shop = false, writs = false, guards = false, hire = nil },
+	-- Hired help: what the realm allows, the likenesses on offer, the reader's
+	-- own offer, and who is in their service.
+	hireOn = false, guardsOn = false, minutes = { 60 }, cutPct = 5, minLevel = 10, lapseHours = 72,
+	guards = {}, guardsLoaded = false, guardPage = 1, hirePending = false,
+	offer = { price = 0, out = 0, times = 0, earned = 0 }, hired = nil,
 	shop = {}, seals = 0, shopLoaded = false, shopPending = false,
 	writsOn = false, writsLoaded = false, writPending = false,
 	killers = {}, writs = {}, amounts = {}, feePct = 10, hours = 24, earned = 0, earnedCount = 0,
@@ -129,6 +150,11 @@ local BBX = {
 	writOn = {},      -- [guid] = copper on a posted bot's head
 	writZone = {},    -- [guid] = the zone that said so
 }
+
+function BBX.LeaveHire()
+	BBX.view.guards = false
+	BBX.view.hire = nil
+end
 
 local boardZone, shownZone, shownPoster
 
@@ -1157,11 +1183,18 @@ backButton:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", -12, 8)
 backButton:SetText("Back to the board")
 backButton:SetScript("OnClick", function()
 	PlaySound("igQuestLogClose")
+	-- The hire sheet lies over a poster or the bodyguards: back to that.
+	if BBX.view.hire then
+		BBX.view.hire = nil
+		DrawBoard()
+		return
+	end
 	shownPoster = nil
 	shownLedger = false
 	shownNemeses = false
 	BBX.view.shop = false
 	BBX.view.writs = false
+	BBX.LeaveHire()
 	DrawBoard()
 end)
 backButton:Hide()
@@ -1378,6 +1411,7 @@ do
 		shownLedger = false
 		BBX.view.shop = true
 		BBX.view.writs = false
+		BBX.LeaveHire()
 		BBX.shopLoaded = false
 		Request("SHOP:0")
 		DrawBoard()
@@ -1758,6 +1792,329 @@ do
 	end
 end
 
+------------------------------------------------------------------
+-- hired help
+------------------------------------------------------------------
+-- The paper that is signed: who, for how long, for how much, and the terms. It
+-- lies over a poster (a bot) or over the bodyguards page (a player's likeness),
+-- and view.hire says whose it is: { guid, guard, name, desc, price }.
+function BBX.HoursWord(minutes)
+	if minutes % 60 == 0 then
+		return minutes == 60 and "1 hour" or (minutes / 60) .. " hours"
+	end
+	return minutes .. " min"
+end
+
+-- What the server will charge: the same rounding.
+function BBX.PriceFor(perHour, minutes)
+	return math.max(1, math.floor(perHour * minutes / 60))
+end
+
+BBX.hireSheet = CreateFrame("Frame", nil, area)
+BBX.Paper(BBX.hireSheet)
+do
+	local sheet = BBX.hireSheet
+	local function T(font, y, x)
+		return BBX.Text(sheet, font, y, x)
+	end
+
+	T(fontWantedXL, 28):SetText("For Hire")
+	local name = T(fontNameXL, 60)
+	local desc = T(fontInkMed, 82)
+	local price = T(fontHeading, 104)
+	BBX.Rule(sheet, 116)
+
+	local buttons = {}
+	for i = 1, 4 do
+		local b = BBX.Button(sheet, 80, 24, "")
+		b.cost = T(fontInkMed, 178)
+		b:SetScript("OnClick", function(self)
+			local h = BBX.view.hire
+			if h and self.minutes and not BBX.hirePending then
+				BBX.hirePending = true
+				PlaySound("LOOTWINDOWCOINSOUND")
+				if h.guard then
+					Request("GUARD:" .. h.guid .. ":" .. self.minutes .. ":" .. h.price)
+				else
+					Request("HIRE:" .. h.guid .. ":" .. self.minutes)
+				end
+				BBX.DrawHire()
+			end
+		end)
+		buttons[i] = b
+	end
+	local why = T(fontInkMed, 202)
+	SetInk(why, BLOOD)
+
+	local terms = {}
+	for i = 1, 6 do
+		local fs = T(fontInk, 0, 22)
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", sheet, "TOPLEFT", 22, -222 - (i - 1) * 30)
+		fs:SetWidth(346)
+		fs:SetJustifyH("LEFT")
+		terms[i] = fs
+	end
+
+	BBX.DrawHire = function()
+		local h = BBX.view.hire
+		if not h then
+			return
+		end
+		FitText(name, h.name, 350, fontNameXL, fontName, fontNameSmall)
+		FitText(desc, h.desc, 350, fontInkMed, fontInk, fontInkSmall)
+		price:SetText(BBX.ShortMoney(h.price) .. " an hour")
+
+		local money = GetMoney and GetMoney() or 0
+		local count = math.min(#BBX.minutes, #buttons)
+		local affordable = false
+		for i, b in ipairs(buttons) do
+			local minutes = i <= count and BBX.minutes[i]
+			if minutes then
+				local cost = BBX.PriceFor(h.price, minutes)
+				local x = (i - (count + 1) / 2) * 86
+				b.minutes = minutes
+				b:SetText(BBX.HoursWord(minutes))
+				b:ClearAllPoints()
+				b:SetPoint("CENTER", sheet, "TOP", x, -154)
+				b.cost:ClearAllPoints()
+				b.cost:SetPoint("CENTER", sheet, "TOP", x, -178)
+				b.cost:SetText(BBX.ShortMoney(cost))
+				SetInk(b.cost, money >= cost and INK or BLOOD)
+				affordable = affordable or money >= cost
+				if BBX.hirePending or BBX.hired or money < cost then b:Disable() else b:Enable() end
+				b:Show()
+			else
+				b.minutes = nil
+				b:Hide()
+				b.cost:SetText("")
+			end
+		end
+
+		if BBX.hired then
+			FitText(why, BBX.hired.name .. " is still in your service. Let them go first.", 350, fontInkMed, fontInk, fontInkSmall)
+		elseif not affordable then
+			why:SetText("You cannot afford them.")
+		else
+			why:SetText("")
+		end
+
+		local lines = {
+			h.guard and string.format("This is a copy of %s, who is paid by mail and need not be online.", h.name)
+				or "They come to you, and fight whatever you fight.",
+			"The clock runs only while you are both alive and they are at your side.",
+			"They wait outside dungeons and battlegrounds, and the clock waits with them.",
+			"If they fall they are back in a minute. If they never come, your money returns by mail.",
+			"Send them away early and they keep the money.",
+			string.format("A contract nobody uses for %d hours is over.", BBX.lapseHours),
+		}
+		for i, fs in ipairs(terms) do
+			fs:SetText(lines[i])
+		end
+	end
+end
+
+-- On a bot's poster, beside its portrait: what it asks, or why it will not.
+do
+	local b = BBX.Button(poster, 84, 22, "Hire")
+	b:SetPoint("CENTER", poster, "TOPRIGHT", -58, -68)
+	b:Hide()
+	local price = BBX.Text(poster, fontInkMed, 0)
+	price:ClearAllPoints()
+	price:SetPoint("CENTER", poster, "TOPRIGHT", -58, -90)
+	b:SetScript("OnClick", function(self)
+		if self.hire then
+			PlaySound("igQuestListOpen")
+			BBX.view.hire = self.hire
+			DrawBoard()
+		end
+	end)
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Hire them", 1, 0.82, 0)
+		GameTooltip:AddLine("Pay them to fight at your side for a while instead.", 1, 1, 1, true)
+		if self.why then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(self.why, 1, 0.25, 0.25, true)
+		end
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	BBX.DrawPosterHire = function(n, p)
+		local h = BBX.hireOn and p.state == "ok" and p.hire
+		if not h then
+			b:Hide()
+			price:SetText("")
+			return
+		end
+		b.why = h.why
+		b.hire = nil
+		if h.price > 0 then
+			b.hire = { guid = n.guid, name = n.name, price = h.price,
+				desc = string.format("Level %d %s %s, %s", n.level, RACE_NAME[n.race] or "", ClassName(n.class),
+					SpecName(n.class, p.points)) }
+			b:Enable()
+			price:SetText(BBX.ShortMoney(h.price) .. " an hour")
+		else
+			b:Disable()
+			price:SetText("Not for hire")
+		end
+		b:Show()
+	end
+end
+
+-- The bodyguards: players' likenesses, and the reader's own.
+BBX.guardsSheet = CreateFrame("Frame", nil, area)
+BBX.Paper(BBX.guardsSheet)
+do
+	local sheet = BBX.guardsSheet
+	local function T(font, y, x)
+		return BBX.Text(sheet, font, y, x)
+	end
+
+	T(fontWantedXL, 28):SetText("Bodyguards")
+	FitText(T(fontInkSmall, 54), "Other players, for a price. A copy of them fights at your side.", 350, fontInkSmall)
+	BBX.Rule(sheet, 62)
+
+	local ROWS = 8
+	local rows = {}
+	for i = 1, ROWS do
+		local y = 86 + (i - 1) * 21
+		local row = { text = T(fontInk, y, 22), price = T(fontInk, y, 0) }
+		row.price:ClearAllPoints()
+		row.price:SetPoint("RIGHT", sheet, "TOPRIGHT", -72, -y)
+		row.hire = BBX.Button(sheet, 46, 18, "Hire")
+		row.hire:SetPoint("RIGHT", sheet, "TOPRIGHT", -20, -y)
+		row.hire:SetScript("OnClick", function(self)
+			if self.hire then
+				PlaySound("igQuestListOpen")
+				BBX.view.hire = self.hire
+				DrawBoard()
+			end
+		end)
+		row.hire:Hide()
+		rows[i] = row
+	end
+	local prev = BBX.Button(sheet, 24, 18, "<")
+	prev:SetPoint("CENTER", sheet, "TOP", -50, -258)
+	local pageOf = T(fontInkSmall, 258)
+	local next = BBX.Button(sheet, 24, 18, ">")
+	next:SetPoint("CENTER", sheet, "TOP", 50, -258)
+	prev:SetScript("OnClick", function() BBX.guardPage = BBX.guardPage - 1; BBX.DrawGuards() end)
+	next:SetScript("OnClick", function() BBX.guardPage = BBX.guardPage + 1; BBX.DrawGuards() end)
+
+	BBX.Rule(sheet, 268)
+	T(fontHeading, 292, 22):SetText("Your likeness")
+	local mineLine = T(fontInkMed, 312, 22)
+	local ask = T(fontInk, 340, 22)
+	ask:SetText("Gold an hour")
+	local box = CreateFrame("EditBox", "CenturionBountyBoardOffer", sheet, "InputBoxTemplate")
+	box:SetWidth(64)
+	box:SetHeight(20)
+	box:SetPoint("LEFT", ask, "RIGHT", 12, 0)
+	box:SetAutoFocus(false)
+	box:SetMaxLetters(8)
+	local post = BBX.Button(sheet, 96, 20, "Post it")
+	post:SetPoint("LEFT", box, "RIGHT", 8, 0)
+	local down = BBX.Button(sheet, 78, 20, "Take down")
+	down:SetPoint("LEFT", post, "RIGHT", 4, 0)
+	local note = T(fontInkSmall, 366, 22)
+	local note2 = T(fontInkSmall, 384, 22)
+
+	-- "12" or "2.5" gold, in copper; nil for anything else.
+	local function Asked()
+		local gold = tonumber(box:GetText())
+		local copper = gold and math.floor(gold * 10000 + 0.5)
+		return copper and copper > 0 and copper <= 100000000 and copper or nil
+	end
+	local function DrawPost()
+		if Asked() and not BBX.hirePending and Asked() ~= BBX.offer.price then post:Enable() else post:Disable() end
+	end
+	local function Post(copper)
+		if copper and not BBX.hirePending then
+			BBX.hirePending = true
+			PlaySound("igQuestListOpen")
+			box:ClearFocus()
+			Request("OFFER:" .. copper)
+			BBX.DrawGuards()
+		end
+	end
+	box:SetScript("OnTextChanged", DrawPost)
+	box:SetScript("OnEnterPressed", function(self)
+		self:ClearFocus()
+		if Asked() ~= BBX.offer.price then Post(Asked()) end
+	end)
+	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	post:SetScript("OnClick", function() Post(Asked()) end)
+	down:SetScript("OnClick", function() Post(0) end)
+
+	-- The price on record, put in the box when the page arrives and not again:
+	-- a redraw must not wipe what is being typed.
+	BBX.FillOffer = function()
+		if not box:HasFocus() then
+			box:SetText(BBX.offer.price > 0 and tostring(BBX.offer.price / 10000) or "")
+		end
+	end
+
+	BBX.DrawGuards = function()
+		local list = BBX.guards
+		local pages = math.max(1, math.ceil(#list / ROWS))
+		BBX.guardPage = math.max(1, math.min(BBX.guardPage, pages))
+		for i, row in ipairs(rows) do
+			local g = BBX.guardsLoaded and list[(BBX.guardPage - 1) * ROWS + i]
+			if g then
+				row.price:SetText(g.free and (BBX.ShortMoney(g.price) .. " an hour") or "All out")
+				FitText(row.text, string.format("%s, %d %s %s", g.name, g.level, SpecName(g.class, g.points), ClassName(g.class)),
+					270 - row.price:GetStringWidth(), fontInk, fontInkSmall)
+				row.hire.hire = { guid = g.guid, guard = true, name = g.name, price = g.price,
+					desc = string.format("Level %d %s %s, %s", g.level, RACE_NAME[g.race] or "", ClassName(g.class),
+						SpecName(g.class, g.points)) }
+				if g.free then row.hire:Enable() else row.hire:Disable() end
+				row.hire:Show()
+			else
+				row.text:SetText(i == 1 and (BBX.guardsLoaded and "Nobody you could take with you has offered. Be the first?"
+					or "Reading the offers...") or "")
+				row.price:SetText("")
+				row.hire.hire = nil
+				row.hire:Hide()
+			end
+		end
+		if pages > 1 then
+			pageOf:SetText(BBX.guardPage .. " of " .. pages)
+			prev:Show()
+			next:Show()
+			if BBX.guardPage > 1 then prev:Enable() else prev:Disable() end
+			if BBX.guardPage < pages then next:Enable() else next:Disable() end
+		else
+			pageOf:SetText("")
+			prev:Hide()
+			next:Hide()
+		end
+
+		local o = BBX.offer
+		local young = (UnitLevel("player") or 0) < BBX.minLevel
+		if o.price > 0 then
+			FitText(mineLine, string.format("On every board at %s an hour. %sHired %d time%s, %s earned.", BBX.ShortMoney(o.price),
+				o.out > 0 and (o.out .. " out now. ") or "", o.times, o.times == 1 and "" or "s", BBX.ShortMoney(o.earned)), 346,
+				fontInkMed, fontInk, fontInkSmall)
+		elseif young then
+			mineLine:SetText(string.format("You can offer your own from level %d.", BBX.minLevel))
+		else
+			mineLine:SetText("Let others hire a copy of you. You name the price.")
+		end
+		for _, region in ipairs({ ask, box, post, note, note2 }) do
+			if young or not BBX.guardsLoaded then region:Hide() else region:Show() end
+		end
+		post:SetText(o.price > 0 and "Change price" or "Post it")
+		if o.price > 0 and BBX.guardsLoaded then down:Show() else down:Hide() end
+		if BBX.hirePending then down:Disable() else down:Enable() end
+		note:SetText("The copy does the fighting, in your gear and talents. You lose nothing if it dies.")
+		note2:SetText(string.format("You are paid by mail when they are done, less %d%%, online or not.", BBX.cutPct))
+		DrawPost()
+	end
+end
+
 local ledgerButton = CreateFrame("Button", nil, board, "UIPanelButtonTemplate")
 ledgerButton:SetWidth(96)
 ledgerButton:SetHeight(20)
@@ -1775,6 +2132,7 @@ ledgerButton:SetScript("OnClick", function()
 	shownNemeses = false
 	BBX.view.shop = false
 	BBX.view.writs = false
+	BBX.LeaveHire()
 	if shownLedger then
 		Request("LEDGER:0")
 	end
@@ -1788,6 +2146,7 @@ BBX.writsButton:Hide()
 BBX.writsButton:SetScript("OnClick", function()
 	PlaySound("igQuestLogOpen")
 	BBX.view.writs = not BBX.view.writs
+	BBX.LeaveHire()
 	BBX.view.shop = false
 	shownLedger = false
 	shownNemeses = false
@@ -1795,6 +2154,28 @@ BBX.writsButton:SetScript("OnClick", function()
 	if BBX.view.writs then
 		BBX.writsLoaded = false
 		Request("WRITS:0")
+	end
+	DrawBoard()
+end)
+
+-- Bodyguards, beside the writs once the realm says it has them (BBHO).
+BBX.guardsButton = BBX.Button(board, 96, 20, "Bodyguards")
+BBX.guardsButton:SetFrameLevel(board:GetFrameLevel() + 5)
+BBX.guardsButton:Hide()
+BBX.guardsButton:SetScript("OnClick", function()
+	PlaySound("igQuestLogOpen")
+	local open = not BBX.view.guards
+	BBX.view.shop = false
+	BBX.view.writs = false
+	BBX.view.hire = nil
+	BBX.view.guards = open
+	shownLedger = false
+	shownNemeses = false
+	shownPoster = nil
+	if open then
+		BBX.guardsLoaded = false
+		BBX.guardPage = 1
+		Request("GUARDS:0")
 	end
 	DrawBoard()
 end)
@@ -1951,6 +2332,7 @@ nemesisButton:SetScript("OnClick", function()
 	shownPoster = nil
 	BBX.view.shop = false
 	BBX.view.writs = false
+	BBX.LeaveHire()
 	if shownNemeses then
 		AskHierarchy()
 	end
@@ -2109,6 +2491,7 @@ DrawPoster = function()
 	end
 
 	DrawTakeButtons(p)
+	BBX.DrawPosterHire(n, p)
 end
 
 ------------------------------------------------------------------
@@ -2167,11 +2550,12 @@ DrawBoard = function()
 	end
 
 	-- The header's buttons, each only once the realm has said it has that:
-	-- Ledger then Nemeses, right to left from the close button, and Writs on
-	-- its own at the left. All three in one row ran into the zone plate.
+	-- Ledger then Nemeses, right to left from the close button, and Writs then
+	-- Bodyguards at the left. Three in one row run into the zone plate.
 	ledgerButton:SetText(shownLedger and "The board" or "Ledger")
 	nemesisButton:SetText(shownNemeses and "The board" or "Nemeses")
 	BBX.writsButton:SetText(BBX.view.writs and "The board" or "Writs")
+	BBX.guardsButton:SetText(BBX.view.guards and "The board" or "Bodyguards")
 	local anchor
 	for _, entry in ipairs({ { ledgerButton, ledger ~= nil }, { nemesisButton, nemesisOn } }) do
 		local button = entry[1]
@@ -2195,9 +2579,19 @@ DrawBoard = function()
 	else
 		BBX.writsButton:Hide()
 	end
+	BBX.guardsButton:ClearAllPoints()
+	if BBX.writsOn then
+		BBX.guardsButton:SetPoint("LEFT", BBX.writsButton, "RIGHT", 6, 0)
+	else
+		BBX.guardsButton:SetPoint("BOTTOMLEFT", board, "TOPLEFT", 40, -16)
+	end
+	if BBX.guardsOn then BBX.guardsButton:Show() else BBX.guardsButton:Hide() end
 
 	local view = BBX.view
-	if shownPoster or shownLedger or shownNemeses or view.shop or view.writs then
+	backButton:SetText(view.hire and "Back" or "Back to the board")
+	BBX.hireSheet:Hide()
+	BBX.guardsSheet:Hide()
+	if shownPoster or shownLedger or shownNemeses or view.shop or view.writs or view.guards or view.hire then
 		for i = 1, #cards do cards[i]:Hide() end
 		emptyText:Hide()
 		pageText:Hide()
@@ -2211,7 +2605,13 @@ DrawBoard = function()
 		BBX.shopSheet:Hide()
 		BBX.writsSheet:Hide()
 		for _, b in ipairs(takeButtons) do b:Hide() end
-		if view.shop then
+		if view.hire then
+			BBX.hireSheet:Show()
+			BBX.DrawHire()
+		elseif view.guards then
+			BBX.guardsSheet:Show()
+			BBX.DrawGuards()
+		elseif view.shop then
 			BBX.shopSheet:Show()
 			BBX.DrawShop()
 		elseif view.writs then
@@ -2319,6 +2719,7 @@ ShowZone = function(zoneId)
 	page = 1
 	BBX.view.shop = false
 	BBX.view.writs = false
+	BBX.LeaveHire()
 	if shownNemeses then
 		hierarchy = {}
 		rumours = {}
@@ -2364,6 +2765,7 @@ ShowPoster = function(guid)
 	shownNemeses = false
 	BBX.view.shop = false
 	BBX.view.writs = false
+	BBX.LeaveHire()
 	takePending = false
 	posters[guid] = { state = "loading", items = {}, points = { 0, 0, 0 }, owners = {}, can = nil }
 	PlaySound("igQuestLogOpen")
@@ -2405,7 +2807,12 @@ local function OpenBoard(zoneId)
 	rumours = {}
 	BBX.view.shop = false
 	BBX.view.writs = false
+	BBX.LeaveHire()
 	BBX.writsOn = false
+	BBX.hireOn = false
+	BBX.guardsOn = false
+	BBX.guardsLoaded = false
+	BBX.hirePending = false
 	BBX.shopLoaded = false
 	BBX.writsLoaded = false
 	takePending = false
@@ -2436,6 +2843,7 @@ board:SetScript("OnHide", function()
 	shownNemeses = false
 	BBX.view.shop = false
 	BBX.view.writs = false
+	BBX.LeaveHire()
 end)
 
 -- A board stays where it was nailed up: walk away from it and it closes, the
@@ -2783,7 +3191,14 @@ handlers.BBMS = function(payload)
 	end
 	BBX.shopPending = false
 	BBX.writPending = false
-	if shownPoster then
+	BBX.hirePending = false
+	if BBX.view.hire or BBX.view.guards then
+		-- Hired: the paper is signed. Refused: it stays, to pick again.
+		if ok == "1" then
+			BBX.view.hire = nil
+		end
+		DrawBoard()
+	elseif shownPoster then
 		DrawPoster()
 	elseif shownLedger then
 		DrawLedger()
@@ -3018,7 +3433,212 @@ handlers.BBWE = function()
 	end
 end
 
+-- Hired help: what the realm allows, a poster's price, then the bodyguards page.
+handlers.BBHO = function(payload)
+	local on, guards, _, cut, level, lapse, minutes = string.match(payload, "^(%d),(%d),(%d+),(%d+),(%d+),(%d+),(.*)$")
+	BBX.hireOn = on == "1"
+	BBX.guardsOn = guards == "1"
+	BBX.cutPct = tonumber(cut) or 5
+	BBX.minLevel = tonumber(level) or 10
+	BBX.lapseHours = tonumber(lapse) or 72
+	BBX.minutes = {}
+	for value in string.gmatch(minutes or "", "(%d+)") do
+		table.insert(BBX.minutes, tonumber(value))
+	end
+	if not BBX.hireOn then
+		BBX.view.hire = nil
+	end
+	if not BBX.guardsOn then
+		BBX.view.guards = false
+	end
+	if board:IsShown() then
+		DrawBoard()
+	end
+end
+
+handlers.BBPH = function(payload)
+	local guid, copper, why = string.match(payload, "^(%d+)|(%d+)|(.*)$")
+	local p = guid and posters[tonumber(guid)]
+	if p then
+		p.hire = { price = tonumber(copper), why = why ~= "" and why or nil }
+	end
+end
+
+handlers.BBGL = function(payload)
+	for row in string.gmatch(payload, "([^;]+)") do
+		local guid, level, race, class, t1, t2, t3, copper, free, name =
+			string.match(row, "^(%d+),(%d+),(%d+),(%d+),(%d+),(%d+),(%d+),(%d+),(%d),(.+)$")
+		if guid then
+			table.insert(pending.guards, { guid = tonumber(guid), level = tonumber(level), race = tonumber(race),
+				class = tonumber(class), points = { tonumber(t1), tonumber(t2), tonumber(t3) }, price = tonumber(copper),
+				free = free == "1", name = name })
+		end
+	end
+end
+
+handlers.BBGM = function(payload)
+	local price, out, times, earned = string.match(payload, "^(%d+),(%d+),(%d+),(%d+)$")
+	BBX.offer = { price = tonumber(price) or 0, out = tonumber(out) or 0, times = tonumber(times) or 0,
+		earned = tonumber(earned) or 0 }
+end
+
+handlers.BBGE = function()
+	BBX.guards = pending.guards
+	pending.guards = {}
+	BBX.guardsLoaded = true
+	BBX.hirePending = false
+	BBX.FillOffer()
+	-- A likeness's paper lying open: its price may have moved, or it is gone.
+	local h = BBX.view.hire
+	if h and h.guard then
+		BBX.view.hire = nil
+		for _, g in ipairs(BBX.guards) do
+			if g.guid == h.guid and g.free then
+				h.price = g.price
+				BBX.view.hire = h
+			end
+		end
+	end
+	if board:IsShown() and BBX.view.guards then
+		DrawBoard()
+	end
+end
+
+handlers.BBGH = function(payload)
+	local state, kind, left, total, class, level, staying, name =
+		string.match(payload, "^(%d),(%d),(%d+),(%d+),(%d+),(%d+),(%d),(.+)$")
+	BBX.hired = name and { state = tonumber(state), guard = kind == "1", left = tonumber(left), total = tonumber(total),
+		class = tonumber(class), level = tonumber(level), staying = staying == "1", name = name } or nil
+	BBX.DrawHired()
+	if board:IsShown() and BBX.view.hire then
+		BBX.DrawHire()
+	end
+end
+
+-- The little window while somebody is in the player's service: who, how long,
+-- and their orders. It stays up away from the boards; the server sends BBGH
+-- when anything changes, and the clock counts down here in between.
+function BBX.Order(order)
+	local me = UnitName("player")
+	if SendAddonMessage and me then
+		SendAddonMessage(REQUEST_PREFIX, "HIRELING:" .. order, "WHISPER", me)
+	end
+end
+
+StaticPopupDialogs["CENTURION_HIRELING_DISMISS"] = {
+	text = "Let %s go? You get nothing back for the time left.",
+	button1 = YES,
+	button2 = NO,
+	OnAccept = function() BBX.Order("DISMISS") end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+}
+
+do
+	local w = CreateFrame("Frame", "CenturionHirelingFrame", UIParent)
+	w:SetWidth(196)
+	w:SetHeight(82)
+	w:SetFrameStrata("LOW")
+	w:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 14,
+		insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+	w:SetBackdropColor(0, 0, 0, 0.75)
+	w:SetBackdropBorderColor(0.6, 0.5, 0.3, 1)
+	w:SetClampedToScreen(true)
+	w:EnableMouse(true)
+	w:SetMovable(true)
+	w:RegisterForDrag("LeftButton")
+	w:Hide()
+
+	local function Place()
+		local f = Filter()
+		w:ClearAllPoints()
+		if f.hireX and f.hireY then
+			w:SetPoint("CENTER", UIParent, "BOTTOMLEFT", f.hireX, f.hireY)
+		else
+			w:SetPoint("LEFT", UIParent, "LEFT", 24, 60)
+		end
+	end
+	w:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	w:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		Filter().hireX, Filter().hireY = self:GetCenter()
+	end)
+
+	local name = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	name:SetPoint("TOPLEFT", w, "TOPLEFT", 10, -9)
+	local clock = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	clock:SetPoint("TOPRIGHT", w, "TOPRIGHT", -10, -9)
+	local status = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	status:SetPoint("TOPLEFT", w, "TOPLEFT", 10, -28)
+
+	local function OrderButton(x, width, label, title, tip, click)
+		local b = BBX.Button(w, width, 20, label)
+		b:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", x, 9)
+		b:SetScript("OnClick", click)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(title, 1, 0.82, 0)
+			GameTooltip:AddLine(tip, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return b
+	end
+	local stay = OrderButton(9, 56, "Stay", "Stay or follow",
+		"Have them hold where they stand, or come along again. The clock runs either way.", function()
+			BBX.Order(BBX.hired and BBX.hired.staying and "FOLLOW" or "STAY")
+		end)
+	local attack = OrderButton(67, 56, "Attack", "Attack my target", "They fight what you fight without being told. "
+		.. "This sends them at your target first.", function() BBX.Order("ATTACK") end)
+	OrderButton(125, 62, "Dismiss", "Let them go", "Ends the contract. They keep the money.", function()
+		if BBX.hired then
+			StaticPopup_Show("CENTURION_HIRELING_DISMISS", BBX.hired.name)
+		end
+	end)
+
+	local STATUS = { "At your side", "On the way", "Waiting for you, clock stopped", "Dead, back within a minute" }
+
+	local function DrawClock()
+		local left = math.max(0, math.ceil(BBX.hired.left))
+		clock:SetText(left >= 3600 and string.format("%d:%02d:%02d", math.floor(left / 3600), math.floor(left / 60) % 60, left % 60)
+			or string.format("%d:%02d", math.floor(left / 60), left % 60))
+	end
+
+	w:SetScript("OnUpdate", function(self, elapsed)
+		local h = BBX.hired
+		-- The server's rule: at your side, and you alive to need them.
+		if h and h.state == 1 and h.left > 0 and not UnitIsDeadOrGhost("player") then
+			local before = math.ceil(h.left)
+			h.left = math.max(0, h.left - elapsed)
+			if math.ceil(h.left) ~= before then
+				DrawClock()
+			end
+		end
+	end)
+
+	BBX.DrawHired = function()
+		local h = BBX.hired
+		if not h then
+			w:Hide()
+			StaticPopup_Hide("CENTURION_HIRELING_DISMISS")
+			return
+		end
+		if not w:IsShown() then
+			Place()
+			w:Show()
+		end
+		DrawClock()
+		FitText(name, h.name, 170 - clock:GetStringWidth(), GameFontNormal, GameFontNormalSmall, BBX.fontZoneTiny)
+		status:SetText((h.state == 1 and h.staying) and "Holding their ground" or STATUS[h.state] or "")
+		stay:SetText(h.staying and "Follow" or "Stay")
+		if h.state == 1 then stay:Enable() attack:Enable() else stay:Disable() attack:Disable() end
+	end
+end
+
 local driver = CreateFrame("Frame")
+driver:RegisterEvent("PLAYER_ENTERING_WORLD")
 driver:RegisterEvent("CHAT_MSG_ADDON")
 driver:RegisterEvent("GOSSIP_SHOW")
 driver:RegisterEvent("ZONE_CHANGED_NEW_AREA")
@@ -3040,6 +3660,9 @@ driver:SetScript("OnEvent", function(self, event, prefix, message)
 			expectGossipUntil = 0
 			CloseGossip()
 		end
+	elseif event == "PLAYER_ENTERING_WORLD" then
+		-- Logged in, or through a loading screen: who is in my service?
+		BBX.Order("STATE")
 	elseif event == "ZONE_CHANGED_NEW_AREA" then
 		if board:IsShown() then
 			board:Hide()
