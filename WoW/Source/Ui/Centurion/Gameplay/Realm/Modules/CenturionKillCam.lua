@@ -1,9 +1,9 @@
 -- CenturionKillCam.lua - the words and the button over the kill cam (Object/ObjectClient/KillCam.cpp).
 --
--- The client shows the last seconds from the killer's side a second after a death, unless the player switched it off
--- (CVar killCam, on by default: Interface > Game > Centurion > Combat). Nothing here may cost the dead player a
--- choice: Release Spirit is on screen the whole time, moving or Escape ends it, and so does anybody's offer to
--- resurrect, so the player sees what is going on before answering.
+-- The client goes over to the killer's side the moment the player dies: the body falls, then the last seconds are shown
+-- again, unless the player switched it off (CVar killCam, on by default: Interface > Game > Centurion > Combat). Nothing
+-- here may cost the dead player a choice: Release Spirit is on screen the whole time, Escape ends it too, and so does
+-- anybody's offer to resurrect, so the player sees what is going on before answering. Moving does not end it.
 
 if ( not CenturionKillCam ) then
 	return;     -- a client without it
@@ -40,7 +40,7 @@ rise:Hide();
 
 local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 hint:SetPoint("TOP", release, "BOTTOM", 0, -6);
-hint:SetText("Move to end the kill cam");
+hint:SetText("Press Escape to skip");
 
 local popupPutAway;     -- the usual death popup was up and is ours to bring back
 
@@ -169,8 +169,12 @@ watcher:SetScript("OnUpdate", function(self)
 	if ( state == "playing" ) then
 		if ( not frame:IsShown() ) then
 			Begin(name, guid);
-		elseif ( popupPutAway and StaticPopup_Visible(DEATH_DIALOG) ) then
-			StaticPopup_Hide(DEATH_DIALOG);     -- the game put it up again
+		elseif ( StaticPopup_Visible(DEATH_DIALOG) ) then
+			if ( popupPutAway ) then
+				StaticPopup_Hide(DEATH_DIALOG);     -- the game put it up again
+			else
+				Begin(name, guid);      -- it came after the picture had begun: now there is a release to offer
+			end
 		end
 		Buttons(Falling() and true or false);
 	elseif ( state ~= "waiting" ) then
@@ -185,6 +189,6 @@ end);
 do
 	local section = CenturionOptions.Section(CenturionCombatOptionsPanel, "killCam", "Kill cam");
 	section:CVarCheck("CenturionKillCamCheck", "killCam", "Show the kill cam when you die",
-		"After you die, see the last few seconds from your killer's side. You can release at any moment, and moving ends it.",
+		"After you die, see the last few seconds from your killer's side. You can release at any moment, and Escape skips it.",
 		function(on) if ( not on ) then frame:Hide(); end end);
 end

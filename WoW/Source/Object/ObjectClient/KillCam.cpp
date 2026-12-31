@@ -46,7 +46,9 @@ constexpr size_t kMaxUnits = 24;
 constexpr size_t kMaxBones = 6000;          // per sample, all units together (about 40 MB over the whole time)
 constexpr size_t kFloats = 12;              // per bone: the fourth column is always 0, 0, 0, 1
 
-enum class State { Idle, Waiting, Playing, Done };
+// Waiting: dead, and nobody's blow is known yet. Live: from the killer's side already, but what happens now, while the last
+// second of the picture is taken. Playing: the picture.
+enum class State { Idle, Waiting, Live, Playing, Done };
 
 struct Body {
     const CM2Shared* shared = nullptr;      // the mesh the pose belongs to
@@ -550,7 +552,7 @@ void FadeFlying(float alpha) {
 
 void End(const char* why) {
     if (s_state != State::Playing) {
-        if (s_state == State::Waiting) {
+        if (s_state == State::Waiting || s_state == State::Live) {
             Why(why);
             s_state = State::Done;
         }
@@ -608,6 +610,37 @@ void NameKiller(CGUnit_C* killer) {
     }
 }
 
+// The killer has to be on record around the death itself, or there is no side to show it from.
+bool OnRecord(const WOWGUID& killer) {
+    const WOWGUID self = ClntObjMgrGetActivePlayer();
+
+    for (size_t i = 0; i < s_count; i++) {
+        const Sample& sample = At(i);
+        const int32_t before = static_cast<int32_t>(s_death - sample.time);
+
+        if (before >= 0 && before <= 600 && FindUnit(sample, killer) && FindUnit(sample, self)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// At once after the death. No killer yet: it asks again in the next frame, and Begin says why there is none.
+void BeginLive() {
+    const Blow* blow = KillingBlow();
+    CGUnit_C* killer = blow ? Unit(blow->attacker) : nullptr;
+
+    if (!killer || blow->attacker == ClntObjMgrGetActivePlayer() || !OnRecord(blow->attacker)) {
+        return;
+    }
+
+    s_killer = blow->attacker;
+    NameKiller(killer);
+    s_aimed = false;
+    s_state = State::Live;
+}
+
 void Begin(uint32_t now) {
     const Blow* blow = KillingBlow();
 
@@ -625,16 +658,7 @@ void Begin(uint32_t now) {
         return;
     }
 
-    // He has to be on record around the death itself, or there is no side to show it from.
-    bool seen = false;
-
-    for (size_t i = 0; i < s_count && !seen; i++) {
-        const Sample& sample = At(i);
-        const int32_t before = static_cast<int32_t>(s_death - sample.time);
-        seen = before >= 0 && before <= 600 && FindUnit(sample, s_killer) && FindUnit(sample, self);
-    }
-
-    if (!seen) {
+    if (!OnRecord(s_killer)) {
         End("the killer was not seen");
         return;
     }
@@ -699,14 +723,21 @@ void Track(const Sample& from, const Sample* to, float t, const WOWGUID& guid, C
     *height = std::clamp(a->height, 1.0f, 7.0f);
 }
 
+void TrackLive(const WOWGUID& guid, C3Vector* at, float* height) {
+    if (CGUnit_C* unit = Unit(guid)) {
+        *at = unit->GetPosition();
+        *height = std::clamp(unit->m_movementData.m_collisionHeight, 1.0f, 7.0f);
+    }
+}
+
 void PushGuid(lua_State* L, const WOWGUID& guid) {
     char text[19];
     snprintf(text, sizeof(text), "0x%016llX", static_cast<unsigned long long>(guid.m_guid));
     lua_pushlstring(L, text, 18);
 }
 
-// CenturionKillCam("state"): "off", "idle", "waiting" (dead, about to begin), "playing" or "done"; while it plays also
-// the killer's name and GUID. CenturionKillCam("stop") ends it, or keeps it from beginning.
+// CenturionKillCam("state"): "off", "idle", "waiting" (dead, about to begin), "playing" or "done"; while it plays, or shows
+// the first second live, also the killer's name and GUID. CenturionKillCam("stop") ends it, or keeps it from beginning.
 int32_t Script_KillCam(lua_State* L) {
     const char* command = lua_tolstring(L, 1, nullptr);
 
@@ -732,6 +763,7 @@ int32_t Script_KillCam(lua_State* L) {
             lua_pushstring(L, "done");
             return 1;
 
+        case State::Live:
         case State::Playing:
             break;
     }
@@ -890,26 +922,37 @@ void KillCam::Frame() {
     }
 #endif
 
-    if (s_state == State::Waiting && now - s_death >= kWaitMs) {
+    if (s_state == State::Waiting) {
+        BeginLive();
+    }
+
+    if ((s_state == State::Waiting || s_state == State::Live) && now - s_death >= kWaitMs) {
         Begin(now);
     }
 }
 
 void KillCam::PlaceCamera(CGCamera* camera) {
     uint32_t time;
+    const Sample* from = nullptr;
 
-    if (s_state != State::Playing || !camera || !Moment(&time)) {
+    if (!camera) {
         return;
     }
 
-    const Sample* from;
-    const Sample* to;
-    float t;
-    Bracket(time, &from, &to, &t);
-    Track(*from, to, t, s_killer, &s_killerAt, &s_killerHeight);
-    Track(*from, to, t, ClntObjMgrGetActivePlayer(), &s_victimAt, &s_victimHeight);
+    if (s_state == State::Live) {
+        TrackLive(s_killer, &s_killerAt, &s_killerHeight);
+        TrackLive(ClntObjMgrGetActivePlayer(), &s_victimAt, &s_victimHeight);
+    } else if (s_state == State::Playing && Moment(&time)) {
+        const Sample* to;
+        float t;
+        Bracket(time, &from, &to, &t);
+        Track(*from, to, t, s_killer, &s_killerAt, &s_killerHeight);
+        Track(*from, to, t, ClntObjMgrGetActivePlayer(), &s_victimAt, &s_victimHeight);
+    } else {
+        return;
+    }
 
-    if (!s_aimed) {
+    if (from && !s_aimed) {
         // The first picture may come before the killer does: start from where he first is.
         for (size_t i = 0; i < s_count; i++) {
             if (const UnitSample* first = FindUnit(At(i), s_killer)) {
@@ -1033,11 +1076,24 @@ void KillCam::PlaceWorld() {
 }
 
 int32_t KillCam::Pose(CGObject_C* object, int32_t visible) {
-    if (s_state != State::Playing || !(object->m_obj->m_type & TYPEMASK_UNIT)) {
+    if ((s_state != State::Playing && s_state != State::Live) || !(object->m_obj->m_type & TYPEMASK_UNIT)) {
         return visible;
     }
 
     CGUnit_C* unit = static_cast<CGUnit_C*>(object);
+
+    if (s_state == State::Live) {
+        // The player's own camera may be inside their head, where their body is not drawn: from over there it is.
+        CM2Model* own = unit->m_obj->m_guid == ClntObjMgrGetActivePlayer() ? unit->GetObjectModel() : nullptr;
+
+        if (!own) {
+            return visible;
+        }
+
+        own->m_fadeAlpha = unit->m_alpha * (1.0f / 255.0f);
+        return 1;
+    }
+
     const Posed* posed = FindPosed(unit->m_obj->m_guid);
     CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
 
@@ -1139,10 +1195,4 @@ bool KillCam::OnVisualKit(CGObject_C* object, const PlaySpellVisuaKitData& data)
     event.fadeTime = data.m_effectFadeTime;
     s_kits.push_back(event);
     return false;
-}
-
-void KillCam::OnMove() {
-    if (s_state == State::Playing || s_state == State::Waiting) {
-        End("moved");
-    }
 }
