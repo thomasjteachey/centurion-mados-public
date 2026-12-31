@@ -10,6 +10,7 @@
 #include "WoW/Source/DB/Rec/CreatureTypeRec.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/Object/ObjectClient/GameObject_C.h"
+#include "WoW/Source/Object/ObjectClient/UnitMountFlip.h"
 #include "WoW/Source/Ui/MatchEnd.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -513,8 +514,14 @@ int32_t Script_QaMovement(lua_State* L) {
     return 7;
 }
 
+// MadosQAMountFlipOdds(n): one mounted jump in n flips, for a character with Acrobatics.
+int32_t Script_QaMountFlipOdds(lua_State* L) {
+    UnitMountFlip::SetOdds(static_cast<uint32_t>(lua_tonumber(L, 1)));
+    return 0;
+}
+
 // MadosQAAnimation([unit]) -> the animation ids of the whole body and of the upper body (-1: none of its own), the
-// shapeshift form. MadosQAAnimation(unit, id) also plays that animation, as a spell or a swing would.
+// shapeshift form, how far round an Acrobatics flip has the mount (0 to 1). MadosQAAnimation(unit, id) also plays that animation, as a spell or a swing would.
 int32_t Script_QaAnimation(lua_State* L) {
     const char* name = lua_tolstring(L, 1, nullptr);
     CGUnit_C* unit = GetUnitFromName(name ? name : "player");
@@ -528,7 +535,8 @@ int32_t Script_QaAnimation(lua_State* L) {
     lua_pushnumber(L, playing(0xFFFFFFFF));
     lua_pushnumber(L, unit->m_torsoKeyBone == -1 ? -1 : playing(unit->m_torsoKeyBone));
     lua_pushnumber(L, unit->GetShapeshiftForm());
-    return 3;
+    lua_pushnumber(L, UnitMountFlip::Turn(*unit));
+    return 4;
 }
 #endif
 }
@@ -596,6 +604,7 @@ void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("MadosQASecure", &Script_QaSecure);
     FrameScript_RegisterFunction("MadosQAMovement", &Script_QaMovement);
     FrameScript_RegisterFunction("MadosQAAnimation", &Script_QaAnimation);
+    FrameScript_RegisterFunction("MadosQAMountFlipOdds", &Script_QaMountFlipOdds);
 #endif
 }
 
@@ -609,6 +618,7 @@ void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("MadosQASecure");
     FrameScript_UnregisterFunction("MadosQAMovement");
     FrameScript_UnregisterFunction("MadosQAAnimation");
+    FrameScript_UnregisterFunction("MadosQAMountFlipOdds");
 #endif
 }
 
