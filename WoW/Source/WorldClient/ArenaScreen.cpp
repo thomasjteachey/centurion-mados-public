@@ -39,7 +39,7 @@ constexpr float kArenaX = -13205.9f;        // about here a realm is asked wheth
 constexpr float kArenaY = 271.8f;
 constexpr float kAskWithin = 400.0f;
 constexpr uint32_t kAskEvery = 10000;
-constexpr int32_t kEarly = 2500;            // a video is loaded this long before it begins
+constexpr int32_t kEarly = 1000;            // a video is loaded this long before it begins
 constexpr uint32_t kKeepBrowser = 60000;    // after the last use
 constexpr float kLean = 0.12f;              // how much the sides look down, yards a yard
 constexpr float kFrame = 0.7f;              // the frame around the picture
@@ -306,6 +306,36 @@ void Build(Builder& box, Builder& pictures) {
     }
     box.Quad({ corners[0][0], corners[0][1], corners[0][3], corners[0][2] }, false, 0x1C1510);
     box.Quad({ corners[1][0], corners[1][1], corners[1][3], corners[1][2] }, false, 0x14100C);
+}
+
+// Is it between the camera and the player? Whoever fights under it sees himself and not the box.
+bool InTheWay(const C3Vector& eye, const C3Vector& player) {
+    const float high = s_width * VideoPlayer::HEIGHT / VideoPlayer::WIDTH + kFrame + 1.0f;
+    const float half = s_width * 0.5f + kFrame + high * kLean + 1.0f;
+    const float c = cosf(s_facing);
+    const float s = sinf(s_facing);
+    const C3Vector a = eye - s_place;
+    const C3Vector b = player - s_place;
+    const float from[3] = { a.x * c + a.y * s, a.y * c - a.x * s, a.z };
+    const float to[3] = { b.x * c + b.y * s, b.y * c - b.x * s, b.z + 2.0f };
+    const float low[3] = { -half, -half, -kFrame - 1.0f };
+    const float top[3] = { half, half, high };
+    float enter = 0.0f;
+    float leave = 1.0f;
+    for (int32_t i = 0; i < 3; i++) {
+        const float way = to[i] - from[i];
+        if (fabsf(way) < 0.0001f) {
+            if (from[i] < low[i] || from[i] > top[i]) {
+                return false;
+            }
+            continue;
+        }
+        const float one = (low[i] - from[i]) / way;
+        const float two = (top[i] - from[i]) / way;
+        enter = std::max(enter, std::min(one, two));
+        leave = std::min(leave, std::max(one, two));
+    }
+    return enter <= leave;
 }
 
 void Draw() {
@@ -586,7 +616,8 @@ void Render() {
         return;
     }
     Play(at, now);
-    if (s_show->m_intValue && World::s_m2Scene && DistanceTo(CWorldScene::s_activeWorldView) < s_seenFrom * 2.0f) {
+    if (s_show->m_intValue && World::s_m2Scene && DistanceTo(CWorldScene::s_activeWorldView) < s_seenFrom * 2.0f
+        && !InTheWay(CWorldScene::s_activeWorldView, at)) {
         Draw();
     }
 }

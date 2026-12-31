@@ -215,7 +215,7 @@ local function MakeWindow()
     window.volume:SetScript("OnValueChanged", function(_, value) SetCVar("arenaScreenVolume", format("%.2f", value)) end)
     local hint = window:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
     hint:SetPoint("BOTTOMLEFT", 28, 20)
-    hint:SetText("Played by YouTube, so it may show ads. Longer videos and longer queues cost more.")
+    hint:SetText("Played by YouTube, so it may show ads.")
 
     window:SetScript("OnShow", function()
         PlaySound("igCharacterInfoOpen")
