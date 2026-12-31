@@ -131,7 +131,7 @@ bool LoadsBullets(const CHARACTER_INFO& info) {
     ItemDisplayInfoRec display;
     return ShootsWith(info) && info.m_inventoryItemType[INVSLOT_RANGED] == INVTYPE_RANGEDRIGHT
         && g_itemDisplayInfoDB.GetRecord(info.m_inventoryItemDisplayID[INVSLOT_RANGED], &display)
-        && !SStrStrI(display.m_modelName[0], "crossbow");
+        && SStrStrI(display.m_modelName[0], "firearm");
 }
 
 CharacterFightLooks::Hold HoldOf(const CHARACTER_INFO& info, bool shoots) {
