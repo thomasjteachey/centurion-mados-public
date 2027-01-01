@@ -63,6 +63,12 @@ local LINES = {
 	end,
 	function(amount) return "Dealt " .. Number(amount) .. " damage"; end,
 	function(amount) return "Healed " .. Number(amount) .. " damage"; end,
+	function(count, name)
+		if ( count > 1 or name == "" ) then
+			return count > 1 and format("Vanished before %d big hits landed", count) or "Vanished before a big hit landed";
+		end
+		return format("Vanished before %s's big hit landed", name);
+	end,
 };
 
 local frame, black, card, caption, hint;
