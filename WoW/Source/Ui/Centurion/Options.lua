@@ -662,8 +662,8 @@ end
 local names = UseStock(InterfaceOptionsNamesPanel)
 InterfaceOptionsNamesPanelUnitNameplates:Hide() -- its boxes are on the Nameplates page
 O.Slots(names, { { "tags", under = InterfaceOptionsNamesPanelFriendly, x = 2, y = -6, width = 340 } })
-O.Section(names, "tags"):CVarCheck("CenturionNameTagsCheck", "centurionNameTags", "World, Tournament and Bot Tags",
-    "Show World, Tournament or Bot above the names of players.")
+O.Section(names, "tags"):CVarCheck("CenturionNameTagsCheck", "centurionNameTags", "World, Tournament, Bot and Wildforged Tags",
+    "Show World, Tournament or Bot above the names of players, and Wildforged above monsters with a rarity.")
 
 -- ------------------------------------------------------------------ Display
 local display = UseStock(InterfaceOptionsDisplayPanel, "Which windows, frames and effects you see.")

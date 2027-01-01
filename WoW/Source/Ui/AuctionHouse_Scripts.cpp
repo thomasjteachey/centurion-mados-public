@@ -25,6 +25,7 @@
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/Types.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
+#include "WoW/Common/CenturionClient.h"
 
 // STATIC: 0x00A14F70
 static const AuctionItemClass s_auctionClasses[12] = {
@@ -444,6 +445,19 @@ static int32_t Script_CancelSell(lua_State* L) {
     return 0;
 }
 
+// Ours: the next searches are for Wildforged gear only
+static bool s_wildforgedOnly;
+
+// It goes along as one more column to sort by, which no realm ever read: one that does not know it finds everything.
+static const uint8_t WILDFORGED_COLUMN = 0x57;
+
+// CenturionAuctionWildforged([only]): sets it; true on a realm that has such gear
+static int32_t Script_CenturionAuctionWildforged(lua_State* L) {
+    s_wildforgedOnly = lua_toboolean(L, 1) != 0;
+    lua_pushboolean(L, CenturionClient::Build() != CenturionClient::EternityBuild);
+    return 1;
+}
+
 // VERIFY: 048eae8f manual
 // OFFSET: 0x0059BCF0
 static int32_t Script_QueryAuctionItems(lua_State* L) {
@@ -554,6 +568,12 @@ static int32_t Script_QueryAuctionItems(lua_State* L) {
             msg.Put(static_cast<uint8_t>(criteria->m_reverse != 0));
             numCriteria++;
         }
+    }
+
+    if (s_wildforgedOnly) {
+        msg.Put(WILDFORGED_COLUMN);
+        msg.Put(static_cast<uint8_t>(1));
+        numCriteria++;
     }
 
     msg.Set(countPos, numCriteria);
@@ -1242,6 +1262,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "GetAuctionSellItemInfo", &Script_GetAuctionSellItemInfo },
     { "StartAuction", &Script_StartAuction },
     { "QueryAuctionItems", &Script_QueryAuctionItems },
+    { "CenturionAuctionWildforged", &Script_CenturionAuctionWildforged },
     { "GetOwnerAuctionItems", &Script_GetOwnerAuctionItems },
     { "GetBidderAuctionItems", &Script_GetBidderAuctionItems },
     { "GetNumAuctionItems", &Script_GetNumAuctionItems },
