@@ -1,6 +1,7 @@
 SavedVariables.lua
 CharacterPane/CharacterPane.lua
 CharacterPane/helper.lua
+CharacterPane/Wildforged.lua
 CharacterPane/ForeverCharacterArt.lua
 CharacterPane/ForeverCharacterSubpanes.lua
 CharacterPane/ExpandedCharacterPane.lua
