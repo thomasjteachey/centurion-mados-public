@@ -22,6 +22,7 @@
 #include "Engine/Source/Model2/M2Light.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
+#include "Engine/Source/Services/GfxSingletonManager.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
@@ -273,6 +274,7 @@ uint32_t s_meshes;
 uint32_t s_people;
 uint32_t s_running;
 uint32_t s_veiled;
+uint32_t s_laid;                                // sparks laid on the ground so far
 uint32_t s_begun;                               // how often an animation of the whole body was begun
 bool s_often;
 char s_report[256];
@@ -314,10 +316,39 @@ void Free(CTexture*& texture) {
     }
 }
 
+// Sparks that lie on the ground, like the frost around a Frost Nova, ask how high it is. The world would answer for the place
+// in its own map; here it is where the nearest fighter stands.
+int32_t Floor(const C3Vector& at, float& height, void*) {
+    const Actor* best = nullptr;
+    float nearest = 30.0f;
+    for (const auto& one : s_actors) {
+        if (one && one->shown && one->doing != Falls && fabsf(one->at.z - at.z) < 15.0f) {
+            const float away = hypotf(one->at.x - at.x, one->at.y - at.y);
+            if (away < nearest) {
+                best = one.get();
+                nearest = away;
+            }
+        }
+    }
+    if (!best) {
+        return 0;
+    }
+    height = best->at.z;
+    s_laid++;
+    return 1;
+}
+
 // The stage is there only for this thread and only while one of these is.
 struct OnStage {
-    OnStage() { CharacterFightScene::Into(s_scene); }
-    ~OnStage() { CharacterFightScene::Into(nullptr); }
+    decltype(ParticleSystemManager::sm_projectCallback) floor = ParticleSystemManager::sm_projectCallback;
+    OnStage() {
+        CharacterFightScene::Into(s_scene);
+        ParticleSystemManager::sm_projectCallback = &Floor;
+    }
+    ~OnStage() {
+        CharacterFightScene::Into(nullptr);
+        ParticleSystemManager::sm_projectCallback = floor;
+    }
 };
 
 // ---------------------------------------------------------------- light
@@ -1986,8 +2017,8 @@ Tag Where(uint32_t n) {
 const char* Report() {
     uint32_t over = 0;
     const uint32_t lights = CharacterFightScene::Lights(&over);
-    snprintf(s_report, sizeof(s_report), "%.2f ms a picture, lately at most %.1f, %u fighters, %u models, %u meshes, %u wide, every %u ms, %u run, %u animations begun, %u veiled, %u lights, %u of them burn out",
-        s_cost, s_worst, s_people, s_models, s_meshes, 512u << s_size, s_often ? kFrameOften : kFrameEvery, s_running, s_begun, s_veiled, lights, over);
+    snprintf(s_report, sizeof(s_report), "%.2f ms a picture, lately at most %.1f, %u fighters, %u models, %u meshes, %u wide, every %u ms, %u run, %u animations begun, %u veiled, %u lights, %u of them burn out, %u sparks on the ground",
+        s_cost, s_worst, s_people, s_models, s_meshes, 512u << s_size, s_often ? kFrameOften : kFrameEvery, s_running, s_begun, s_veiled, lights, over, s_laid);
     return s_report;
 }
 }
