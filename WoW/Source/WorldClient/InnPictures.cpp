@@ -749,8 +749,10 @@ void SeeRoom(uint32_t now) {
     C3Vector diffuse;
     C3Vector specular;
     lighting.GetSunLight(way, ambient, diffuse, specular);
-    const auto part = [](float light) { return std::clamp(light / kRoom, 0.4f, 1.3f); };
+    // Mostly how much of it: the colour of a lamp would drown the painter's.
     const C3Vector light = ambient + diffuse * 0.5f;
+    const float grey = light.x * 0.3f + light.y * 0.59f + light.z * 0.11f;
+    const auto part = [grey](float one) { return std::clamp((grey + (one - grey) * 0.25f) / kRoom, 0.35f, 1.15f); };
     const C3Vector wanted(part(light.x), part(light.y), part(light.z));
     const float step = now - s_roomAt > 2000 ? 1.0f : std::min(1.0f, (now - s_roomAt) * 0.0015f);
     s_room = s_room + (wanted - s_room) * step;
@@ -802,7 +804,10 @@ void Hang(const Hanging& one, const C3Vector& eye, Builder& frames, Builder& can
         }
     }
     const float lie = 0.022f * s;
-    canvas.Quad({ at(-w, h, lie), at(w, h, lie), at(-w, -h, lie), at(w, -h, lie) }, Lit(kBright));
+    // Its rim is under the lip.
+    const float x = w + 0.012f * s;
+    const float y = h + 0.012f * s;
+    canvas.Quad({ at(-x, y, lie), at(x, y, lie), at(-x, -y, lie), at(x, -y, lie) }, Lit(kBright));
     // The plate is screwed to the wall under it.
     const float pw = w * 0.74f;
     const float ph = pw * kPlateHigh / kPlateWide;
