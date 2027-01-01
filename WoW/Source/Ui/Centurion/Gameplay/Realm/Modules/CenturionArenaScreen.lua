@@ -447,6 +447,10 @@ local function UpdateBar()
         if window then window:Hide() end
         return
     end
+    if GetCVar("arenaScreen") == "0" then           -- turned off: nothing of it is left but the goblin's window
+        if bar then bar:Hide() end
+        return
+    end
     if not bar then MakeBar() end
     bar:Show()
     local seconds, title, who, _, replay = CenturionArenaScreen_GetItem(1)
@@ -460,8 +464,6 @@ local function UpdateBar()
     local line = format("%s / %s   from %s", Clock(math.min(elapsed, seconds)), Clock(seconds), who)
     if elapsed < 0 then
         line = format("Next, from %s", who)
-    elseif GetCVar("arenaScreen") == "0" then
-        line = line .. "   (hidden)"
     elseif replay and count == 1 then
         -- needs no browser, so nothing is wrong
     elseif not replay and state == "failed" then
@@ -524,3 +526,11 @@ events:SetScript("OnUpdate", function(_, elapsed)
         UpdateBar()
     end
 end)
+
+-- Options > Interface > PvP
+if CenturionOptions and CenturionMatchOptionsPanel then
+    local section = CenturionOptions.Section(CenturionMatchOptionsPanel, "arenaScreen", "Gurubashi Arena")
+    section:CVarCheck("CenturionArenaScreenCheck", "arenaScreen", "Show the big screen",
+        "The screen over the Gurubashi Arena, with players' videos and with fights. Turned off, you neither see nor hear it, and the music there keeps playing.",
+        function(on) if window and window.show then window.show:SetChecked(on) end end)
+end

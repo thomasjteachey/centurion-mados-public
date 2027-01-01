@@ -24,6 +24,7 @@
 #include "WoW/Source/Net/Types.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/SoundInterface/SoundInterface2.h"
 #include "WoW/Source/Ui/ChatFrame.h"
 #include "WoW/Source/Ui/Types.h"
 #include "WoW/Source/WorldClient/ArenaLive.h"
@@ -48,6 +49,7 @@ constexpr uint32_t kBright = 0xA0A0A0;      // of the picture: the full screen g
 constexpr float kRim = 0.18f;               // the gold line in it
 constexpr float kSeam = 0.14f;              // and where two sides meet
 constexpr float kTalk = 8.0f;                // from where the realm's goblin was spoken to; then the talk is over
+constexpr float kFadeMusic = 1000.0f;       // ms
 constexpr float kLoudTo = 0.35f;            // of the way to where it cannot be heard any more
 
 struct Item {
@@ -80,6 +82,8 @@ uint32_t s_zero;            // when the first one began
 uint32_t s_playing;         // the item the player was told to play, 0 = none
 uint32_t s_lastUse;
 int32_t s_volume = -1;
+float s_music = 1.0f;       // of the game's own music: nothing while a video is on
+uint32_t s_musicTime;
 Texture s_video;
 Texture s_card;
 CTexture* s_white;          // what the frame is drawn with
@@ -217,6 +221,26 @@ void Loudness(float distance) {
     if (percent != s_volume) {
         s_volume = percent;
         VideoPlayer::SetVolume(percent);
+    }
+}
+
+void SetMusic(float share) {
+    static CVar* s_cvar = CVar::Lookup("Sound_MusicVolume");
+    s_music = share;
+    if (s_cvar) {
+        SI2::SetChannelGroupVolume(1, s_cvar->m_floatValue * share);
+        SI2::SetChannelGroupVolume(5, s_cvar->m_floatValue * share);
+    }
+}
+
+// The game's music makes room for a video that runs, and comes back after it. Set again with every frame: the slider in the
+// options and the voice chat set it too.
+void Music(uint32_t now) {
+    const bool quiet = s_playing && VideoPlayer::GetStatus().state == VideoPlayer::State::Playing;
+    const float step = std::min<uint32_t>(now - s_musicTime, 100) / kFadeMusic;
+    s_musicTime = now;
+    if (quiet || s_music < 1.0f) {
+        SetMusic(quiet ? std::max(s_music - step, 0.0f) : std::min(s_music + step, 1.0f));
     }
 }
 
@@ -428,6 +452,9 @@ void Draw() {
 
 void Forget() {
     StopVideo();
+    if (s_music < 1.0f) {
+        SetMusic(1.0f);     // at once: nobody may be there to do it slowly
+    }
     s_known = false;
     s_talking = false;
     s_items.clear();
@@ -505,7 +532,7 @@ const char* StateName() {
 }
 
 // CenturionArenaScreen_GetState() -> near enough to see it, videos in the queue, seconds the first has been on, what the player does,
-// whether one still stands with the goblin who puts them on.
+// whether one still stands with the goblin who puts them on, and for tests how loud the game's own music is.
 int32_t Script_GetState(lua_State* L) {
     const CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     lua_pushboolean(L, s_known && player && DistanceTo(player->GetPosition()) <= s_seenFrom);
@@ -517,7 +544,8 @@ int32_t Script_GetState(lua_State* L) {
         s_talking = player && away.x * away.x + away.y * away.y + away.z * away.z < kTalk * kTalk;
     }
     lua_pushboolean(L, s_talking);
-    return 5;
+    lua_pushnumber(L, SI2::GetChannelGroupVolume(1));
+    return 6;
 }
 
 // CenturionArenaScreen_GetLive() -> what fight is on the screen while there is no video, for tests what it takes, and whether it is a
@@ -717,6 +745,7 @@ void Render() {
         return;
     }
     Play(at, now);
+    Music(now);
     // Whoever looks elsewhere need not have the next picture of a live fight drawn.
     C44Matrix view;
     GxXformView(view);

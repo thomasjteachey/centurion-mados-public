@@ -734,10 +734,10 @@ end
 -- ------------------------------------------------------------------ PvP
 -- kills: CenturionKillAnnouncer.lua. killCam: CenturionKillCam.lua, which asks for its section on Timers and Meters.
 -- match: CenturionMatchMusic.lua,
--- CenturionPlayOfTheGame.lua, CenturionVictoryPodium.lua
+-- CenturionPlayOfTheGame.lua, CenturionVictoryPodium.lua. arenaScreen: CenturionArenaScreen.lua
 local pvp = O.Page("CenturionMatchOptionsPanel", "PvP", 55,
     "When you kill or are killed, and during a battleground or arena.")
-O.Slots(pvp, { "kills", "killCam", "match" })
+O.Slots(pvp, { "kills", "killCam", "match", "arenaScreen" })
 O.Section(pvp, "match", "In battlegrounds and arenas")
 display.routes = { match = pvp }
 timers.routes = { killCam = pvp }
