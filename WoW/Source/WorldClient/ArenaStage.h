@@ -12,7 +12,7 @@ class CGxTex;
 // tells what to show (ArenaLive.cpp reads it), and everything is drawn a third of a second later, so that what comes five
 // times a second can be drawn as one movement.
 namespace ArenaStage {
-    void Open(int32_t map);             // an empty stage on that map
+    void Open(int32_t map, float room);  // `room`: what is kept free over the names, of the picture's height
     void Close();                       // nobody is on it any more
     void Leave();                       // and its models and textures go too
 

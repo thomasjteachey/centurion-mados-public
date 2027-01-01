@@ -384,7 +384,7 @@ void Show(const char* text) {
     }
     s_title = text;
     s_titleWide = Write(s_things, kTitle, 34, s_title);
-    ArenaStage::Open(map);
+    ArenaStage::Open(map, s_kind == Fight ? 0.04f : 0.16f);
 }
 
 // <n>:<side>:<class and the rest of his looks>:<name>
@@ -526,6 +526,12 @@ void PutClass(CGxTex* classes, uint32_t depth, uint32_t cls, float x, float y, f
 
 // Over everybody's head how he is, and over who is near who he is.
 void DrawTags(uint32_t now, CGxTex* things, CGxTex* names) {
+    struct Place {
+        float x0, y0, x1, y1;
+    };
+    static std::vector<Place> s_taken;
+    s_taken.clear();
+    const float ceiling = s_kind == Fight ? 0.55f : 1.6f;
     for (uint32_t n = 0; n < s_actors.size(); n++) {
         const Actor& actor = s_actors[n];
         const ArenaStage::Tag tag = ArenaStage::Where(n);
@@ -536,18 +542,37 @@ void DrawTags(uint32_t now, CGxTex* things, CGxTex* names) {
         const float x = tag.above.x * kWide;
         float y = tag.above.y * kHigh;
         // Under the score and over the title.
-        y = std::max(y, s_kind == Fight ? 0.6f : 1.6f);
+        y = std::max(y, ceiling);
         const float half = (actor.pet ? 0.5f : 0.8f) * scale;
         const float high = 0.13f * scale;
+        const float tall = 0.42f * scale;
+        const int32_t cell = !actor.pet && tag.away < kNamedWithin ? NameOf(n, now) : -1;
+        // Names do not lie on each other: the later one goes over the earlier, or under it at the upper edge.
+        const float reach = cell >= 0 ? std::max(half, tall * s_nameWide[cell] / 50.0f) : half;
+        const float over = high + (cell >= 0 ? 0.06f + tall : 0.0f);
+        const float stood = y;
+        for (bool down : { false, true }) {
+            y = stood;
+            for (size_t i = 0; i < s_taken.size(); i++) {
+                const Place& one = s_taken[i];
+                if (x - reach < one.x1 && x + reach > one.x0 && y - over < one.y1 && y > one.y0) {
+                    y = down ? one.y1 + over + 0.06f : one.y0 - 0.06f;
+                    i = ~size_t(0);
+                    if (y < ceiling || y > kHigh) {
+                        break;
+                    }
+                }
+            }
+            if (y >= ceiling) {
+                break;
+            }
+        }
+        s_taken.push_back({ x - reach, y - over, x + reach, y });
         const uint32_t color = SideColor(actor.side);
         PutCell(things, 4, kWhite, x - half - 0.03f, y - high - 0.03f, x + half + 0.03f, y + 0.03f, 0xC0000000);
         PutCell(things, 5, kWhite, x - half, y - high, x - half + 2.0f * half * tag.health, y, color);
-        if (!actor.pet && tag.away < kNamedWithin) {
-            const int32_t cell = NameOf(n, now);
-            if (cell >= 0) {
-                const float tall = 0.42f * scale;
-                PutText(names, 4, NameCell(cell), s_nameWide[cell], x - tall * s_nameWide[cell] / 50.0f, y - high - 0.06f - tall, tall, 0xFFFFFFFF);
-            }
+        if (cell >= 0) {
+            PutText(names, 4, NameCell(cell), s_nameWide[cell], x - tall * s_nameWide[cell] / 50.0f, y - over, tall, 0xFFFFFFFF);
         }
     }
 }

@@ -238,6 +238,9 @@ CTexture* s_white;
 CTexture* s_shadow;
 
 C3Vector s_eye;
+float s_room = 0.08f;                            // of the picture's height, over the names
+float s_lift = 0.0f;                             // how far the camera looks up so that the names are in the picture
+uint32_t s_lifted = ~0u;                         // the shot that is for
 C3Vector s_ahead;
 C3Vector s_right;
 C3Vector s_up;
@@ -1378,6 +1381,46 @@ void Happen(const Deed& deed, uint32_t now) {
 
 // ---------------------------------------------------------------- the camera and the picture
 
+// The realm points the camera at the fighters; how tall they are only the client knows. It looks up until their names are
+// in the picture, as long as their feet stay over the title.
+void Lift(uint32_t shot, const C3Vector& focus) {
+    const float high = tanf(kFov * 0.5f);
+    float top = 1e9f;
+    float bottom = -1e9f;
+    for (const auto& one : s_actors) {
+        if (!one || !one->shown || !one->model || !one->alive || Length(one->at - focus) > 14.0f) {
+            continue;
+        }
+        const C3Vector feet = one->at - s_eye;
+        const C3Vector head(feet.x, feet.y, feet.z + HeightOf(*one) + (one->mountDisplay ? 1.6f : 0.0f) + 0.35f);
+        const float deep = Dot(head, s_ahead);
+        const float deepFeet = Dot(feet, s_ahead);
+        if (deep < 2.0f || deepFeet < 2.0f || fabsf(Dot(head, s_right)) > deep * high * kAspect) {
+            continue;
+        }
+        // From 0 to 1, as the tags have it; the name with its bar takes more the nearer he is.
+        top = std::min(top, 0.5f - Dot(head, s_up) / (deep * high) * 0.5f - 0.07f * std::clamp(14.0f / deep, 0.45f, 1.1f));
+        bottom = std::max(bottom, 0.5f - Dot(feet, s_up) / (deepFeet * high) * 0.5f);
+    }
+    float wanted = 0.0f;
+    if (bottom > top) {
+        wanted = std::clamp(std::min(s_room - top, 0.88f - bottom), 0.0f, 0.35f);
+    }
+    if (s_lifted != shot) {
+        // Nobody stands there yet: the right way from the first picture with somebody in it.
+        s_lift = wanted;
+        if (bottom > top) {
+            s_lifted = shot;
+        }
+    } else {
+        s_lift += (wanted - s_lift) * 0.04f;
+    }
+    const float angle = atanf(s_lift * 2.0f * high);
+    const C3Vector ahead = s_ahead;
+    s_ahead = ahead * cosf(angle) + s_up * sinf(angle);
+    s_up = s_up * cosf(angle) - ahead * sinf(angle);
+}
+
 // Where the camera stands now. Another shot begins where it is.
 bool Aim(uint32_t now) {
     const uint32_t when = now - kBehind;
@@ -1421,6 +1464,7 @@ bool Aim(uint32_t now) {
     s_right = Cross(s_ahead, C3Vector(0.0f, 0.0f, 1.0f));
     s_right = s_right * (1.0f / std::max(Length(s_right), 0.001f));
     s_up = Cross(s_right, s_ahead);
+    Lift(shot, focus);
     return true;
 }
 
@@ -1501,9 +1545,11 @@ void Empty() {
 }
 }
 
-void Open(int32_t map) {
+void Open(int32_t map, float room) {
     Close();
     s_map = map;
+    s_room = room;
+    s_lifted = ~0u;
     if (!s_scene) {
         s_scene = M2CreateScene();
     }
