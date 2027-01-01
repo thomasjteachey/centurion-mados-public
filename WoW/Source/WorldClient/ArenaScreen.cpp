@@ -82,6 +82,7 @@ uint32_t s_lastUse;
 int32_t s_volume = -1;
 Texture s_video;
 Texture s_card;
+CTexture* s_white;          // what the frame is drawn with
 bool s_videoShows;          // it has a picture of the item that is on
 C3Vector s_talkedAt;
 bool s_talking;             // to the goblin who puts the videos on
@@ -157,8 +158,7 @@ void Free(Texture& one) {
     std::vector<uint32_t>().swap(one.pixels);
 }
 
-// What is on it while there is no video: a dark glass with a golden triangle. The upper left corner is white; the frame
-// is drawn with it.
+// What is on it while there is no video: a dark glass with a golden triangle.
 void DrawCard() {
     uint32_t w;
     uint32_t h;
@@ -180,9 +180,6 @@ void DrawCard() {
                 const float b = 16.0f * edge + (60.0f - 16.0f * edge) * gold;
                 to[y * w + x] = 0xFF000000 | static_cast<uint32_t>(r) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(b);
             }
-        }
-        for (uint32_t y = 0; y < std::max(h / 16, 1u); y++) {
-            std::fill_n(to + y * w, std::max(w / 16, 1u), 0xFFFFFFFF);
         }
         if (w == 1 && h == 1) {
             return;
@@ -266,7 +263,7 @@ struct Builder {
         const uint16_t first = static_cast<uint16_t>(positions.size());
         for (int32_t i = 0; i < 4; i++) {
             positions.push_back(at[i]);
-            coords.push_back(picture ? C2Vector(i % 2 ? 1.0f : 0.0f, i / 2 ? 1.0f : 0.0f) : C2Vector(0.02f, 0.02f));
+            coords.push_back(picture ? C2Vector(i % 2 ? 1.0f : 0.0f, i / 2 ? 1.0f : 0.0f) : C2Vector(0.5f, 0.5f));
             CImVector c;
             c.a = 0xFF;
             c.r = static_cast<uint8_t>(color >> 16);
@@ -383,7 +380,13 @@ void Draw() {
     }
     CGxTex* card = Upload(s_card, false);
     CGxTex* video = s_videoShows ? Upload(s_video, false) : nullptr;
-    if (!card) {
+    if (!s_white) {
+        CImVector white;
+        white.a = white.r = white.g = white.b = 0xFF;
+        s_white = TextureCreateSolid(white);
+    }
+    CGxTex* frame = s_white ? TextureGetGxTex(s_white, 1, nullptr) : nullptr;
+    if (!card || !frame) {
         return;
     }
 
@@ -413,7 +416,7 @@ void Draw() {
     GxRsSet(GxRs_DepthWrite, 1);
     GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Opaque));
     g_theGxDevicePtr->RsSet(GxRs_Texture1, static_cast<CGxTex*>(nullptr));
-    box.Draw(card);
+    box.Draw(frame);
     CGxTex* live = FromRealm() ? ArenaLive::Picture() : nullptr;
     pictures.Draw(live ? live : video ? video : card);
     GxXformPop(GxXform_Tex0);
@@ -647,6 +650,10 @@ void Leave() {
     VideoPlayer::Close();
     Free(s_video);
     Free(s_card);
+    if (s_white) {
+        HandleClose(reinterpret_cast<HOBJECT>(s_white));
+        s_white = nullptr;
+    }
     ArenaLive::Leave();
 }
 
