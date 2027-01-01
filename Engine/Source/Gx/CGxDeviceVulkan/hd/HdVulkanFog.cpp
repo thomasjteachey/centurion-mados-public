@@ -356,6 +356,19 @@ float Clamp(float x,float lo,float hi) {return std::isfinite(x)?std::clamp(x,lo,
                 strength *= 1.0f - w;
             }
         }
+        // Centurion: a light the server put over the zone's (SMSG_OVERRIDE_LIGHT) brings its own fog, or none.
+        const LightRec* overrides[8];
+        float weights[8];
+        const int32_t overrideCount = DayNight::GetLightOverrides(overrides, weights, 8);
+        for (int32_t i = 0; i < overrideCount; i++) {
+            HD::ForeverFog other;
+            if (LightFog(overrides[i], time, storm, other)) {
+                if (!have) { fog = other; have = true; strength = weights[i]; }
+                else { LerpFog(fog, other, weights[i]); strength += (1.0f - strength) * weights[i]; }
+            } else {
+                strength *= 1.0f - weights[i];
+            }
+        }
         return have ? strength : 0.0f;
     }
 

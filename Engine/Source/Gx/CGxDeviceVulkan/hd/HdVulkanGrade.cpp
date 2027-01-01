@@ -300,6 +300,15 @@ float Clamp(float v,float lo,float hi){return std::isfinite(v)?std::clamp(v,lo,h
             luts.Scale(1.0f - nearLights[i].weight);
             AddLight(luts, nearLights[i].light, time, storm, nearLights[i].weight);
         }
+
+        // Centurion: a light the server put over the zone's (SMSG_OVERRIDE_LIGHT) is graded as where it comes from.
+        const LightRec* overrides[8];
+        float weights[8];
+        const int32_t overrideCount = DayNight::GetLightOverrides(overrides, weights, 8);
+        for (int32_t i = 0; i < overrideCount; i++) {
+            luts.Scale(1.0f - weights[i]);
+            AddLight(luts, overrides[i], time, storm, weights[i]);
+        }
     }
 
 

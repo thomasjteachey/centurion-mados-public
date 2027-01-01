@@ -2022,6 +2022,50 @@ DayNight::LightQE DayNight::LightQueue::Pop() {
     return top;
 }
 
+// Centurion: how much of the scene a light override is. One for a map's own light, which has no place and no reach in
+// most maps (Light.dbc: 0), counts everywhere on it: that is how the server changes the sky wherever somebody is. The
+// original never showed those at all. Every other one reaches as far as the light it stands in for.
+static float LightOverrideWeight(const DayNight::AreaLightOverride& override) {
+    const LightRec* light = override.m_light;
+
+    if (light->m_gameFalloffEnd <= 0.0f) {
+        return override.m_fade;
+    }
+
+    float dx = DayNight::g_dnInfo.m_lightRefPos.x - light->m_gameCoords[0];
+    float dy = DayNight::g_dnInfo.m_lightRefPos.y - light->m_gameCoords[1];
+    float dz = DayNight::g_dnInfo.m_lightRefPos.z - light->m_gameCoords[2];
+    float distance = sqrt(dx * dx + dy * dy + dz * dz);
+
+    if (distance >= light->m_gameFalloffEnd) {
+        return 0.0f;
+    }
+
+    float weight = 1.0f;
+
+    if (distance > light->m_gameFalloffStart) {
+        weight = 1.0f - (distance - light->m_gameFalloffStart) / (light->m_gameFalloffEnd - light->m_gameFalloffStart);
+    }
+
+    return override.m_fade < weight ? override.m_fade : weight;
+}
+
+int32_t DayNight::GetLightOverrides(const LightRec** lights, float* weights, int32_t max) {
+    int32_t count = 0;
+
+    for (uint32_t i = 0; i < s_areaLightOverrides.m_count && count < max; i++) {
+        float weight = LightOverrideWeight(s_areaLightOverrides.m_data[i]);
+
+        if (weight > 0.0f) {
+            lights[count] = s_areaLightOverrides.m_data[i].m_light;
+            weights[count] = weight;
+            count++;
+        }
+    }
+
+    return count;
+}
+
 // VERIFY: 882785f0 manual
 // OFFSET: 0x007F1360
 void DayNight::DoAreaLights(CurrentLight* light, int32_t underwater) {
@@ -2087,16 +2131,12 @@ void DayNight::DoAreaLights(CurrentLight* light, int32_t underwater) {
             override->m_fade = fade < 0.0f ? 0.0f : fade;
         }
 
-        const LightRec* overrideLight = override->m_light;
+        float weight = LightOverrideWeight(*override);
 
-        if (override->m_fade > 0.0f) {
-            float dx = DayNight::g_dnInfo.m_lightRefPos.x - overrideLight->m_gameCoords[0];
-            float dy = DayNight::g_dnInfo.m_lightRefPos.y - overrideLight->m_gameCoords[1];
-            float dz = DayNight::g_dnInfo.m_lightRefPos.z - overrideLight->m_gameCoords[2];
-
-            if (overrideLight->m_gameFalloffEnd * overrideLight->m_gameFalloffEnd > dx * dx + dy * dy + dz * dz) {
-                DayNight::BlendAreaLight(light, overrideLight, underwater, override->m_fade);
-            }
+        if (weight > 0.0f) {
+            CurrentLight blend;
+            DayNight::BlendAreaLightColors(&blend, override->m_light, underwater);
+            DayNight::BlendOutputs(light, &blend, weight);
         }
 
         if (override->m_state == 2 && override->m_fade == 0.0f) {
@@ -2130,7 +2170,17 @@ static float HdFogEndFloor(float end, float farClip) {
     if (floorEnd > farClip) {
         floorEnd = farClip;
     }
-    return floorEnd > end ? floorEnd : end;
+    if (floorEnd <= end) {
+        return end;
+    }
+    // Centurion: a light the server put over the zone's brings its own fog, as close as it is meant to be.
+    const LightRec* lights[8];
+    float weights[8];
+    float own = 0.0f;
+    for (int32_t i = DayNight::GetLightOverrides(lights, weights, 8); i-- > 0;) {
+        own = weights[i] > own ? weights[i] : own;
+    }
+    return floorEnd + (end - floorEnd) * own;
 }
 
 // VERIFY: 729edd43 manual
@@ -3297,7 +3347,7 @@ void DayNight::AddLightOverride(int32_t lightId, int32_t overrideId, uint32_t du
     entry->m_id = lightId;
     entry->m_state = 1;
     entry->m_lastTime = OsGetAsyncTimeMs();
-    entry->m_duration = duration;
+    entry->m_duration = duration ? duration : 1;
     DayNight::ResetFogAccumulators(true);
 }
 
@@ -3305,16 +3355,17 @@ void DayNight::AddLightOverride(int32_t lightId, int32_t overrideId, uint32_t du
 // OFFSET: 0x007F11A0
 void DayNight::RemoveLightOverride(int32_t lightId, uint32_t duration) {
     for (uint32_t i = 0; i < s_areaLightOverrides.m_count; i++) {
-        if (s_areaLightOverrides.m_data[i].m_id != static_cast<uint32_t>(lightId)) {
+        // Centurion: one that is already on its way out is left to it. The original stopped at the first with this id:
+        // with two (one light taking over from another), the newer one then stayed for good.
+        if (s_areaLightOverrides.m_data[i].m_id != static_cast<uint32_t>(lightId) || s_areaLightOverrides.m_data[i].m_state == 2) {
             continue;
         }
 
         AreaLightOverride* entry = &s_areaLightOverrides.m_data[i];
         entry->m_state = 2;
         entry->m_lastTime = OsGetAsyncTimeMs();
-        entry->m_duration = duration;
+        entry->m_duration = duration ? duration : 1;
         DayNight::ResetFogAccumulators(true);
-        return;
     }
 }
 
