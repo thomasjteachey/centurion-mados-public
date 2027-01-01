@@ -41,6 +41,7 @@ void AsyncFileReadIncreasePriority(CAsyncObject* object);
 void AsyncFileReadIngameProgressCallback(void (*startCallback)(), void (*progressCallback)(float, int32_t));
 void AsyncFileReadInitialize(uint32_t threadSleep, uint32_t handlerTimeout);
 bool AsyncFileReadIsReading();
+bool AsyncFileReadNames(char* names, uint32_t size);
 void AsyncFileReadLinkObject(CAsyncObject* object, int32_t urgent);
 void AsyncFileReadLinkStaleObject(CAsyncObject* object, int32_t urgent);
 void AsyncFileReadObject(CAsyncObject* object, int32_t urgent);

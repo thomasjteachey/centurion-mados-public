@@ -56,6 +56,7 @@ void FillSpell(SpellInfo& to, PlayerbotData::Spell const& from) {
     to.StancesNot = from.stancesNot;
     to.Targets = from.targets;
     to.TargetCreatureType = from.targetCreatureType;
+    to.FacingCasterFlags = from.facing;
     to.CasterAuraState = from.casterAuraState;
     to.TargetAuraState = from.targetAuraState;
     to.CasterAuraStateNot = from.casterAuraStateNot;
@@ -553,6 +554,7 @@ int32 SlotOf(Unit const* unit) {
 
 Unit* ObjectAccessor::GetUnit(WorldObject const&, ObjectGuid const& guid) { return UnitOf(guid); }
 Player* ObjectAccessor::GetPlayer(WorldObject const&, ObjectGuid const& guid) { return FindConnectedPlayer(guid); }
+Player* ObjectAccessor::GetPlayer(Map const*, ObjectGuid const& guid) { return FindConnectedPlayer(guid); }
 
 Player* ObjectAccessor::FindConnectedPlayer(ObjectGuid const& guid) {
     Unit* unit = UnitOf(guid);
@@ -713,6 +715,7 @@ bool Unit::HasUnitState(uint32 mask) const {
     state |= HasAuraType(SPELL_AURA_MOD_CONFUSE) ? UNIT_STATE_CONFUSED : 0;
     state |= GetCurrentSpell(CURRENT_GENERIC_SPELL) || GetCurrentSpell(CURRENT_CHANNELED_SPELL) ? UNIT_STATE_CASTING : 0;
     state |= walks ? UNIT_STATE_MOVING : 0;
+    state |= jumps ? UNIT_STATE_JUMPING : 0;
     return (state & mask) != 0;
 }
 
@@ -995,6 +998,10 @@ bool NodeCoordinator::IsBeyondHeldGround(Player const*, WorldObject const*) { re
 bool ObjectiveCoordinator::GetOrders(Player const*, ObjectiveBotOrders&) { return false; }
 bool ObjectiveCoordinator::HasObjectives(Battleground const*) { return false; }
 bool PveManager::MayProactivelyEngage(Player const*, Player const*) { return true; }
+bool TravelRoutes::IsTakingLedge(Player const*) { return false; }
+bool TravelRoutes::IsLeavingBase(Player const*) { return false; }
+bool TravelRoutes::IsCuttingOff(Player const*) { return false; }
+bool TravelRoutes::MayMountOnTheWay(Player const*) { return false; }
 
 bool PvpClassActions::IsCasterSpellCooldownActive(Player const* player, uint32 id) {
     auto found = player->pauses.find(id);

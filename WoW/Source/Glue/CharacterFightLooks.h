@@ -41,6 +41,9 @@ namespace CharacterFightLooks {
     // Who shoots takes the other weapons in hand for a fight at arm's length, and the bow again for the next shot.
     void Draw(Body& body, const CHARACTER_INFO& info, bool melee);
 
+    // Whether there is a dagger in a hand (INVSLOT_MAINHAND or INVSLOT_OFFHAND).
+    bool HoldsDagger(const CHARACTER_INFO& info, int32_t slot);
+
     // What a creature holds in its hands.
     void Equip(CM2Model* model, const CHARACTER_INFO& info);
 

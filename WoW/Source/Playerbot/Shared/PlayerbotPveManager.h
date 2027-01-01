@@ -21,11 +21,14 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
+class Map;
 class Player;
 class WorldObject;
+struct Position;
 
 namespace playerbot
 {
@@ -409,6 +412,7 @@ public:
         Approach = 1,   // walk up to a person and stand facing them (a Mok'gora challenger)
         Escort   = 2,   // stay beside another bot and join its fights (a hunted bot's friends)
         Pursue   = 3,   // go after a person it is in a feud with and fight them
+        Scene    = 4,   // stand where a tale puts it (SetSceneErrand, never SetNoticeErrand)
     };
     // Whether this errand's bot may be landed near its person (the 210 yard
     // dispatch) when it is far away: as the notices' switch says, or always or
@@ -434,6 +438,86 @@ public:
     // Whether a bot on an errand far from its person may be landed near them
     // (the 210 yard dispatch) or must walk. A config switch, set on every load.
     static void SetNoticeDispatchAllowed(bool allowed);
+
+    // --- the realm's tales (scripts/Custom/custom_tales.cpp) ----------------
+    //
+    // A tale borrows a few bots and gives each a place to be. It is a notice
+    // errand like the ones above: it replaces the bot's own life until it is
+    // cleared, and it ends with the bot's session. World thread, maps idle.
+    struct SceneOrder
+    {
+        ObjectGuid Follow;          // stand this near somebody, wherever they go...
+        float Near = 6.0f;
+        float X = 0.0f;             // ...or, with nobody to follow, on this spot
+        float Y = 0.0f;
+        float Z = 0.0f;
+        float O = 0.0f;
+        ObjectGuid Face;            // once there, look at them rather than along O
+        bool Walk = false;          // at a walk, not a run
+        bool Pacified = false;      // hit or not, it does not fight (a yielded duellist)
+        float Reach = 2.0f;         // how near the spot is there
+    };
+    static void SetSceneErrand(ObjectGuid bot, SceneOrder const& order);
+
+    enum class SceneLanding : uint8
+    {
+        Done    = 0,
+        Retry   = 1,                // out of path budget this second: ask again
+        Refused = 2,
+    };
+    // Why a cast could not be landed, added up over every try: what was wrong,
+    // and how often. For the log line of a tale that found no way in.
+    struct SceneRefusals
+    {
+        std::map<std::string, uint32> Counts;
+        std::string LastSpot;       // the last landing spot turned down, and why
+
+        void Add(std::string const& reason) { ++Counts[reason]; }
+    };
+    // Bring a tale's cast to one spot 210 yards from the person it is for: out
+    // of everybody's sight, on ground that connects to them on foot. A bot that
+    // is near enough to walk is left where it is. All of them or none.
+    // Given a direction, the spots nearest to it are tried first.
+    static SceneLanding LandSceneCast(std::vector<Player*> const& cast, Player* person,
+        SceneRefusals* refusals = nullptr, float const* towards = nullptr);
+    // Put one of a cast down somewhere of its own. Refused when anybody would see it arrive.
+    static SceneLanding LandAt(Player* bot, Map* map, float x, float y, float z);
+    // Dry ground about this far from the person, near this direction, that they
+    // can see and could walk to.
+    static SceneLanding FindSceneSpot(Player* person, float yards, float angle, float& x, float& y, float& z);
+
+    // Somebody else's already: a companion, a notice's bot, in a fight, on its
+    // way to a summons, sent or raised to hunt a bounty. World thread.
+    static bool IsSpokenFor(Player const* bot);
+
+    // --- hired fighters (scripts/Custom/custom_hirelings.cpp) ---------------
+    //
+    // A world bot or a likeness (a transient copy) working for one person. The
+    // hirelings script owns the contract and says when one starts and stops;
+    // the manager owns what the fighter does in between. World thread, except
+    // IsHirelingToldToStay.
+
+    // Whether this bot could be hired right now, and if not, a few words that
+    // finish "They are ...".
+    static bool CanTakeHire(Player* bot, std::string& whyNot);
+
+    // Ground a short walk behind the employer.
+    static bool PickHirelingLanding(Player* employer, Position& landing);
+    // Teleport a hired fighter to its employer. False when it cannot go yet.
+    static bool BringHireling(Player* hireling, Player* employer);
+
+    static void StartHireling(Player* hireling, ObjectGuid employer);
+    static void StopHireling(ObjectGuid hireling);
+    static bool IsHirelingToldToStay(ObjectGuid hireling);
+
+    enum class HirelingOrder : uint8
+    {
+        Follow  = 0,
+        Stay    = 1,
+        Passive = 2,
+        Attack  = 3,
+    };
+    static void OrderHireling(Player* hireling, HirelingOrder order, ObjectGuid target);
 
     // How aggressive this bot is by nature, 1-100 (the same figure the hunt
     // schedule and the GM stats feed read).

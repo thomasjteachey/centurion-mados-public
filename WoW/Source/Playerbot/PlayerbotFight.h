@@ -15,6 +15,7 @@ constexpr int32_t MOST = 32;
 
 enum Arms { ARMS_NONE, ARMS_ONE, ARMS_SHIELD, ARMS_PAIR, ARMS_TWO, ARMS_STAFF };
 enum Shot { SHOT_NONE, SHOT_BOW, SHOT_WAND };
+enum Blade { BLADE_GUESS, BLADE_DAGGER, BLADE_OTHER };     // in the right hand; a rogue without a dagger cannot backstab
 
 enum Kind {
     KIND_CAST,                              // begins to cast; seconds, a channel if amount is 1
@@ -31,6 +32,7 @@ enum Kind {
     KIND_AURA,                              // it has come under a spell, or stays under it for longer
     KIND_AURA_END,
     KIND_LEAP,                              // charges, blinks or is thrown to a place; seconds, 0 = at once
+    KIND_JUMP,                              // jumps along its way, to cast at somebody behind it in the air; seconds until it lands
 };
 
 struct Event {
@@ -65,6 +67,9 @@ struct State {
     bool hidden;                            // cannot be seen but by its own
     bool fights;
     bool healer;
+    int32_t aim;                            // whom it turns to at once, in the air or standing, -1 = nobody
+    bool turns;                             // it is in the air for that, and its way is not to be changed
+    bool waits;                             // it is to stop now, not when it looks again where to go
 };
 
 // A fight on the ground the source knows. Only one at a time. In an endless one nobody dies or runs out of mana: a blow that
@@ -74,12 +79,12 @@ void End();
 
 // Somebody comes in, fresh; tree 0 to 2 is the talents (as the bots count them), -1 any. With talents of its own, given as
 // their spells, it plays those and tree does not matter, unless they say nothing of what it is.
-void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, Arms arms, Shot shot, float radius, const std::vector<int32_t>& talents = {});
+void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, Arms arms, Shot shot, float radius, const std::vector<int32_t>& talents = {}, Blade blade = BLADE_GUESS);
 void Leave(int32_t slot);
 bool There(int32_t slot);
 
-// Where it is now, whether it runs, and which way it looks.
-void Place(int32_t slot, float x, float y, float z, float facing, bool runs);
+// Where it is now, whether it runs, and which way it looks; room is how far its way goes straight on.
+void Place(int32_t slot, float x, float y, float z, float facing, bool runs, float room = 0.0f);
 
 // What a team does for whoever has come in since the last time, before the doors open: blessings, armors, stances.
 void Prepare();

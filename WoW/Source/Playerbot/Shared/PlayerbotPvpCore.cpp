@@ -18,13 +18,16 @@
 #include "GameTime.h"
 #include "PlayerbotPvpCore.h"
 #include "PlayerbotCtfCoordinator.h"
+#include "PlayerbotDefensiveForm.h"
 #include "PlayerbotForever.h"
+#include "PlayerbotJumpTurn.h"
 #include "PlayerbotNodeCoordinator.h"
 #include "PlayerbotObjectiveCoordinator.h"
 #include "PlayerbotPvpClassActions.h"
 #include "PlayerbotRandomBotParticipation.h"
 #include "Playerbot/Pve/PlayerbotPveManager.h"
 #include "PlayerbotSharedStateGuard.h"
+#include "PlayerbotTravelRoutes.h"
 
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
@@ -35,6 +38,7 @@
 #include "Bag.h"
 #include "Creature.h"
 #include "CreatureData.h"
+#include "Miscellaneous/DispelMemory.h"
 #include "DoubleJump.h"
 #include "GameObject.h"
 #include "Group.h"
@@ -126,6 +130,9 @@ constexpr uint32 kWarlockOpenWorldSummonRetryToken = 900009;
 constexpr uint32 kPlayerbotChargePathRefusedToken = 900010;
 constexpr uint32 kWandShootSpellId = 5019;
 constexpr uint32 kPlayerbotDispelCooldownToken = 900004;
+// How long a bot leaves a spell off somebody it was just dispelled off, so that
+// it and the dispeller do not answer each other all fight (DispelMemory.h).
+constexpr std::chrono::seconds kDispelledAuraRecastHold(6);
 constexpr uint32 kPlayerbotHandOfSacrificeCooldownToken = 900005;
 constexpr uint32 kPaladinSacrificialAuraSpellId = 83256;
 constexpr uint32 kDruidCasterFaerieFireSpellId = 9907;
@@ -921,6 +928,66 @@ bool HasCastTimeSpellTargetingPlayer(Unit const* caster, Player const* target)
         return payload;
     }
 
+    bool TakesAwayControl(SpellInfo const* spellInfo)
+    {
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        {
+            switch (effect.IsAura() ? effect.ApplyAuraName : SPELL_AURA_NONE)
+            {
+                case SPELL_AURA_MOD_POSSESS:
+                case SPELL_AURA_MOD_CONFUSE:
+                case SPELL_AURA_MOD_CHARM:
+                case SPELL_AURA_AOE_CHARM:
+                case SPELL_AURA_MOD_FEAR:
+                case SPELL_AURA_MOD_STUN:
+                case SPELL_AURA_MOD_ROOT:
+                case SPELL_AURA_MOD_SILENCE:
+                case SPELL_AURA_MOD_PACIFY:
+                case SPELL_AURA_MOD_PACIFY_SILENCE:
+                    return true;
+                default:
+                    break;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether a cast is wasted once its aura is dispelled, so that repeating it
+    // into a dispeller is a loop: Hunter's Mark, Faerie Fire, curses, stings,
+    // Corruption, Inner Fire. Frostbolt, Immolate and Moonfire are not - they
+    // hit whatever becomes of the aura. Crowd control has its diminishing
+    // returns, a heal or a shield is worth any global it lasts, and a paladin
+    // without a seal has no attack.
+    bool IsOnlyWorthItsAura(SpellInfo const* spellInfo)
+    {
+        if (spellInfo->GetSpellSpecific() == SPELL_SPECIFIC_SEAL || TakesAwayControl(spellInfo))
+            return false;
+
+        bool appliesAura = false;
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        {
+            if (!effect.IsEffect() || effect.Effect == SPELL_EFFECT_DUMMY || effect.Effect == SPELL_EFFECT_SCRIPT_EFFECT)
+                continue;
+            if (!effect.IsAura())
+                return false;
+
+            switch (effect.ApplyAuraName)
+            {
+                case SPELL_AURA_PERIODIC_HEAL:
+                case SPELL_AURA_OBS_MOD_HEALTH:
+                case SPELL_AURA_SCHOOL_ABSORB:
+                case SPELL_AURA_MANA_SHIELD:
+                    return false;
+                default:
+                    appliesAura = true;
+                    break;
+            }
+        }
+
+        return appliesAura;
+    }
+
     // Both Purge chains: the stock 370/8012 and the T2 wrappers 81324/81325
     // that trigger it. The bot's shaman table reaches for either one.
     bool IsPurgeFamilySpell(uint32 spellId)
@@ -1699,6 +1766,26 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
                     return !aimedAt || aimedAt->GetCharmerOrOwnerPlayerOrPlayerItself() != duelOpponent;
                 }), candidates.end());
 
+        // Erased for the same reason: a Hunter's Mark that merely failed here
+        // would still be the fallback, and the hunter would stand on it.
+        if (player)
+            candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                [player, defaultEnemyTarget, defaultAllyTarget](PrioritizedSpellDecision const& candidate)
+                {
+                    SpellDecision const& decision = candidate.decision;
+                    Unit const* aimedAt = nullptr;
+                    if (!decision.targetGuid.IsEmpty())
+                        aimedAt = ObjectAccessor::GetUnit(*player, decision.targetGuid);
+                    else if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Self)
+                        aimedAt = player;
+                    else if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Enemy)
+                        aimedAt = defaultEnemyTarget;
+                    else if (decision.targetMode == playerbot::PvpClassSpellContext::TargetMode::Ally)
+                        aimedAt = defaultAllyTarget;
+
+                    return playerbot::PvpCore::IsRecastHeldAfterDispel(player, decision.spellId, aimedAt);
+                }), candidates.end());
+
         if (candidates.empty())
             return {};
 
@@ -1784,7 +1871,8 @@ bool IsHunterExactDeadZone(Player const* player, Unit const* target)
                         return false;
         }
 
-    if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) && player->HasAura(DoubleJump::SPELL_TALENT) &&
+    if (knownByPlayer && player->HasUnitState(UNIT_STATE_JUMPING) &&
+        (player->HasAura(DoubleJump::SPELL_TALENT) || playerbot::JumpTurn::IsActive(player)) &&
         (playerbot::Forever::CastTimeMs(player, spellInfo) > 0 || spellInfo->IsChanneled() || spellInfo->IsAutoRepeatRangedSpell()))
         return false;
 
@@ -2981,12 +3069,57 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
         return false;
     }
 
+    // In a running match whose ways between the bases are drawn
+    // (Battleground::GetTravelMap).
+    bool IsCrossingBattleground(Player const* player)
+    {
+        Battleground const* battleground = player->GetBattleground();
+        return battleground && battleground->GetStatus() == STATUS_IN_PROGRESS && battleground->GetTravelMap();
+    }
+
+    // The way the bot is running goes under a roof before a ride pays: three
+    // seconds to get on the mount, and off it again at the tunnel door. A short
+    // covered stretch is ridden through (ShouldForceIndoorDismount).
+    bool LeadsIndoorsSoon(Player const* player)
+    {
+        constexpr float LookAhead = 60.0f;
+        constexpr float StepYards = 6.0f;
+        constexpr float CoveredYards = 18.0f;
+
+        Movement::MoveSpline const* run = player->movespline;
+        if (!run || !run->Initialized() || run->Finalized())
+            return false;
+
+        Map const* map = player->GetMap();
+        G3D::Vector3 at(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+        float seen = 0.0f;
+        float covered = 0.0f;
+        for (int32 i = run->_currentSplineIdx() + 1; i <= run->_Spline().last() && seen < LookAhead; ++i)
+        {
+            G3D::Vector3 const leg = run->_Spline().getPoint(i) - at;
+            float const length = leg.length();
+            int32 const steps = std::max<int32>(1, int32(std::ceil(length / StepYards)));
+            for (int32 step = 1; step <= steps && seen < LookAhead; ++step)
+            {
+                G3D::Vector3 const spot = at + leg * (float(step) / float(steps));
+                PositionFullTerrainStatus terrain;
+                map->GetFullTerrainStatusForPosition(player->GetPhaseMask(), spot.x, spot.y, spot.z + 0.5f, terrain, MAP_ALL_LIQUIDS, player->GetCollisionHeight());
+                seen += length / float(steps);
+                covered = terrain.outdoors ? 0.0f : covered + length / float(steps);
+                if (covered >= CoveredYards)
+                    return true;
+            }
+            at = run->_Spline().getPoint(i);
+        }
+        return false;
+    }
+
     SpellDecision SelectMountSpellIgnoringRemountHold(Player const* player, char const* reason);
 
     SpellDecision SelectMountSpell(Player const* player, char const* reason)
     {
         SpellDecision decision = SelectMountSpellIgnoringRemountHold(player, reason);
-        if (decision.spellId && IsRemountHeldBack(player))
+        if (decision.spellId && ((IsCrossingBattleground(player) && LeadsIndoorsSoon(player)) || IsRemountHeldBack(player)))
             return {};
         return decision;
     }
@@ -3014,6 +3147,54 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
             return { "mount", reason, knownMountSpellId, playerbot::PvpClassSpellContext::TargetMode::Self, player->GetGUID() };
 
         return decision;
+    }
+
+    // Far enough behind a flag carrier that it will not be caught on foot, and
+    // it is not coming this way.
+    bool IsOutrunByFlagCarrier(Player const* player, ObjectGuid const& carrierGuid)
+    {
+        constexpr float OnFootReach = 45.0f;
+        constexpr float ComingThisWay = float(M_PI) / 2.0f;
+
+        Player const* carrier = carrierGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(player->GetMap(), carrierGuid);
+        return carrier && carrier->IsAlive() && !player->IsWithinDistInMap(carrier, OnFootReach) &&
+            (!carrier->isMoving() || !carrier->HasInArc(ComingThisWay, player));
+    }
+
+    // Why a bot gets on its mount although there are enemies about, which
+    // otherwise keeps it on foot for a hundred yards around: it is on its way out
+    // of its base, or our flag is getting away. Null when neither is so, or
+    // somebody is close enough to knock it off again.
+    char const* GetReasonToRideNow(Player const* player)
+    {
+        constexpr float ElbowRoom = 40.0f;
+        constexpr float ElbowRoomVertical = 12.0f;
+
+        if (player->IsMounted() || player->IsInCombat() || player->HasStealthAura() || player->IsInDisallowedMountForm() || IsHardControlled(player))
+            return nullptr;
+
+        playerbot::CtfBotOrders orders;
+        if (!playerbot::CtfCoordinator::GetOrders(player, orders) || orders.role == playerbot::CtfRole::Carrier || orders.pickupNearby ||
+            orders.handoffGive || orders.handoffReceive)
+            return nullptr;
+
+        char const* reason = nullptr;
+        if (playerbot::TravelRoutes::MayMountOnTheWay(player))
+            reason = "over the top and out";
+        else if ((orders.role != playerbot::CtfRole::Escort || orders.teamCarrierGuid.IsEmpty()) &&
+            IsOutrunByFlagCarrier(player, orders.enemyCarrierGuid))
+            reason = "ride the flag carrier down";
+        if (!reason)
+            return nullptr;
+
+        for (MapReference const& ref : player->GetMap()->GetPlayers())
+        {
+            Player const* other = ref.GetSource();
+            if (other && std::fabs(other->GetPositionZ() - player->GetPositionZ()) <= ElbowRoomVertical &&
+                player->IsWithinDistInMap(other, ElbowRoom) && HasHostileTarget(player, other))
+                return nullptr;
+        }
+        return reason;
     }
 
     SpellDecision SelectOutOfCombatEatDrinkOrMountSpell(Player const* player)
@@ -3044,12 +3225,16 @@ bool MeetsCasterAuraStateRequirements(Player const* player, uint32 spellId)
     bool const refreshmentRefused = playerbot::PvpClassActions::IsRefreshmentRefused(player);
     bool const usesMana = player->GetMaxPower(POWER_MANA) > 0;
     float const manaPct = usesMana ? player->GetPowerPct(POWER_MANA) : 100.0f;
-    bool const needsDrink = !refreshmentRefused && usesMana && manaPct < 100.0f;
-    bool const keepDrinkingFloor = usesMana && manaPct < 50.0f;
-    bool const urgentlyNeedsDrink = needsDrink && (player->GetPowerPct(POWER_MANA) < 35.0f || IsLowOrOutOfManaForFallback(player));
-    bool const needsFood = !refreshmentRefused && player->GetHealthPct() < 100.0f;
     bool const hasEatAura = player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_EAT);
     bool const hasDrinkAura = player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK);
+    // In a match with ground to cover nobody sits down over a scratch, least of
+    // all over what the hop off the graveyard cost. Once down, it eats up.
+    bool const hasGroundToCover = IsCrossingBattleground(player) && !hasEatAura && !hasDrinkAura;
+    float const contentPct = hasGroundToCover ? 75.0f : 100.0f;
+    bool const needsDrink = !refreshmentRefused && usesMana && manaPct < contentPct;
+    bool const keepDrinkingFloor = usesMana && manaPct < 50.0f;
+    bool const urgentlyNeedsDrink = needsDrink && (player->GetPowerPct(POWER_MANA) < 35.0f || IsLowOrOutOfManaForFallback(player));
+    bool const needsFood = !refreshmentRefused && player->GetHealthPct() < contentPct;
 
         // Keep a single nearby-enemy boundary for "switch to combat posture".
         // Inside this range we should avoid out-of-combat utility behaviors
@@ -6454,8 +6639,10 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     if (devouringCurseTarget && (HasBreakableCrowdControl(player, devouringCurseTarget) ||
         HasAuraFromSpellChain(devouringCurseTarget, kPriestDevouringCurseSpellId)))
         devouringCurseTarget = nullptr;
+    // The cone hurts at 13 yards but interrupts at 10. This range is measured
+    // from edge to edge, the cone's from the priest's middle.
     Unit const* wyrmsShadowTarget = (isUndeadPriest && IsSpellReady(player, kPriestWyrmsShadowSpellId)) ?
-        SelectEnemyCastingTarget(player, 13.0f, target) : nullptr;
+        SelectEnemyCastingTarget(player, 8.5f, target) : nullptr;
     Unit const* wispFormThreat = isNightElfPriest ? SelectNearbyMeleeTarget(player, target, 8.0f) : nullptr;
     Unit const* elunesGraceTarget = (isNightElfPriest && IsSpellReady(player, kPriestElunesGraceSpellId)) ?
         SelectFriendlyMeleePressureTarget(player, 30.0f, 60.0f) : nullptr;
@@ -6662,6 +6849,316 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
         return false;
     }
 
+    // The healer's two defensive forms (PlayerbotDefensiveForm.h): Ghost Wolf
+    // to outrun melee, Bear Form to live through it.
+    enum class DefensiveFormKind : uint8
+    {
+        None,
+        Wolf,
+        Bear
+    };
+
+    std::unordered_map<uint64, playerbot::DefensiveForm::Memory> g_DefensiveFormByGuid;
+
+    DefensiveFormKind GetDefensiveFormKind(Player const* player)
+    {
+        if (!player || (player->GetClass() != CLASS_SHAMAN && player->GetClass() != CLASS_DRUID))
+            return DefensiveFormKind::None;
+
+        ClassicClassProfile const profile = DetectClassicClassProfile(player).profile;
+        if (player->GetClass() == CLASS_SHAMAN)
+            return profile == ClassicClassProfile::TertiaryClassic ? DefensiveFormKind::Wolf : DefensiveFormKind::None;
+        return profile == ClassicClassProfile::SecondaryClassic ? DefensiveFormKind::Bear : DefensiveFormKind::None;
+    }
+
+    bool IsInDefensiveForm(Player const* player, DefensiveFormKind kind)
+    {
+        ShapeshiftForm const form = player->GetShapeshiftForm();
+        return kind == DefensiveFormKind::Wolf ? form == FORM_GHOSTWOLF :
+            kind == DefensiveFormKind::Bear && (form == FORM_BEAR || form == FORM_DIREBEAR);
+    }
+
+    bool FightsByHand(Player const* enemy)
+    {
+        ShapeshiftForm const form = enemy->GetShapeshiftForm();
+        return IsMeleeClass(enemy) || form == FORM_CAT || form == FORM_BEAR || form == FORM_DIREBEAR;
+    }
+
+    // A player hitting this bot by hand, whatever their class.
+    bool IsMeleeAttackerOf(Player const* player, Player const* enemy)
+    {
+        if (!enemy || enemy->GetVictim() != player || !HasHostileTarget(player, enemy))
+            return false;
+
+        return FightsByHand(enemy) ||
+            (enemy->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && enemy->IsWithinMeleeRange(player));
+    }
+
+    // The melee attacker nearest the bot that is free to follow it.
+    Unit const* SelectDefensiveFormThreat(Player const* player, uint32* attackers = nullptr)
+    {
+        if (attackers)
+            *attackers = 0;
+        if (!player || !player->FindMap())
+            return nullptr;
+
+        Unit const* nearest = nullptr;
+        float nearestDistance = playerbot::DefensiveForm::ChaserRange;
+        Map::PlayerList const& players = player->FindMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+        {
+            Player const* enemy = itr->GetSource();
+            if (!IsMeleeAttackerOf(player, enemy) || enemy->HasUnitState(UNIT_STATE_CONTROLLED))
+                continue;
+
+            float const distance = player->GetDistance(enemy);
+            // Rooted out of reach, it neither hits nor follows.
+            if (enemy->HasUnitState(UNIT_STATE_ROOT) && !enemy->IsWithinMeleeRange(player))
+                continue;
+            if (attackers && distance <= playerbot::DefensiveForm::AttackerRange)
+                ++*attackers;
+            if (distance <= nearestDistance)
+            {
+                nearest = enemy;
+                nearestDistance = distance;
+            }
+        }
+
+        return nearest;
+    }
+
+    // Somebody to charge to get away from the melee on the bot: a lone enemy
+    // that does not fight by hand, clear of everyone who does. The one that
+    // leaves the most room wins.
+    Unit const* SelectChargeAwayTarget(Player const* player, uint32 spellId)
+    {
+        using namespace playerbot::DefensiveForm;
+        if (!player || !player->FindMap() || player->HasUnitState(UNIT_STATE_ROOT) || !IsSpellReady(player, spellId))
+            return nullptr;
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(ResolveKnownPlayerSpellInChain(player, spellId));
+        if (!spellInfo)
+            return nullptr;
+
+        std::vector<Player const*> enemies;
+        Map::PlayerList const& players = player->FindMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+            if (Player const* enemy = itr->GetSource(); enemy && player->IsWithinDistInMap(enemy, 60.0f) && HasHostileTarget(player, enemy))
+                enemies.push_back(enemy);
+
+        // Whoever swings at the bot counts too, whatever their class.
+        auto isMelee = [player](Player const* enemy) { return FightsByHand(enemy) || IsMeleeAttackerOf(player, enemy); };
+        auto clearanceOf = [&](Unit const* unit)
+        {
+            float nearest = 60.0f;
+            for (Player const* enemy : enemies)
+                if (enemy != unit && isMelee(enemy))
+                    nearest = std::min(nearest, unit->GetDistance(enemy));
+            return nearest;
+        };
+
+        ChargeSpot spot;
+        spot.clearanceNow = clearanceOf(player);
+        // A yard inside either end of the range: both of them move.
+        float const minRange = spellInfo->GetMinRange(false) + 1.0f;
+        float const maxRange = spellInfo->GetMaxRange(false) - 1.0f;
+        Unit const* best = nullptr;
+        float bestClearance = 0.0f;
+        for (Player const* enemy : enemies)
+        {
+            float const distance = player->GetDistance(enemy);
+            if (distance < minRange || distance > maxRange || isMelee(enemy) || IsTargetInvalidByImmunity(player, enemy) ||
+                HasBreakableCrowdControl(player, enemy) || !player->IsWithinLOSInMap(enemy))
+                continue;
+
+            spot.clearanceThere = clearanceOf(enemy);
+            spot.company = uint32(std::count_if(enemies.begin(), enemies.end(), [enemy](Player const* other)
+            {
+                return other != enemy && enemy->IsWithinDistInMap(other, ChargeCompanyRange);
+            }));
+            if (ChargeGetsAway(spot) && spot.clearanceThere > bestClearance)
+            {
+                best = enemy;
+                bestClearance = spot.clearanceThere;
+            }
+        }
+
+        return best;
+    }
+
+    uint32 GetFeralChargeSpellId()
+    {
+        return playerbot::Forever::Active() ? 1238122 : 16979;
+    }
+
+    bool IsDefensiveFormReady(Player const* player, DefensiveFormKind kind)
+    {
+        // A carrier's route and forms belong to the flag run.
+        if (playerbot::PvpCore::IsBattlegroundFlagCarrier(player))
+            return false;
+
+        bool const wolf = kind == DefensiveFormKind::Wolf;
+        // A duel has a leash; running from one forfeits it.
+        if (!player->InBattleground() && (wolf || !GetInProgressDuelOpponent(player)))
+            return false;
+        if (player->GetShapeshiftForm() != FORM_NONE)
+            return false;
+
+        uint32 spellId = wolf ? 2645 : 5487;
+        // Forever does not chain Dire Bear Form to Bear Form.
+        if (!wolf && playerbot::Forever::Active() && ResolveKnownPlayerSpellInChain(player, 9634))
+            spellId = 9634;
+        uint32 const knownSpellId = ResolveKnownPlayerSpellInChain(player, spellId);
+        SpellInfo const* spellInfo = knownSpellId ? sSpellMgr->GetSpellInfo(knownSpellId) : nullptr;
+        if (!spellInfo || !IsSpellReady(player, spellId))
+            return false;
+        spellInfo = playerbot::Forever::Active() ? playerbot::Forever::EffectiveSpell(player, spellInfo) : spellInfo;
+
+        if (spellInfo->HasAttribute(SPELL_ATTR0_OUTDOORS_ONLY) && !player->IsOutdoors())
+            return false;
+
+        // Three seconds of casting under a melee attacker never finishes, so
+        // the wolf waits for Improved Ghost Wolf. Forever::CastTimeMs leaves
+        // talents out on the other realms.
+        int32 castTimeMs = static_cast<int32>(spellInfo->CalcCastTime());
+        player->ModSpellCastTime(spellInfo, castTimeMs);
+        if (castTimeMs > 0)
+            return false;
+
+        // A bear has to be able to heal when it comes out again. A wolf is as
+        // well off running with an empty bar.
+        uint32 const healSpellId = wolf ? 0 : ResolveKnownPlayerSpellInChain(player, 774);
+        SpellInfo const* healInfo = healSpellId ? sSpellMgr->GetSpellInfo(healSpellId) : nullptr;
+        int32 cost = spellInfo->CalcPowerCost(player, spellInfo->GetSchoolMask());
+        if (healInfo)
+            cost += healInfo->CalcPowerCost(player, healInfo->GetSchoolMask());
+        return int32(player->GetPower(POWER_MANA)) >= cost;
+    }
+
+    playerbot::DefensiveForm::View BuildDefensiveFormView(Player const* player, DefensiveFormKind kind)
+    {
+        playerbot::DefensiveForm::View view;
+        view.inForm = IsInDefensiveForm(player, kind);
+        view.healthPct = player->GetHealthPct();
+        if (Unit const* threat = SelectDefensiveFormThreat(player, &view.attackers))
+            view.chaserDistance = player->GetDistance(threat);
+        // Nobody on it: nothing below can make it shift.
+        if (!view.inForm && !view.attackers)
+            return view;
+
+        view.ready = !view.inForm && IsDefensiveFormReady(player, kind);
+        view.slowed = IsRootedOrSnared(player);
+        view.allyCritical = SelectFriendlyLowestHealthTarget(player, GetConfiguredHealRange(),
+            playerbot::DefensiveForm::CriticalAllyHealthPct, 0, false) != nullptr;
+        if (kind == DefensiveFormKind::Bear)
+        {
+            view.ownHeal = HasAuraFromSpellChain(player, 774) || HasAuraFromSpellChain(player, 8936);
+            view.burstHeal = IsSpellReady(player, 17116) || (view.ownHeal && IsSpellReady(player, 18562));
+            view.regenerating = HasAuraFromSpellChain(player, 22842);
+        }
+        return view;
+    }
+
+    // Whether the healer should take its form now. Asked by the selectors.
+    bool WantsDefensiveForm(Player const* player, DefensiveFormKind kind)
+    {
+        if (GetDefensiveFormKind(player) != kind)
+            return false;
+
+        playerbot::DefensiveForm::View const view = BuildDefensiveFormView(player, kind);
+        playerbot::DefensiveForm::Memory const& memory =
+            playerbot::LockedGetOrCreate(g_DefensiveFormByGuid, player->GetGUID().GetRawValue());
+        uint32 const nowMs = GameTime::GetGameTimeMS();
+        return kind == DefensiveFormKind::Wolf ? playerbot::DefensiveForm::WantsWolf(memory, view, nowMs) :
+            playerbot::DefensiveForm::WantsBear(memory, view, nowMs);
+    }
+
+    // Once a class tick, before the rotation. True while the bot stays in its
+    // form; when the reason for it is gone the form comes off here, so the
+    // same tick can already heal.
+    bool HoldDefensiveForm(Player const* player, DefensiveFormKind kind)
+    {
+        using namespace playerbot::DefensiveForm;
+        bool const wolf = kind == DefensiveFormKind::Wolf;
+        Memory& memory = playerbot::LockedGetOrCreate(g_DefensiveFormByGuid, player->GetGUID().GetRawValue());
+        uint32 const nowMs = GameTime::GetGameTimeMS();
+        uint32 const againDelayMs = wolf ? WolfAgainMs : BearAgainMs;
+
+        View view;
+        view.inForm = IsInDefensiveForm(player, kind);
+        if (view.inForm)
+            view = BuildDefensiveFormView(player, kind);
+        Observe(memory, view, nowMs, againDelayMs);
+        if (!view.inForm)
+            return false;
+        if (wolf ? KeepsWolf(memory, view, nowMs) : KeepsBear(memory, view, nowMs))
+            return true;
+
+        const_cast<Player*>(player)->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+        view.inForm = IsInDefensiveForm(player, kind);
+        Observe(memory, view, nowMs, againDelayMs);
+        return view.inForm;
+    }
+
+    // Ghost Wolf's one ability: Rehgar's Fury, at somebody away from the
+    // attackers. It takes the form off as it lands, so only a wolf that is
+    // being caught uses it; one that is outrunning them just runs.
+    SpellDecision SelectDefensiveWolfSpell(Player const* player)
+    {
+        Unit const* threat = SelectDefensiveFormThreat(player);
+        if (!threat || player->GetDistance(threat) > playerbot::DefensiveForm::AttackerRange)
+            return {};
+        Unit const* chargeTarget = SelectChargeAwayTarget(player, 82419);
+        if (!chargeTarget)
+            return {};
+
+        SpellDecision const decision = { "shaman rehgar's fury", "charge away from the attackers", 82419,
+            playerbot::PvpClassSpellContext::TargetMode::Enemy, chargeTarget->GetGUID() };
+        // Anything refused here would cost the form for nothing.
+        return IsDecisionImmediatelyCastable(player, decision, chargeTarget, nullptr) ? decision : SpellDecision();
+    }
+
+    // What a restoration druid does as a bear: Feral Charge or Bash buys the
+    // time to come out and heal, Enrage feeds Frenzied Regeneration, and the
+    // rest keeps it alive until then. Nothing here may cost the form, which is
+    // why Barkskin is only for Forever: elsewhere it cannot be cast in one.
+    SpellDecision SelectDefensiveBearSpell(Player const* player)
+    {
+        using TargetMode = playerbot::PvpClassSpellContext::TargetMode;
+        Unit const* threat = SelectDefensiveFormThreat(player);
+        uint32 const rage = player->GetPower(POWER_RAGE);
+        // Every point of rage spent now is health it does not turn into.
+        bool const regenerating = HasAuraFromSpellChain(player, 22842);
+        uint32 const faerieFire = playerbot::Forever::Active() ? 770 : 16857;
+        std::vector<PrioritizedSpellDecision> candidates;
+        if (threat && player->GetDistance(threat) <= playerbot::DefensiveForm::AttackerRange && rage >= 50)
+            if (Unit const* chargeTarget = SelectChargeAwayTarget(player, GetFeralChargeSpellId()))
+                AddDecisionCandidate(candidates, true, 70.0f,
+                    { "druid feral charge", "charge away from the attackers", GetFeralChargeSpellId(), TargetMode::Enemy, chargeTarget->GetGUID() });
+        AddDecisionCandidate(candidates, threat && playerbot::Forever::Active() && IsSpellReady(player, 22812), 57.0f,
+            { "druid barkskin", "take less damage", 22812, TargetMode::Self });
+        AddDecisionCandidate(candidates, threat && rage < 300 && IsSpellReady(player, 5229), 55.0f,
+            { "druid enrage", "rage for frenzied regeneration", 5229, TargetMode::Self });
+        if (threat && player->IsWithinMeleeRange(threat))
+        {
+            AddDecisionCandidate(candidates, rage >= 100 && IsSpellReady(player, 5211), 60.0f,
+                { "druid bash", "stun the attacker to get a heal off", 5211, TargetMode::Enemy, threat->GetGUID() });
+            AddDecisionCandidate(candidates, !regenerating && rage >= 100 && !HasAuraFromSpellChain(threat, 99) && IsSpellReady(player, 99), 40.0f,
+                { "druid demoralizing roar", "soften the attackers", 99, TargetMode::Self });
+            AddDecisionCandidate(candidates, !regenerating && rage >= 300 && CountNearbyEnemies(player, 5.0f) >= 2 && IsSpellReady(player, 779), 35.0f,
+                { "druid swipe", "spend spare rage on several attackers", 779, TargetMode::Enemy, threat->GetGUID() });
+            AddDecisionCandidate(candidates, !regenerating && rage >= 300 && IsSpellReady(player, 6807), 30.0f,
+                { "druid maul", "spend spare rage", 6807, TargetMode::Enemy, threat->GetGUID() });
+            AddDecisionCandidate(candidates, !HasAuraFromSpellChain(threat, faerieFire) && IsSpellReady(player, faerieFire), 25.0f,
+                { "druid faerie fire", "keep the attacker out of stealth", faerieFire, TargetMode::Enemy, threat->GetGUID() });
+        }
+        AddDecisionCandidate(candidates, player->HealthBelowPct(70) && rage >= 100 && IsSpellReady(player, 22842), 50.0f,
+            { "druid frenzied regeneration", "turn rage into health", 22842, TargetMode::Self });
+
+        SpellDecision const decision = SelectHighestPriorityCastableDecision(candidates, player, threat, nullptr);
+        // Not the picker's uncastable fallback: that one costs the form.
+        return decision.spellId && IsDecisionImmediatelyCastable(player, decision, threat, nullptr) ? decision : SpellDecision();
+    }
+
     SpellDecision SelectDruidSpell(Player const* player, Unit const* target, ClassicProfileSelection const& profileSelection)
     {
         SpellDecision decision;
@@ -6761,13 +7258,31 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
                 { "druid thinnervate", "bear combo point thinnervate", 89758, playerbot::PvpClassSpellContext::TargetMode::Enemy });
             AddDecisionCandidate(feralCandidates, inBear && feralChargeBearTarget, 70.7f,
                 { "druid feral charge bear", "bear gap close / interrupt from charge range", 16979, playerbot::PvpClassSpellContext::TargetMode::Enemy, feralChargeBearTarget ? feralChargeBearTarget->GetGUID() : ObjectGuid::Empty });
-            AddDecisionCandidate(feralCandidates, inBear && IsSpellReady(player, 22842), 65.0f,
-                { "druid frenzied regeneration", "bear survival recovery", 22842, playerbot::PvpClassSpellContext::TargetMode::Self });
-            AddDecisionCandidate(feralCandidates, inBear && IsSpellReady(player, 5229), 64.0f,
+            // A bear that is losing charges whoever stands clear of the melee
+            // on it, before it would charge its own target.
+            Unit const* chargeAwayTarget = inBear && heavyMeleePressure && player->HealthBelowPct(40) ?
+                SelectChargeAwayTarget(player, 16979) : nullptr;
+            AddDecisionCandidate(feralCandidates, chargeAwayTarget && player->GetPower(POWER_RAGE) >= 50, 71.2f,
+                { "druid feral charge bear", "charge away from the attackers", 16979, playerbot::PvpClassSpellContext::TargetMode::Enemy, chargeAwayTarget ? chargeAwayTarget->GetGUID() : ObjectGuid::Empty });
+            // Frenzied Regeneration burns rage into health: without rage it
+            // heals nothing for its three minutes, so Enrage goes first and
+            // the rage is not spent on anything else meanwhile.
+            bool const regenerating = HasAuraFromSpellChain(player, 22842);
+            Unit const* bashTarget = inBear && player->GetPower(POWER_RAGE) >= 100 && IsSpellReady(player, 5211) ?
+                SelectEnemyCastingTarget(player, 5.0f, target) : nullptr;
+            if (!bashTarget && inBear && player->GetPower(POWER_RAGE) >= 100 && player->HealthBelowPct(50) && IsSpellReady(player, 5211))
+                bashTarget = SelectNearbyMeleeTarget(player, target, 5.0f);
+            AddDecisionCandidate(feralCandidates, bashTarget, 66.0f,
+                { "druid bash", "stun a caster or a melee attacker", 5211, playerbot::PvpClassSpellContext::TargetMode::Enemy, bashTarget ? bashTarget->GetGUID() : ObjectGuid::Empty });
+            AddDecisionCandidate(feralCandidates, inBear && player->GetPower(POWER_RAGE) < 300 && IsSpellReady(player, 5229), 65.5f,
                 { "druid enrage", "generate bear rage", 5229, playerbot::PvpClassSpellContext::TargetMode::Self });
-            AddDecisionCandidate(feralCandidates, inBear && IsSpellReady(player, 9898) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, 9898), 63.0f,
+            AddDecisionCandidate(feralCandidates, inBear && player->HealthBelowPct(60) && player->GetPower(POWER_RAGE) >= 100 && IsSpellReady(player, 22842), 65.0f,
+                { "druid frenzied regeneration", "turn rage into health", 22842, playerbot::PvpClassSpellContext::TargetMode::Self });
+            AddDecisionCandidate(feralCandidates, inBear && !regenerating && player->GetPower(POWER_RAGE) >= 100 && IsSpellReady(player, 9898) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, 9898), 63.0f,
                 { "druid demoralizing roar", "debuff melee attackers", 9898, playerbot::PvpClassSpellContext::TargetMode::Self });
-            AddDecisionCandidate(feralCandidates, inBear && player->GetPower(POWER_RAGE) >= 150 && IsSpellReady(player, 9881), 62.0f,
+            AddDecisionCandidate(feralCandidates, inBear && !regenerating && player->GetPower(POWER_RAGE) >= 350 && CountNearbyEnemies(player, 5.0f) >= 2 && IsSpellReady(player, 9908), 62.5f,
+                { "druid swipe", "hit several enemies", 9908, playerbot::PvpClassSpellContext::TargetMode::Enemy });
+            AddDecisionCandidate(feralCandidates, inBear && !regenerating && player->GetPower(POWER_RAGE) >= 150 && IsSpellReady(player, 9881), 62.0f,
                 { "druid maul", "dump extra bear rage", 9881, playerbot::PvpClassSpellContext::TargetMode::Enemy });
             AddDecisionCandidate(feralCandidates, inBear && safeAgain && IsSpellReady(player, 768), 61.0f,
                 { "druid cat form", "return to cat form once safe", 768, playerbot::PvpClassSpellContext::TargetMode::Self });
@@ -6892,8 +7407,21 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     AddDecisionCandidate(candidates, !isFeralDruid && feralMayUseCasterUtility && rogueTarget && !HasAuraFromSpellChain(rogueTarget, kDruidCasterFaerieFireSpellId) &&
         IsSpellReady(player, kDruidCasterFaerieFireSpellId) && !playerbot::PvpClassActions::IsCasterSpellCooldownActive(player, kDruidCasterFaerieFireSpellId), 30.0f,
         { "druid faerie fire", "apply faerie fire to nearby rogues", kDruidCasterFaerieFireSpellId, playerbot::PvpClassSpellContext::TargetMode::Enemy, rogueTarget ? rogueTarget->GetGUID() : ObjectGuid::Empty });
-    AddDecisionCandidate(candidates, ((!isFeralDruid && !isBalanceDruid && meleeThreat) || (isFeralDruid && player->HealthBelowPct(60) && heavyMeleePressure)) && IsSpellReady(player, 5487), 29.0f,
-        { "druid bear form", isFeralDruid ? "swap to bear only under heavy melee pressure below 60 percent health" : "swap to bear under physical melee pressure", 5487, playerbot::PvpClassSpellContext::TargetMode::Self, meleeThreat ? meleeThreat->GetGUID() : ObjectGuid::Empty });
+    // A restoration druid roots a melee attacker first (outdoors only, as the
+    // spell demands), and sits a beating out as a bear once that and its
+    // instant heals are spent. PlayerbotDefensiveForm.h says when, and keeps it
+    // from going in and out.
+    AddDecisionCandidate(candidates, isFeralDruid && player->HealthBelowPct(60) && heavyMeleePressure && IsSpellReady(player, 5487), 29.0f,
+        { "druid bear form", "swap to bear only under heavy melee pressure below 60 percent health", 5487, playerbot::PvpClassSpellContext::TargetMode::Self, meleeThreat ? meleeThreat->GetGUID() : ObjectGuid::Empty });
+    AddDecisionCandidate(candidates, !isFeralDruid && !isBalanceDruid && meleeThreat && player->IsOutdoors() && !HasAuraFromSpellChain(player, 17329) && IsSpellReady(player, 17329), 44.7f,
+        { "druid natures grasp", "root the next melee attacker and keep healing", 17329, playerbot::PvpClassSpellContext::TargetMode::Self });
+    bool const wantsDefensiveBear = WantsDefensiveForm(player, DefensiveFormKind::Bear);
+    // Barkskin cannot be cast as a bear and lasts into the form, so it goes on
+    // first, while there is mana for it, the shift and the heals after it.
+    AddDecisionCandidate(candidates, wantsDefensiveBear && player->GetPowerPct(POWER_MANA) >= 40.0f && IsSpellReady(player, 22812), 44.65f,
+        { "druid barkskin", "take less damage, then shift to bear", 22812, playerbot::PvpClassSpellContext::TargetMode::Self });
+    AddDecisionCandidate(candidates, wantsDefensiveBear, 44.6f,
+        { "druid bear form", "take a beating as a bear while the heals over time run", 5487, playerbot::PvpClassSpellContext::TargetMode::Self });
     // Dire Bear Form (9634) is rank 2 of Bear Form, so any druid past level 40
     // holds 9634 and never 5487 - this gate was permanently false and Feral
     // Charge could not fire at all off the non-feral path. The feral fast path
@@ -6908,7 +7436,7 @@ ObjectGuid SelectCombatTargetGuid(Player const* player)
     // could pick and simply stood there watching a base being capped.
     //
     // Deliberately the bottom of the list: healing, dispels, faerie fire on a
-    // rogue and dropping to bear under melee all still come first. This is
+    // rogue and surviving a melee attacker all still come first. This is
     // only the filler for a druid that would otherwise do nothing at all.
     AddDecisionCandidate(candidates, !isBalanceDruid && (!isFeralDruid || feralAsCaster) && HasHostileTarget(player, target) &&
         !HasAuraFromSpellChain(target, 8921) && IsSpellReady(player, 8921), 27.5f,
@@ -7760,7 +8288,15 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
     // failure in CastDirectSpell is what walks the rogue round. Everything that
     // does not care about facing - Kick, Kidney Shot, Eviscerate, Blind - still
     // goes first.
-    if (flankForBackstab)
+    //
+    // The same once it IS behind: Backstab costs 60 energy and Sinister Strike
+    // 45 (Hemorrhage 35), and the pick below takes the best strike the energy
+    // pays for, so the cheap one went off at 45 and the 60 was never reached -
+    // eight Sinister Strikes to one Backstab from behind. The cat's Claw is
+    // held back behind the target in the same way (shredViable).
+    bool const saveForBackstab = holdsDagger && !holdStealthForOpener && behindTarget &&
+        player->IsWithinMeleeRange(target) && IsSpellReady(player, 53);
+    if (flankForBackstab || saveForBackstab)
         candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
             [](PrioritizedSpellDecision const& candidate)
             {
@@ -7880,6 +8416,15 @@ SpellDecision SelectWarriorSpell(Player const* player, Unit const* target, Class
         SelectEnemyCastingTarget(player, 20.0f, target) : nullptr;
 
     std::vector<PrioritizedSpellDecision> candidates;
+    // A restoration shaman under melee snares its attackers, then outruns them.
+    // PlayerbotDefensiveForm.h says when, and keeps it from going in and out.
+    if (isRestoShaman && WantsDefensiveForm(player, DefensiveFormKind::Wolf))
+    {
+        AddDecisionCandidate(candidates, !HasActiveEarthTotem(player) && IsSpellReady(player, 2484), 59.35f,
+            { "shaman earthbind totem", "snare the attackers before running", 2484, playerbot::PvpClassSpellContext::TargetMode::Self });
+        AddDecisionCandidate(candidates, true, 59.3f,
+            { "shaman ghost wolf", "outrun melee attackers", 2645, playerbot::PvpClassSpellContext::TargetMode::Self });
+    }
     // Disabled: auto-casting Windfury Weapon from PvP loop while investigating weapon-dependent aura crashes.
     AddDecisionCandidate(candidates, !player->IsInCombat() && !HasElementalShield(player) && IsSpellReady(player, 10432), 34.0f,
         { "shaman lightning shield", "maintain shield buff out of combat", 10432, playerbot::PvpClassSpellContext::TargetMode::Self });
@@ -8505,6 +9050,11 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
     // to end and the ordinary selector never sees it.
     constexpr float kFlagRunRecoveryClearRadius = 100.0f;
     constexpr float kFlagRunRecoveryStartPct = 50.0f;
+    // A carrier waiting at home for its own flag has nothing better to do: it
+    // tops up whenever nobody is close, and gets up when somebody comes.
+    constexpr float kCarrierWaitRecoveryClearRadius = 50.0f;
+    constexpr float kCarrierWaitRecoveryStartPct = 95.0f;
+    constexpr float kCarrierWaitGetUpRadius = 25.0f;
 
     bool IsRecoveringOnFlagRun(Player const* player)
     {
@@ -8512,7 +9062,7 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK));
     }
 
-    bool WantsFlagRunRecovery(Player const* player)
+    bool WantsFlagRunRecovery(Player const* player, bool carrierWaiting)
     {
         if (!player || !player->IsAlive() || player->IsInCombat() || IsHardControlled(player))
             return false;
@@ -8528,15 +9078,18 @@ SpellDecision SelectClassOrUtilitySpell(Player const* player, Unit const* target
             return false;
 
         float const manaPct = player->GetMaxPower(POWER_MANA) > 0 ? player->GetPowerPct(POWER_MANA) : 100.0f;
-        if (manaPct >= kFlagRunRecoveryStartPct && player->GetHealthPct() >= kFlagRunRecoveryStartPct)
+        float const startPct = carrierWaiting ? kCarrierWaitRecoveryStartPct : kFlagRunRecoveryStartPct;
+        if (manaPct >= startPct && player->GetHealthPct() >= startPct)
             return false;
 
-        return !HasNearbyAttackableEnemyPlayer(player, kFlagRunRecoveryClearRadius);
+        return !HasNearbyAttackableEnemyPlayer(player, carrierWaiting ? kCarrierWaitRecoveryClearRadius : kFlagRunRecoveryClearRadius);
     }
 
-    bool CanContinueFlagRunRecovery(Player const* player)
+    bool CanContinueFlagRunRecovery(Player const* player, bool carrierWaiting)
     {
         if (!player || !player->IsAlive() || player->IsInCombat())
+            return false;
+        if (carrierWaiting && HasNearbyAttackableEnemyPlayer(player, kCarrierWaitGetUpRadius))
             return false;
 
         bool const needsDrink = player->GetMaxPower(POWER_MANA) > 0 && player->GetPowerPct(POWER_MANA) < 100.0f;
@@ -9458,6 +10011,8 @@ void PvpCore::LoadConfig()
         sConfigMgr->GetIntDefault("Playerbot.PvpClassSpells.Interrupt.OffTargetExtraMs", 500), 0, 5000));
     g_PvpCoreConfig.interruptOffTargetNoticePct = uint32(std::clamp(
         sConfigMgr->GetIntDefault("Playerbot.PvpClassSpells.Interrupt.OffTargetNoticePct", 50), 0, 100));
+    g_PvpCoreConfig.jumpTurnPct = uint32(std::clamp(
+        sConfigMgr->GetIntDefault("Playerbot.PvpClassSpells.JumpTurnPct", 100), 0, 100));
 }
 
 bool PvpCore::IsInterruptPressDecision(Player const* player, PvpClassSpellContext const& context)
@@ -9532,7 +10087,8 @@ bool PvpCore::GetHunterAutoShotRange(Player const* player, Unit const* target, H
 
     float maxRangeMod = player->GetCombatReach() + target->GetCombatReach();
     if (player->isMoving() && target->isMoving() && !player->IsWalking() && !target->IsWalking() && target->GetTypeId() == TYPEID_PLAYER)
-        maxRangeMod += 8.0f / 3.0f;
+        rangeInfo.movingAllowance = 8.0f / 3.0f;
+    maxRangeMod += rangeInfo.movingAllowance;
     rangeInfo.maxRange += maxRangeMod;
 
     return rangeInfo.minRange > 0.0f && rangeInfo.maxRange > rangeInfo.minRange;
@@ -9684,9 +10240,44 @@ bool PvpCore::IsDispelThrottleExempt(Player const* player, uint32 spellId, PvpCl
     return DetectClassicClassProfile(player).profile == ClassicClassProfile::SecondaryClassic;
 }
 
+bool PvpCore::IsRecastHeldAfterDispel(Player const* player, uint32 spellId, Unit const* target)
+{
+    if (!player || !spellId || !target)
+        return false;
+
+    std::vector<DispelMemory::Removal> const recent = DispelMemory::Recent(target, kDispelledAuraRecastHold);
+    if (recent.empty())
+        return false;
+
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+    if (SpellInfo const* payload = GetPureTriggerPayload(spellInfo))
+        spellInfo = payload;
+    if (!spellInfo || !IsOnlyWorthItsAura(spellInfo))
+        return false;
+
+    return std::any_of(recent.begin(), recent.end(), [player, spellInfo](DispelMemory::Removal const& removal)
+    {
+        return removal.Caster == player->GetGUID().GetRawValue() && Forever::IsRankOf(removal.SpellId, spellInfo->Id);
+    });
+}
+
 bool PvpCore::UsesMeleeSpacing(Player const* player)
 {
     return player && UsesMeleeSpacingProfile(player, DetectClassicClassProfile(player));
+}
+
+bool PvpCore::IsInDefensiveHealerForm(Player const* player)
+{
+    if (!player || player->GetShapeshiftForm() == FORM_NONE)
+        return false;
+
+    DefensiveFormKind const kind = GetDefensiveFormKind(player);
+    return kind != DefensiveFormKind::None && IsInDefensiveForm(player, kind);
+}
+
+Unit* PvpCore::GetDefensiveFormThreat(Player const* player)
+{
+    return const_cast<Unit*>(SelectDefensiveFormThreat(player));
 }
 
 bool PvpCore::IsHealerSpec(Player const* player)
@@ -9870,8 +10461,165 @@ Player* PvpCore::GetHealerWardToApproach(Player const* healer)
     if (!healer || !healer->InBattleground() || !IsHealerSpec(healer))
         return nullptr;
 
+    // Out of mana it has no heals to bring them, and the walk back would keep
+    // it from ever sitting down.
+    if (IsRetreatingToDrink(healer))
+        return nullptr;
+
     HealerWardState const& state = EvaluateHealerWard(healer);
     return state.walking && !state.ward.IsEmpty() ? ObjectAccessor::GetPlayer(*healer, state.ward) : nullptr;
+}
+
+namespace
+{
+    constexpr float kDrinkRetreatStartManaPct = 10.0f;
+    // Enough to be worth something in the fight again.
+    constexpr float kDrinkRetreatCombatEndManaPct = 20.0f;
+    // The floor the ordinary recovery keeps a drink going to.
+    constexpr float kDrinkRetreatRestEndManaPct = 50.0f;
+    // A chaser that has not let go by now is not going to.
+    constexpr uint32 kDrinkRetreatMaxCombatMs = 25 * IN_MILLISECONDS;
+    constexpr uint32 kDrinkRetreatRetryMs = 20 * IN_MILLISECONDS;
+    // Out of combat and still not drinking after this long: something refuses it.
+    constexpr uint32 kDrinkRetreatMaxWaitMs = 3 * IN_MILLISECONDS;
+
+    struct DrinkRetreatState
+    {
+        bool active = false;
+        uint32 instanceId = 0;
+        uint32 combatSinceMs = 0;
+        uint32 waitSinceMs = 0;
+        uint32 quitAtMs = 0;
+        uint32 quitForMs = 0;
+    };
+    std::unordered_map<uint64, DrinkRetreatState> g_DrinkRetreatByGuid;
+
+    bool CanRetreatToDrink(Player const* player, PvpValues const& values)
+    {
+        if (!player->IsAlive() || !player->InBattleground() || player->GetVehicle() || player->IsMounted() ||
+            player->HasAura(SPELL_PREPARATION) || player->HasAura(SPELL_ARENA_PREPARATION) || player->HasUnitFlag(UNIT_FLAG_PREPARATION))
+            return false;
+
+        // The flag, and the siege charge or vehicle, matter more than the mana.
+        if (values.playerHasFlag || values.flagPickupNearby ||
+            (values.ctfDesignatedRunner && values.flagPickupAvailable && !values.ctfPickupIsReturn) ||
+            values.objectiveDuty == uint8(playerbot::ObjectiveDuty::CarryCharge) ||
+            values.objectiveDuty == uint8(playerbot::ObjectiveDuty::DriveSiege))
+            return false;
+
+        if (player->GetClass() == CLASS_HUNTER || player->GetClass() == CLASS_WARLOCK || IsPriestInSpiritOfRedemption(player) ||
+            UsesMeleeSpacingProfile(player, DetectClassicClassProfile(player)) ||
+            playerbot::PvpClassActions::IsRefreshmentRefused(player))
+            return false;
+
+        Battleground* battleground = player->GetBattleground();
+        if (!battleground || battleground->GetStatus() != STATUS_IN_PROGRESS || battleground->OwnsPreparationState(player))
+            return false;
+
+        // Sent home by its battleground, where it gets its mana back anyway.
+        BattlegroundBotOrders orders;
+        return !battleground->GetBotOrders(const_cast<Player*>(player), orders) || (!orders.Retreat && !orders.RecallSpell);
+    }
+}
+
+bool PvpCore::UpdateDrinkRetreat(Player const* player, PvpValues const& values)
+{
+    if (!player || player->GetMaxPower(POWER_MANA) <= 0)
+        return false;
+
+    uint64 const guid = player->GetGUID().GetRawValue();
+    float const manaPct = player->GetPowerPct(POWER_MANA);
+    DrinkRetreatState* state = playerbot::LockedFind(g_DrinkRetreatByGuid, guid);
+    bool const wasActive = state && state->active && state->instanceId == player->GetInstanceId();
+    bool const inCombat = player->IsInCombat();
+    float const endManaPct = !wasActive ? kDrinkRetreatStartManaPct :
+        inCombat ? kDrinkRetreatCombatEndManaPct : kDrinkRetreatRestEndManaPct;
+    if (manaPct >= endManaPct || !CanRetreatToDrink(player, values))
+    {
+        if (state)
+            state->active = false;
+        return false;
+    }
+
+    if (!state)
+        state = &playerbot::LockedGetOrCreate(g_DrinkRetreatByGuid, guid);
+
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    if (!wasActive)
+    {
+        if (state->instanceId == player->GetInstanceId() && state->quitForMs && nowMs - state->quitAtMs < state->quitForMs)
+            return false;
+        *state = DrinkRetreatState();
+        state->active = true;
+        state->instanceId = player->GetInstanceId();
+    }
+
+    if (inCombat)
+    {
+        state->waitSinceMs = 0;
+        if (!state->combatSinceMs)
+            state->combatSinceMs = nowMs;
+        else if (nowMs - state->combatSinceMs > kDrinkRetreatMaxCombatMs)
+            AbandonDrinkRetreat(player, kDrinkRetreatRetryMs);
+    }
+    else
+    {
+        state->combatSinceMs = 0;
+        if (player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK))
+            state->waitSinceMs = 0;
+        else if (!state->waitSinceMs)
+            state->waitSinceMs = nowMs;
+        else if (nowMs - state->waitSinceMs > kDrinkRetreatMaxWaitMs)
+            AbandonDrinkRetreat(player, kDrinkRetreatRetryMs);
+    }
+
+    return state->active;
+}
+
+bool PvpCore::IsRetreatingToDrink(Player const* player)
+{
+    DrinkRetreatState const* state = player ? playerbot::LockedFind(g_DrinkRetreatByGuid, player->GetGUID().GetRawValue()) : nullptr;
+    return state && state->active && state->instanceId == player->GetInstanceId();
+}
+
+void PvpCore::AbandonDrinkRetreat(Player const* player, uint32 retryMs)
+{
+    if (DrinkRetreatState* state = player ? playerbot::LockedFind(g_DrinkRetreatByGuid, player->GetGUID().GetRawValue()) : nullptr)
+    {
+        state->active = false;
+        state->quitAtMs = GameTime::GetGameTimeMS();
+        state->quitForMs = retryMs;
+    }
+}
+
+std::vector<Unit const*> PvpCore::CollectDrinkRetreatThreats(Player const* player)
+{
+    std::vector<Unit const*> threats;
+    if (!player || !player->FindMap())
+        return threats;
+
+    auto add = [&](Unit const* unit)
+    {
+        if (unit && unit->IsAlive() && unit->IsInMap(player) && player->IsValidAttackTarget(unit) &&
+            std::find(threats.begin(), threats.end(), unit) == threats.end())
+            threats.push_back(unit);
+    };
+
+    Map::PlayerList const& mapPlayers = player->FindMap()->GetPlayers();
+    for (Map::PlayerList::const_iterator itr = mapPlayers.begin(); itr != mapPlayers.end(); ++itr)
+        if (Player const* candidate = itr->GetSource(); HasHostileTarget(player, candidate))
+            add(candidate);
+
+    // Pets, guards and the like, which only matter once they are fighting it.
+    for (auto const& [guid, ref] : player->GetCombatManager().GetPvPCombatRefs())
+        if (ref && !ref->IsSuppressedFor(player))
+            add(ref->GetOther(player));
+    for (auto const& [guid, ref] : player->GetCombatManager().GetPvECombatRefs())
+        if (ref)
+            if (Unit const* other = ref->GetOther(player); other && (other->GetVictim() == player || player->IsWithinDistInMap(other, 40.0f)))
+                add(other);
+
+    return threats;
 }
 
 uint32 PvpCore::GetRogueStealthOpenerSpellId(Player const* player)
@@ -9986,6 +10734,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
     context.flagCarrierDirective = SelectFlagCarrierDirectiveSkeleton(values);
     context.nearbyEnemyActive = values.nearbyEnemyActive;
     context.ctfRole = values.ctfRole;
+    context.drinkRetreat = UpdateDrinkRetreat(player, values);
     TC_LOG_DEBUG("playerbots.pvp.lifecycle",
         "Playerbot PvP human-first context: guid={} human_count={} has_humans={} player_has_flag={} flag_pickup_available={} nearby_enemy={} directive={} action={}.",
         player->GetGUID().ToString(), values.battlegroundTeamHumanCount, values.battlegroundTeamHasHumans, values.playerHasFlag,
@@ -10055,6 +10804,13 @@ PvpValues PvpCore::CollectValues(Player const* player)
             ? (values.playerHasFlag || values.flagPickupAvailable)
             : (values.playerHasFlag || values.flagPickupNearby ||
                 (values.flagPickupAvailable && !values.nearbyEnemyActive))));
+    // So does a bot on its way off a ledge: a class action walking it back to
+    // its casting range left it turning round at the edge. And one leaving its
+    // base, or a caster's class pass walks it down the tunnel to an enemy at
+    // the far end of the map. And one waiting for a carrier to come down a cliff.
+    if (inActiveBattleground && (playerbot::TravelRoutes::IsTakingLedge(player) || playerbot::TravelRoutes::IsLeavingBase(player) ||
+        playerbot::TravelRoutes::IsCuttingOff(player)))
+        context.preserveFlagObjectiveMovement = true;
     context.preserveFlagCarrierMovement = inActiveBattleground && values.playerHasFlag;
     // A carrier waiting in its own flag room for our flag to come home still
     // must not wander off, but it is not running either: it may stop and cast.
@@ -10133,11 +10889,80 @@ PvpValues PvpCore::CollectValues(Player const* player)
             }
         }
 
+    // Out of mana. In combat the lifecycle is running the bot clear of every
+    // enemy, and anything cast here would stop it or keep the fight going. The
+    // moment combat drops it drinks, wherever it has got to, ahead of the team
+    // buffs that would spend the little mana it has.
+    if (inActiveBattleground && UpdateDrinkRetreat(player, values) && !IsHardControlled(player))
+    {
+        if (player->IsInCombat())
+        {
+            if (!PvpCore::IsMovementPreventedByRoot(player))
+            {
+                // A combat flag with nobody behind it would never drop by itself.
+                if (CollectDrinkRetreatThreats(player).empty() && !FindEngagedPvpOpponent(player))
+                {
+                    context.movementDirective = PvpClassSpellContext::MovementDirective::ResetCombatState;
+                    context.actionName = "reset";
+                    context.reason = "critical low mana force combat reset";
+                    context.shouldExecute = true;
+                }
+                return context;
+            }
+        }
+        else if (!IsInHazardousLiquidForRecovery(player) && !player->IsInWater())
+        {
+            bool const drinking = player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK);
+            bool const wantsFood = drinking && player->GetHealthPct() < 100.0f && !player->HasAura(SPELL_PLAYERBOT_OUT_OF_COMBAT_EAT);
+            uint32 const recoverySpellId = !drinking ? SPELL_PLAYERBOT_OUT_OF_COMBAT_DRINK : wantsFood ? SPELL_PLAYERBOT_OUT_OF_COMBAT_EAT : 0;
+            if (recoverySpellId && IsSpellReady(player, recoverySpellId))
+            {
+                // It has left the route it was on, so the route has no say.
+                context.preserveFlagObjectiveMovement = false;
+                context.actionName = drinking ? "eat" : "drink";
+                context.reason = "critical low mana recover";
+                context.spellId = recoverySpellId;
+                context.targetMode = PvpClassSpellContext::TargetMode::Self;
+                context.targetGuid = player->GetGUID();
+                context.selfCast = true;
+                context.shouldExecute = true;
+                return context;
+            }
+
+            if (drinking)
+                return context;
+        }
+    }
+
+    // A healer in its defensive form stays in it until the reason is gone. The
+    // rotation, buffs included, would take the form off for its first pick.
+    // The lifecycle moves it meanwhile: a wolf runs from the attacker
+    // (TryDrivePlayerbotEscapeAura), a bear stands and fights it. Either one
+    // charges away when somebody stands in the right place for it.
+    if (DefensiveFormKind const formKind = GetDefensiveFormKind(player); formKind != DefensiveFormKind::None && HoldDefensiveForm(player, formKind))
+    {
+        SpellDecision const formDecision = formKind == DefensiveFormKind::Bear ?
+            SelectDefensiveBearSpell(player) : SelectDefensiveWolfSpell(player);
+        if (formDecision.spellId)
+        {
+            context.actionName = formDecision.actionName;
+            context.reason = formDecision.reason;
+            context.spellId = ResolveKnownPlayerSpellInChain(player, formDecision.spellId);
+            context.targetMode = formDecision.targetMode;
+            context.selfCast = context.targetMode == PvpClassSpellContext::TargetMode::Self;
+            context.targetGuid = context.selfCast ? player->GetGUID() : formDecision.targetGuid;
+            context.shouldExecute = true;
+        }
+        return context;
+    }
+
     // A flag run does not stop to buff the team: a druid would leave Travel
     // Form for every Mark of the Wild and shift straight back.
     bool const onFlagRun = values.playerHasFlag ||
         (values.ctfDesignatedRunner && values.flagPickupAvailable && !values.ctfPickupIsReturn);
-    if (!player->IsInCombat() && !inPveEngagement && !onFlagRun)
+    // Nor does anybody get off its mount for it.
+    bool const ridingInMatch = player->IsMounted() && IsCrossingBattleground(player);
+    if (!player->IsInCombat() && !inPveEngagement && !onFlagRun && !ridingInMatch)
     {
         SpellDecision const raidBuffDecision = SelectMissingBattlegroundRaidBuff(player);
         if (raidBuffDecision.spellId)
@@ -10152,6 +10977,20 @@ PvpValues PvpCore::CollectValues(Player const* player)
             return context;
         }
     }
+
+    if (inActiveBattleground && values.ctfRole != 0)
+        if (char const* whyRide = GetReasonToRideNow(player))
+            if (SpellDecision const mount = SelectMountSpell(player, whyRide); mount.spellId)
+            {
+                context.actionName = mount.actionName;
+                context.reason = mount.reason;
+                context.spellId = mount.spellId;
+                context.targetMode = mount.targetMode;
+                context.targetGuid = mount.targetGuid;
+                context.selfCast = true;
+                context.shouldExecute = true;
+                return context;
+            }
 
     ClassicProfileSelection const profileSelection = DetectClassicClassProfile(player);
     Unit const* combatVictim = player->GetVictim();
@@ -10278,14 +11117,18 @@ PvpValues PvpCore::CollectValues(Player const* player)
         if (flagRouteAllowsRecovery)
         {
             bool const recovering = IsRecoveringOnFlagRun(player);
-            if (recovering && !CanContinueFlagRunRecovery(player))
+            if (recovering && !CanContinueFlagRunRecovery(player, values.ctfCarrierHolding))
             {
                 // Hit, or both bars back. Drop the auras here rather than leave
                 // them holding the bot still, and let the run resume this tick.
                 ClearFlagRunRecovery(player);
             }
-            else if (recovering || WantsFlagRunRecovery(player))
+            else if (recovering || WantsFlagRunRecovery(player, values.ctfCarrierHolding))
             {
+                // It sits down here, so the route has no say: held to it, the
+                // class pass refused the food, the drink and the way out of a
+                // form, every time.
+                context.preserveFlagObjectiveMovement = false;
                 // Nothing is eaten or drunk in a form, so the form comes off
                 // first - the same order a player has to do it in.
                 if (player->GetShapeshiftForm() != FORM_NONE)
@@ -10319,6 +11162,7 @@ PvpValues PvpCore::CollectValues(Player const* player)
         SpellDecision const flagRunDecision = SelectBattlegroundFlagRunSpell(player, values);
         if (flagRunDecision.spellId)
         {
+            PvpClassSpellContext const beforeManeuver = context;
             context.actionName = flagRunDecision.actionName;
             context.reason = flagRunDecision.reason;
             context.spellId = flagRunDecision.spellId;
@@ -10327,7 +11171,18 @@ PvpValues PvpCore::CollectValues(Player const* player)
             context.selfCast = context.targetMode == PvpClassSpellContext::TargetMode::Self;
             context.flagManeuver = true;
             context.shouldExecute = true;
-            return context;
+
+            // A shot at a chaser behind it needs a stretch of route to jump
+            // and turn along. Where there is none (a doorway, a corner), do
+            // something else this tick instead of waiting on it.
+            Unit const* const chaser = context.targetMode == PvpClassSpellContext::TargetMode::Enemy ?
+                ObjectAccessor::GetUnit(*player, context.targetGuid) : nullptr;
+            SpellInfo const* const maneuverInfo = chaser ?
+                sSpellMgr->GetSpellInfo(ResolveKnownPlayerSpellInChain(player, context.spellId)) : nullptr;
+            if (!maneuverInfo || !JumpTurn::MustWaitToTurn(player, chaser, context, maneuverInfo))
+                return context;
+
+            context = beforeManeuver;
         }
 
         // A druid in its running form stays in it. Every rotation pick from
@@ -10384,7 +11239,10 @@ PvpValues PvpCore::CollectValues(Player const* player)
     // too-close retreats. A fleeing bot never finishes a creature fight -
     // the mob just chases - so outside PvP the bot stands and fights until
     // one side dies; mana troughs fall through to wand/melee fallbacks.
-    if (criticalLowMana && !movementPreventedByRoot && !inPveEngagement)
+    // In a battleground or arena the run is the drink retreat above. Here it
+    // has given up (cornered, or a chaser that will not let go) or does not
+    // apply, and a second flight would only fight the lifecycle for the bot.
+    if (criticalLowMana && !movementPreventedByRoot && !inPveEngagement && !(inActiveBattleground && player->IsInCombat()))
     {
         if (player->IsInCombat())
         {

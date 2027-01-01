@@ -174,6 +174,7 @@ public:
     uint32 AttributesCu = 0;
     uint64 Stances = 0, StancesNot = 0;
     uint32 Targets = 0, TargetCreatureType = 0;
+    uint32 FacingCasterFlags = 0;
     uint32 CasterAuraState = 0, TargetAuraState = 0, CasterAuraStateNot = 0, TargetAuraStateNot = 0;
     uint32 CasterAuraSpell = 0, TargetAuraSpell = 0, ExcludeCasterAuraSpell = 0, ExcludeTargetAuraSpell = 0;
     int32 CastTime = 0;
@@ -439,6 +440,7 @@ class CombatManager {
 public:
     std::unordered_map<uint64, PvPCombatReference*> refs;
     std::unordered_map<uint64, PvPCombatReference*> const& GetPvPCombatRefs() const { return refs; }
+    std::unordered_map<uint64, PvPCombatReference*> const& GetPvECombatRefs() const { static std::unordered_map<uint64, PvPCombatReference*> const none; return none; }
 };
 
 class MotionMaster {
@@ -446,7 +448,17 @@ public:
     MovementGeneratorType GetCurrentMovementGeneratorType() const { return MovementGeneratorType(0); }
 };
 
-namespace G3D { struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; }; }
+namespace G3D {
+struct Vector3 {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    Vector3() = default;
+    Vector3(float x, float y, float z) : x(x), y(y), z(z) {}
+    Vector3 operator-(Vector3 const& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    Vector3 operator+(Vector3 const& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    Vector3 operator*(float f) const { return {x * f, y * f, z * f}; }
+    float length() const { return std::sqrt(x * x + y * y + z * z); }
+};
+}
 
 namespace Movement {
 class MoveSpline {
@@ -457,6 +469,15 @@ public:
     bool Finalized() const { return !active; }
     G3D::Vector3 CurrentDestination() const { return to; }
     G3D::Vector3 FinalDestination() const { return to; }
+
+    // Of one piece, straight to where it ends.
+    struct Path {
+        G3D::Vector3 to;
+        int32 last() const { return 1; }
+        G3D::Vector3 const& getPoint(int32) const { return to; }
+    };
+    int32 _currentSplineIdx() const { return 0; }
+    Path _Spline() const { return {to}; }
 };
 }
 
@@ -489,6 +510,7 @@ public:
     ObjectGuid comboTarget;
     int32 combo = 0;
     bool walks = false;                     // is on its way somewhere
+    bool jumps = false;                     // and turns to somebody in the air (JumpTurn)
     uint32 shapeForm = 0;
     std::vector<std::unique_ptr<Aura>> auras;
     std::vector<std::unique_ptr<Aura>> endedAuras;
@@ -719,6 +741,8 @@ public:
     bool InArena() const { return false; }
     Battleground* GetBattleground(bool = false) const;
     uint32 GetBattlegroundId() const { return 1; }
+    uint32 GetInstanceId() const { return 1; }
+    bool IsInDisallowedMountForm() const { return shapeForm != 0; }
     BattlegroundTypeId GetBattlegroundTypeId() const { return BATTLEGROUND_AA; }
     BattlegroundQueueTypeId GetBattlegroundQueueTypeId(uint32) const;
     bool IsInvitedForBattlegroundQueueType(BattlegroundQueueTypeId const&) const { return false; }
@@ -810,6 +834,8 @@ public:
     template <class... A> bool GetNodeObjective(A&&...) const { return false; }
     template <class... A> void GetDropExits(A&&...) const {}
     bool GetBotOrders(Player*, BattlegroundBotOrders&) const { return false; }
+    void const* GetTravelMap() const { return nullptr; }
+    bool OwnsPreparationState(Player const*) const { return true; }     // so that nobody leaves the field to drink
     std::unordered_map<uint64, int> const& GetPlayers() const { static std::unordered_map<uint64, int> const none; return none; }
 };
 
@@ -821,6 +847,7 @@ namespace BattlegroundMgr { inline uint8 BGArenaType(BattlegroundQueueTypeId con
 namespace ObjectAccessor {
 Unit* GetUnit(WorldObject const& from, ObjectGuid const& guid);
 Player* GetPlayer(WorldObject const& from, ObjectGuid const& guid);
+Player* GetPlayer(Map const* map, ObjectGuid const& guid);
 Player* FindConnectedPlayer(ObjectGuid const& guid);
 Creature* GetCreature(WorldObject const& from, ObjectGuid const& guid);
 inline GameObject* GetGameObject(WorldObject const&, ObjectGuid const&) { return nullptr; }

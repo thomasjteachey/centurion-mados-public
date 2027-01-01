@@ -58,10 +58,10 @@ using namespace PlayerbotShared;
 
 void Begin(PlayerbotData::Source* source, uint32_t seed, bool endless) { Bridge::Begin(source, seed, endless); }
 void End() { Bridge::End(); }
-void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, Arms arms, Shot shot, float radius, const std::vector<int32_t>& talents) { Bridge::Join(slot, team, classID, raceID, tree, arms, shot, radius, talents); }
+void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, Arms arms, Shot shot, float radius, const std::vector<int32_t>& talents, Blade blade) { Bridge::Join(slot, team, classID, raceID, tree, arms, shot, radius, talents, blade); }
 void Leave(int32_t slot) { Bridge::Leave(slot); }
 bool There(int32_t slot) { return slot >= 0 && slot < MOST && s_players[slot]; }
-void Place(int32_t slot, float x, float y, float z, float facing, bool runs) { Bridge::Place(slot, x, y, z, facing, runs); }
+void Place(int32_t slot, float x, float y, float z, float facing, bool runs, float room) { Bridge::Place(slot, x, y, z, facing, runs, room); }
 void Prepare() { Bridge::Prepare(); }
 void Occupy(int32_t slot, bool busy) { Bridge::Occupy(slot, busy); }
 const std::vector<Event>& Step(uint32_t milliseconds) { return Bridge::Step(milliseconds); }

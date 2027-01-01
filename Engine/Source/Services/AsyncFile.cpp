@@ -640,6 +640,54 @@ bool AsyncFileReadIsReading() {
     return reading;
 }
 
+// Claude FIGHT: what is still to be read, as much of it as there is room for. True if it is anything else than pictures and
+// movements, which a place can do without for a while.
+bool AsyncFileReadNames(char* names, uint32_t size) {
+    bool needed = false;
+    int32_t count = 0;
+    names[0] = '\0';
+
+    auto name = [&](CAsyncObject* object) {
+        if (!object || !object->m_file) {
+            return;
+        }
+
+        char file[260];
+        SFile::GetActualFileName(object->m_file, file, sizeof(file));
+        const char* dot = SStrChrR(file, '.');
+        needed = needed || !dot || (SStrCmpI(dot, ".blp", 5) && SStrCmpI(dot, ".anim", 6));
+        count++;
+
+        if (SStrLen(names) + SStrLen(file) + 20 < size) {
+            SStrPack(names, count > 1 ? ", " : "", size);
+            SStrPack(names, file, size);
+        }
+    };
+
+    g_queueLock.Enter();
+
+    for (CAsyncThread* thread = s_asyncThreadList.Head(); !s_asyncThreadList.IsEnd(thread); thread = s_asyncThreadList.RawNext(thread)) {
+        name(thread->m_currentObject);
+    }
+
+    for (CAsyncObject* object = s_asyncFileReadPostList.Head(); !s_asyncFileReadPostList.IsEnd(object); object = s_asyncFileReadPostList.RawNext(object)) {
+        name(object);
+    }
+
+    for (CAsyncQueue* queue = s_asyncQueueList.Head(); !s_asyncQueueList.IsEnd(queue); queue = s_asyncQueueList.RawNext(queue)) {
+        for (CAsyncObject* object = queue->m_readList.Head(); !queue->m_readList.IsEnd(object); object = queue->m_readList.RawNext(object)) {
+            name(object);
+        }
+    }
+
+    g_queueLock.Leave();
+
+    char all[20];
+    SStrPrintf(all, sizeof(all), " (%d)", count);
+    SStrPack(names, all, size);
+    return needed;
+}
+
 // VERIFY: 3e612f72 auto
 // OFFSET: 0x004BAE10
 void AsyncFileReadWaitAll() {

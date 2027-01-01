@@ -91,7 +91,15 @@ constexpr uint32_t LOGIN_PATIENCE = 4000;
 constexpr int32_t ARROW = 2512;
 constexpr int32_t BULLET = 2516;
 constexpr uint32_t RELEASE = 0x52574224;    // $BWR, in the animations of a shot: the moment it leaves the weapon
-constexpr float DRAW = 0.7f;                // seconds: when that moment does not come
+constexpr float DRAW = 0.7f;                // seconds: when that moment does not come, and for who shoots on the run
+constexpr float DRAW_RUNNING = 0.05f;
+constexpr float TURN_RUNNING = 12.0f;       // radians a second: along its way, in a jump to cast at somebody behind, to take aim, to look on
+constexpr float TURN_JUMPING = 24.0f;
+constexpr float TURN_AIMING = 16.0f;
+constexpr float TURN_STANDING = 9.0f;
+constexpr float JUMPED_CAST = 0.45f;        // seconds of a cast to be seen in such a jump: then it looks ahead again
+constexpr float ROOM_MOST = 12.0f;          // of a way straight on
+constexpr float STRAIGHT = 0.25f;           // radians
 constexpr uint32_t TORSO = 4;               // the bone the upper body hangs on
 
 constexpr float FOV = 1.35f;
@@ -111,6 +119,9 @@ struct Fighter {
     Shape shape;                            // what it has turned into
     bool turned;                            // and is seen as
     bool tried;                             // to build it
+    bool daggers[2];                        // in the right and the left hand
+    int32_t stabs;                          // for the self-test: its Backstabs, and the animation of the last one
+    uint32_t stab;
 
     Place place;
     float clock;                            // since it came to that place
@@ -198,6 +209,8 @@ struct Tally {
     int32_t shots;          // of bows, crossbows and guns, with what the quiver holds
     int32_t bare;           // of these, those without anything to be seen
     int32_t late;           // whose model never came
+    int32_t backwards;      // cast, shot or struck at somebody it had its back to
+    int32_t jumps;          // to cast at somebody behind it
     float time;
 };
 
@@ -363,7 +376,12 @@ uint32_t BlowAnimation(const Fighter& fighter, bool left) {
 
     switch (fighter.body.hold) {
         case HOLD_FISTS: return left ? ANIM_ATTACK_UNARMED_OFF : ANIM_ATTACK_UNARMED;
-        case HOLD_PAIR: return left ? ANIM_ATTACK_OFF : ANIM_ATTACK_1H;
+        case HOLD_ONE:
+        case HOLD_PAIR: {
+            // Who has a dagger stabs.
+            const uint32_t stab = left ? ANIM_ATTACK_OFF_PIERCE : ANIM_ATTACK_1H_PIERCE;
+            return fighter.daggers[left] && Model(fighter)->HasSequence(stab) ? stab : left ? ANIM_ATTACK_OFF : ANIM_ATTACK_1H;
+        }
         case HOLD_TWO: return ANIM_ATTACK_2H;
         case HOLD_LONG: return ANIM_ATTACK_2HL;
         case HOLD_BOW:
@@ -685,6 +703,7 @@ int32_t TreeFor(int32_t slot, PlayerbotFight::Arms arms) {
     switch (fighter.info.m_classID) {
         case 1: return pair ? 1 : shield ? 2 : 0;
         case 2: return shield ? luck % 2 : arms == PlayerbotFight::ARMS_ONE ? 0 : 2;
+        case 4: return fighter.daggers[0] ? luck % 2 * 2 : 1;
         case 5: return !fighter.own && !healed ? luck % 2 : luck % 3;
         case 7: return pair || arms == PlayerbotFight::ARMS_TWO ? 1 : luck % 2 * 2;
         default: return luck % 3;
@@ -718,9 +737,11 @@ void ComeIn(int32_t slot, bool first) {
     const int32_t number = slot % TEAM_MOST;
     const int32_t classID = fighter.info.m_classID;
     const PlayerbotFight::Arms arms = ArmsOf(fighter);
+    fighter.daggers[0] = HoldsDagger(fighter.info, INVSLOT_MAINHAND);
+    fighter.daggers[1] = HoldsDagger(fighter.info, INVSLOT_OFFHAND);
     const PlayerbotFight::Shot shot = classID == 3 ? PlayerbotFight::SHOT_BOW : classID == 5 || classID == 8 || classID == 9 ? PlayerbotFight::SHOT_WAND : PlayerbotFight::SHOT_NONE;
     PlayerbotFight::Join(slot, team, classID, fighter.info.m_raceID, TreeFor(slot, arms), arms, shot, fighter.body.radius + 0.5f,
-        fighter.own ? CharacterFightTalents::Of(fighter.info.m_guid) : std::vector<int32_t>());
+        fighter.own ? CharacterFightTalents::Of(fighter.info.m_guid) : std::vector<int32_t>(), fighter.daggers[0] ? PlayerbotFight::BLADE_DAGGER : PlayerbotFight::BLADE_OTHER);
     // To begin with they stand in two rows in front of each other, later they come from their own side.
     const float side = first ? (number % 4 - 1.5f) * 3.2f + Random(-0.6f, 0.6f) : Random(-6.0f, 6.0f);
     const float back = first ? 13.0f + (StaysBehind(slot) ? 5.0f : 0.0f) + Random(-0.8f, 0.8f) : Here().base + Random(-2.0f, 2.0f);
@@ -894,7 +915,7 @@ void Loose(int32_t from, int32_t target, int32_t spellID, float seconds) {
     missile.scale = spell.missile ? spell.missileScale : 1.4f;      // the camera is further away than a player's
     missile.at = Muzzle(fighter);
     missile.from = from;
-    missile.draw = Shoots(fighter) && CharacterFightBots::IsShot(spellID) ? DRAW : 0.0f;
+    missile.draw = !Shoots(fighter) || !CharacterFightBots::IsShot(spellID) ? 0.0f : fighter.running || fighter.jump >= 0.0f ? DRAW_RUNNING : DRAW;
     missile.target = target;
     missile.left = seconds;
     missile.patience = 0.6f;
@@ -983,12 +1004,28 @@ void Gesture(Fighter& fighter, const PlayerbotFight::Event& event) {
 
     const uint32_t animation = CharacterFightScene::AnimationOf(spell.castKit, otherwise);
 
+    fighter.stab = CharacterFightBots::IsBackstab(event.spell) ? animation : fighter.stab;
+
     // What has no looks at all happens unseen.
     if (blow || shot || spell.castKit) {
-        Act(fighter, Model(fighter)->HasSequence(animation) ? animation : otherwise, 1.5f);
+        Act(fighter, Model(fighter)->HasSequence(animation) ? animation : otherwise, fighter.state.turns ? JUMPED_CAST : 1.5f);
     }
 
     CharacterFightScene::Show(Model(fighter), spell.castKit, 1.2f);
+}
+
+// For the self-test: whether it does that to an enemy it has its back to.
+bool Backwards(const PlayerbotFight::Event& event) {
+    const bool aimed = event.kind == PlayerbotFight::KIND_SWING || event.kind == PlayerbotFight::KIND_SHOOT
+        || ((event.kind == PlayerbotFight::KIND_CAST || event.kind == PlayerbotFight::KIND_GO) && CharacterFightBots::IsForward(event.spell));
+
+    if (!aimed || !InField(event.other) || TeamOf(event.other) == TeamOf(event.who)) {
+        return false;
+    }
+
+    const Fighter& fighter = s_fighters[event.who];
+    const Fighter& other = s_fighters[event.other];
+    return Distance(fighter.at, other.at) > 0.5f && std::fabs(Wrapped(Angle(fighter.at, other.at) - fighter.facing)) > 1.75f;
 }
 
 // Something has happened in the fight; here is what is to be seen of it.
@@ -999,6 +1036,7 @@ void Happen(const PlayerbotFight::Event& event) {
 
     Fighter& fighter = s_fighters[event.who];
     const int32_t other = event.other != event.who && InField(event.other) ? event.other : -1;
+    s_tally.backwards += Backwards(event);
 
     if (Shoots(fighter) && !fighter.turned) {
         if (event.kind == PlayerbotFight::KIND_SWING || (event.kind == PlayerbotFight::KIND_GO && CharacterFightBots::IsBlow(event.spell))) {
@@ -1031,6 +1069,7 @@ void Happen(const PlayerbotFight::Event& event) {
             break;
         case PlayerbotFight::KIND_GO:
             s_tally.spells++;
+            fighter.stabs += CharacterFightBots::IsBackstab(event.spell);
             EndCast(fighter);
             Gesture(fighter, event);
             break;
@@ -1096,6 +1135,15 @@ void Happen(const PlayerbotFight::Event& event) {
             }
             break;
         }
+        case PlayerbotFight::KIND_JUMP:
+            s_tally.jumps++;
+
+            if (fighter.jump < 0.0f) {
+                FreeTorso(fighter);
+                fighter.jump = 0.0f;
+                Play(fighter, ANIM_JUMP_START, 1.0f, true);
+            }
+            break;
         default:
             break;
     }
@@ -1263,6 +1311,50 @@ void Steer(int32_t slot) {
     }
 }
 
+void Face(Fighter& fighter, float wanted, float step) {
+    fighter.facing += Towards(0.0f, Wrapped(wanted - fighter.facing), step);
+}
+
+// Whom the bot wants in front of it at once: in a jump to cast at somebody behind, or for a shot.
+bool Aims(const Fighter& fighter) {
+    return Stands(fighter.state.aim) && Distance(fighter.at, s_fighters[fighter.state.aim].at) > 0.1f;
+}
+
+// How far its way goes straight on: a jump to cast at somebody behind needs that much.
+float RoomAhead(const Fighter& fighter) {
+    if (!fighter.running || fighter.jump >= 0.0f) {
+        return 0.0f;
+    }
+
+    C2Vector from = fighter.at;
+    float room = 0.0f;
+    float heading = 0.0f;
+
+    for (const C2Vector& to : fighter.way) {
+        const float distance = Distance(from, to);
+
+        if (distance < 0.3f) {
+            continue;
+        }
+
+        const float angle = Angle(from, to);
+
+        if (room > 0.0f && std::fabs(Wrapped(angle - heading)) > STRAIGHT) {
+            break;
+        }
+
+        heading = room > 0.0f ? heading : angle;
+        room += distance;
+        from = to;
+
+        if (room > ROOM_MOST) {
+            break;
+        }
+    }
+
+    return room;
+}
+
 void RunOn(Fighter& fighter, float elapsed) {
     float left = RUN * fighter.state.speed * elapsed;
 
@@ -1274,7 +1366,13 @@ void RunOn(Fighter& fighter, float elapsed) {
             const float part = left / distance;
             const float facing = Angle(fighter.at, to);
             fighter.at = C2Vector(fighter.at.x + (to.x - fighter.at.x) * part, fighter.at.y + (to.y - fighter.at.y) * part);
-            fighter.facing += Towards(0.0f, Wrapped(facing - fighter.facing), elapsed * 12.0f);
+
+            if (!fighter.state.turns) {
+                Face(fighter, facing, elapsed * TURN_RUNNING);
+            } else {
+                Face(fighter, Aims(fighter) ? Angle(fighter.at, s_fighters[fighter.state.aim].at) : facing, elapsed * TURN_JUMPING);
+            }
+
             left = 0.0f;
         } else {
             fighter.at = to;
@@ -1285,7 +1383,7 @@ void RunOn(Fighter& fighter, float elapsed) {
     }
 
     // Players do jump all the time.
-    if (fighter.running && !fighter.turned && !fighter.state.hidden && fighter.jump < 0.0f && fighter.way.size() == 1 && Distance(fighter.at, fighter.way.front()) > 8.0f && Random() < 0.12f * elapsed) {
+    if (fighter.running && !fighter.turned && !fighter.state.hidden && !fighter.state.turns && fighter.jump < 0.0f && fighter.way.size() == 1 && Distance(fighter.at, fighter.way.front()) > 8.0f && Random() < 0.12f * elapsed) {
         FreeTorso(fighter);
         fighter.jump = 0.0f;
         Play(fighter, ANIM_JUMP_START, 1.0f, true);
@@ -1355,8 +1453,8 @@ void Live(int32_t slot, float elapsed) {
         return;
     }
 
-    // Root and fear are not to be waited for.
-    if (fighter.steer <= 0.0f || (fighter.running && fighter.state.stands)) {
+    // Root and fear are not to be waited for, nor is a cast; and nobody changes its way in the middle of such a jump.
+    if (fighter.state.turns && fighter.running ? fighter.state.stands : fighter.steer <= 0.0f || (fighter.running && (fighter.state.stands || fighter.state.waits))) {
         Steer(slot);
     }
 
@@ -1375,7 +1473,9 @@ void Live(int32_t slot, float elapsed) {
     }
 
     if (!fighter.running && !fighter.state.helpless) {
-        const int32_t towards = fighter.castLeft > 0.0f && Stands(fighter.castAt) ? fighter.castAt : fighter.state.enemy;
+        const bool casts = fighter.castLeft > 0.0f && Stands(fighter.castAt);
+        const bool aims = !casts && Aims(fighter);
+        const int32_t towards = casts ? fighter.castAt : aims ? fighter.state.aim : fighter.state.enemy;
         float wanted = fighter.facing;
 
         if (fighter.capture >= 0.0f) {
@@ -1387,7 +1487,7 @@ void Live(int32_t slot, float elapsed) {
             wanted = Angle(C2Vector(s_middle.x, s_middle.y), fighter.at);
         }
 
-        fighter.facing += Towards(0.0f, Wrapped(wanted - fighter.facing), elapsed * 9.0f);
+        Face(fighter, wanted, elapsed * (aims ? TURN_AIMING : TURN_STANDING));
     }
 
     if (fighter.jump < 0.0f) {
@@ -1498,7 +1598,7 @@ void Step(float elapsed) {
         }
 
         if (fighter.place == PLACE_FIELD) {
-            PlayerbotFight::Place(slot, fighter.at.x, fighter.at.y, fighter.z, fighter.facing, fighter.running);
+            PlayerbotFight::Place(slot, fighter.at.x, fighter.at.y, fighter.z, fighter.facing, fighter.running, RoomAhead(fighter));
         }
     }
 
@@ -1790,16 +1890,12 @@ Way Load(float elapsed) {
         const float angle = CharacterFightMap::Frames() * LOOK_STEP;
         CharacterFightMap::Look(C3Vector(s_middle.x + std::cos(angle) * 10.0f, s_middle.y + std::sin(angle) * 10.0f, s_middle.z + 5.0f), C3Vector(s_middle.x, s_middle.y, s_middle.z + 2.0f), FOV);
 
-        if (CharacterFightMap::TooLong()) {
-            return FAILED;
-        }
-
-        if (CharacterFightMap::Ready() && !s_times.read) {
-            s_times.read = OsGetAsyncTimeMs() - s_times.began;
-        }
-
         if (!CharacterFightMap::Ready()) {
-            return LOADING;
+            return CharacterFightMap::TooLong() ? FAILED : LOADING;
+        }
+
+        if (!s_times.read) {
+            s_times.read = OsGetAsyncTimeMs() - s_times.began;
         }
 
         if (!CharacterFightObjects::Stand()) {
@@ -1808,7 +1904,13 @@ Way Load(float elapsed) {
 
         if (!s_looking) {
             if (!LookForGround()) {
-                return FAILED;
+                // What there is to stand on may still be on its way.
+                if (CharacterFightMap::TooLong() || !CharacterFightMap::Reads()) {
+                    return FAILED;
+                }
+
+                s_attempt = 0;
+                return LOADING;
             }
 
             s_looking = true;
@@ -2058,7 +2160,7 @@ void CharacterFight::Overlook(float away, float from, float up) {
 }
 
 const char* CharacterFight::Report() {
-    static char text[2048];
+    static char text[2560];
     s_checksWalls = true;
     int32_t tabards = 0;
     int32_t unpainted = 0;
@@ -2098,8 +2200,8 @@ const char* CharacterFight::Report() {
         }
     }
 
-    length += std::snprintf(text + length, sizeof(text) - length, ", thrown %d, shots %d, bare %d, late %d, flying %d, loaded %d, seen %d (%s)",
-        s_tally.thrown, s_tally.shots, s_tally.bare, s_tally.late, static_cast<int32_t>(s_missiles.size()), loaded, seen, flying);
+    length += std::snprintf(text + length, sizeof(text) - length, ", thrown %d, shots %d, bare %d, late %d, flying %d, loaded %d, seen %d (%s), backwards %d, turned in the air %d",
+        s_tally.thrown, s_tally.shots, s_tally.bare, s_tally.late, static_cast<int32_t>(s_missiles.size()), loaded, seen, flying, s_tally.backwards, s_tally.jumps);
 
     if (s_watched >= 0 && PlayerbotFight::There(s_watched)) {
         length += std::snprintf(text + length, sizeof(text) - length, ", watched %s %.0f%%: %.80s", PlayerbotFight::TreeOf(s_watched), 100.0f * s_fighters[s_watched].state.health, PlayerbotFight::Thought(s_watched));
@@ -2109,7 +2211,12 @@ const char* CharacterFight::Report() {
         const Fighter& fighter = s_fighters[slot];
 
         if (Stands(slot)) {
-            length += std::snprintf(text + length, sizeof(text) - length, " | %d %s%s%s", slot, PlayerbotFight::TreeOf(slot), fighter.turned ? " turned" : "", fighter.state.hidden ? " hidden" : "");
+            length += std::snprintf(text + length, sizeof(text) - length, " | %d %s%s%s%s", slot, PlayerbotFight::TreeOf(slot), fighter.turned ? " turned" : "", fighter.state.hidden ? " hidden" : "", fighter.daggers[0] ? " dagger" : "");
+
+            if (fighter.state.turns || fighter.stabs) {
+                length += std::snprintf(text + length, sizeof(text) - length, "%s stabs %d (%u)", fighter.state.turns ? " turning" : "", fighter.stabs, fighter.stab);
+            }
+
             const char* trail = CharacterFightScene::Trail(Model(fighter));
 
             if (trail && NamePlace(fighter, x, y)) {
