@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include "Engine/Source/Tempest/C2Vector.h"
+#include "Engine/Source/Tempest/C3Vector.h"
 
 class CGxTex;
 
@@ -36,6 +37,10 @@ namespace ArenaStage {
         bool seen;                      // he is in the picture
     };
     Tag Where(uint32_t n);
+
+    // For a picture that has to be right the first time (InnPictures.cpp): everybody is dressed and all of the scenery is there.
+    bool Complete();
+    bool Stands(uint32_t n, C3Vector& at, float& tall);     // where he was last drawn. False: he is not
 
     const char* Report();               // for tests: what it takes
 }

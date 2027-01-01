@@ -2024,6 +2024,43 @@ Tag Where(uint32_t n) {
     return actor ? actor->tag : Tag{};
 }
 
+bool Complete() {
+    if (!s_scenery || s_sceneryMap != s_map || s_work) {
+        return false;
+    }
+    for (const Mesh& mesh : s_scenery->meshes) {
+        if (mesh.texture && !TextureIsLoaded(mesh.texture)) {
+            TextureGetGxTex(mesh.texture, 0, nullptr);
+            return false;
+        }
+    }
+    for (const Doodad& doodad : s_scenery->doodads) {
+        if (!doodad.model || !doodad.model->IsLoaded(0, 0)) {
+            return false;
+        }
+    }
+    bool anybody = false;
+    for (const auto& one : s_actors) {
+        if (one && one->told && !one->gone) {
+            if (!one->shown || one->dress || one->next.component || !one->model || one->alpha < one->veil * 0.98f) {
+                return false;
+            }
+            anybody = true;
+        }
+    }
+    return anybody;
+}
+
+bool Stands(uint32_t n, C3Vector& at, float& tall) {
+    Actor* actor = Find(static_cast<int32_t>(n));
+    if (!actor || !actor->shown || !actor->model) {
+        return false;
+    }
+    at = actor->at;
+    tall = actor->alive ? HeightOf(*actor) + (actor->mountDisplay ? 1.6f : 0.0f) : 1.0f;
+    return true;
+}
+
 const char* Report() {
     uint32_t over = 0;
     const uint32_t lights = CharacterFightScene::Lights(&over);

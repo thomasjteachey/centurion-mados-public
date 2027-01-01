@@ -167,6 +167,7 @@
 #include "WoW/Source/Object/RolledGearTable.h"
 #include "WoW/Source/UIUtil/Tooltip.h"
 #include "WoW/Source/WorldClient/ArenaScreen.h"
+#include "WoW/Source/WorldClient/InnPictures.h"
 #include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/GearPainting.h"
 #include "WoW/Source/WorldClient/World.h"
@@ -6610,6 +6611,7 @@ void LoadScriptFunctions() {
     VictoryPodium::RegisterScriptFunctions(); // Centurion: victory podium
     Sprays::RegisterScriptFunctions(); // Sprays
     ArenaScreen::RegisterScriptFunctions(); // Arena screen
+    InnPictures::RegisterScriptFunctions();
     GearPainting::RegisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::RegisterScriptFunctions();
     CenturionWarFog::RegisterScriptFunctions();
@@ -6706,6 +6708,7 @@ void UnloadScriptFunctions() {
     VictoryPodium::UnregisterScriptFunctions(); // Centurion: victory podium
     Sprays::UnregisterScriptFunctions(); // Sprays
     ArenaScreen::UnregisterScriptFunctions(); // Arena screen
+    InnPictures::UnregisterScriptFunctions();
     GearPainting::UnregisterScriptFunctions(); // Gear paint
     CenturionGraphicsProfile::UnregisterScriptFunctions();
     CenturionWarFog::UnregisterScriptFunctions();
