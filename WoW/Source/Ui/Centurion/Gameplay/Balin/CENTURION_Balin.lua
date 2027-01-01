@@ -1005,3 +1005,38 @@ events:SetScript("OnEvent", function(self, event, prefix, message)
 		if ( rest == "No shop in range." ) then shopCard:Hide() end
 	end
 end)
+
+-- The fog of war on the world map and on the zone map (Shift-M): the client's picture of the darkness
+-- (CenturionWarFogMap) lies over the map's own pictures and under everything that marks a place.
+local function FogOverMap(map, tile)
+	local dark = map:CreateTexture(nil, "ARTWORK")
+	dark:SetPoint("TOPLEFT", tile)
+	dark:Hide()
+	CreateFrame("Frame", nil, map):SetScript("OnUpdate", function()
+		local left, right, top, bottom = CenturionWarFogMap(dark)
+		if ( left ) then
+			-- twelve tiles of 256 pixels hold a picture of 1002 x 668
+			dark:SetWidth(tile:GetWidth() * 1002 / 256)
+			dark:SetHeight(tile:GetHeight() * 668 / 256)
+			dark:SetTexCoord(left, right, top, bottom)
+			dark:SetAlpha(tile:GetAlpha())
+			dark:Show()
+		else
+			dark:Hide()
+		end
+	end)
+end
+
+if ( CenturionWarFogMap ) then
+	FogOverMap(WorldMapDetailFrame, WorldMapDetailTile1)
+	local waiting = CreateFrame("Frame")
+	local function ZoneMap()
+		if ( BattlefieldMinimap ) then
+			waiting:UnregisterAllEvents()
+			FogOverMap(BattlefieldMinimap, BattlefieldMinimap1)
+		end
+	end
+	waiting:SetScript("OnEvent", ZoneMap)
+	waiting:RegisterEvent("ADDON_LOADED")
+	ZoneMap()
+end
