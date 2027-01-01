@@ -277,6 +277,7 @@ uint32_t s_veiled;
 uint32_t s_laid;                                // sparks laid on the ground so far
 uint32_t s_begun;                               // how often an animation of the whole body was begun
 bool s_often;
+char s_lacks[160];
 char s_report[256];
 
 template <typename List, typename Test>
@@ -2024,31 +2025,39 @@ Tag Where(uint32_t n) {
     return actor ? actor->tag : Tag{};
 }
 
-bool Complete() {
+// What is still to come before everything stands there; empty when nothing is. Who is patient no longer makes do without a bush whose
+// model or texture never comes.
+const char* Lacks(bool patient) {
     if (!s_scenery || s_sceneryMap != s_map || s_work) {
-        return false;
+        return "the place";
     }
+    size_t textures = 0;
     for (const Mesh& mesh : s_scenery->meshes) {
         if (mesh.texture && !TextureIsLoaded(mesh.texture)) {
             TextureGetGxTex(mesh.texture, 0, nullptr);
-            return false;
+            textures++;
         }
     }
+    size_t models = 0;
     for (const Doodad& doodad : s_scenery->doodads) {
-        if (!doodad.model || !doodad.model->IsLoaded(0, 0)) {
-            return false;
-        }
+        models += !doodad.model || !doodad.model->IsLoaded(0, 0);
+    }
+    if (patient && (textures || models)) {
+        snprintf(s_lacks, sizeof(s_lacks), "%zu of %zu textures and %zu of %zu models of the place", textures, s_scenery->meshes.size(), models, s_scenery->doodads.size());
+        return s_lacks;
     }
     bool anybody = false;
     for (const auto& one : s_actors) {
         if (one && one->told && !one->gone) {
             if (!one->shown || one->dress || one->next.component || !one->model || one->alpha < one->veil * 0.98f) {
-                return false;
+                snprintf(s_lacks, sizeof(s_lacks), "somebody (shown %d, to dress %d, dressing %d, model %d, %.2f of %.2f)", one->shown ? 1 : 0, one->dress ? 1 : 0,
+                    one->next.component ? 1 : 0, one->model ? 1 : 0, one->alpha, one->veil);
+                return s_lacks;
             }
             anybody = true;
         }
     }
-    return anybody;
+    return anybody ? "" : "everybody";
 }
 
 bool Stands(uint32_t n, C3Vector& at, float& tall) {

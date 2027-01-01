@@ -54,6 +54,7 @@ constexpr size_t kKept = 16;                // finished ones, over all inns
 constexpr uint32_t kAskAgain = 8000;        // ms, for what was to be seen in it
 constexpr uint32_t kTell = 200;             // between two lines of who stands where, as the realm of a live fight has it
 constexpr uint32_t kBehind = 500;           // ArenaStage shows what happens so much later
+constexpr uint32_t kPatient = 6000;         // this long it waits for every bush around them
 constexpr uint32_t kLongest = 30000;        // for one picture: then it is given up and tried again later
 constexpr float kFov = 0.82f;               // ArenaStage's, from top to bottom
 constexpr uint32_t kBright = 0xA8A29A;      // the light of an inn on it; the full screen glow adds some
@@ -121,7 +122,7 @@ CTexture* s_white;
 CTexture* s_bare;                           // the primed canvas, until the picture is ready
 std::vector<uint32_t> s_barePixels;
 CVar* s_show;
-char s_report[400];
+char s_report[700];
 uint32_t s_took;                            // ms, the last one from first to last
 uint32_t s_grabbed;                         // and what reading it back cost
 
@@ -597,7 +598,7 @@ void Work(uint32_t now) {
     }
     switch (s_studio.step) {
         case Studio::SETTING:
-            if (drawn && ArenaStage::Complete()) {
+            if (drawn && !*ArenaStage::Lacks(now - s_studio.began < kPatient)) {
                 Frame(*sketch);
                 s_studio.shot++;
                 s_studio.step = Studio::FRAMING;
@@ -859,8 +860,8 @@ int32_t Script_QaState(lua_State* L) {
         ready += PaintedOf(one.id) != nullptr;
         tries = std::max(tries, one.tries);
     }
-    snprintf(s_report, sizeof(s_report), "step %u of picture %u, %zu sketches, tried %u times in vain, the last took %u ms and %u ms of it in one frame; %s", s_studio.step, s_studio.id,
-        s_sketches.size(), tries, s_took, s_grabbed, ArenaStage::Report());
+    snprintf(s_report, sizeof(s_report), "step %u of picture %u, %zu sketches, tried %u times in vain, the last took %u ms and %u ms of it in one frame, lacks %s; %s", s_studio.step, s_studio.id,
+        s_sketches.size(), tries, s_took, s_grabbed, s_studio.step == Studio::SETTING ? ArenaStage::Lacks(true) : "nothing", ArenaStage::Report());
     lua_pushnumber(L, static_cast<double>(s_wall.size()));
     lua_pushnumber(L, static_cast<double>(ready));
     lua_pushstring(L, s_report);
