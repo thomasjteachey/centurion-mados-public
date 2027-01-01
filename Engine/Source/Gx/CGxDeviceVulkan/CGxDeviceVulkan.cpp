@@ -8,10 +8,12 @@
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampHooks.h"
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/lamp/HdLampOwner.h"
 #include "Engine/Source/Gx/CGxDeviceVulkan/CGxDeviceVulkan.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <new>
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Gx/GxMonitor.h"
 #include "Engine/Source/Storm/H/storm.h"
 
 #include "native/Perf.hpp"
@@ -211,12 +213,20 @@ int32_t CGxDeviceVulkan::ICreateWindow(CGxFormat& format) {
     CGxDevice::s_clientAdjust.x = clientRect.right - format.m_size.x - clientRect.left;
     CGxDevice::s_clientAdjust.y = clientRect.bottom - format.m_size.y - clientRect.top;
 
+    // Centurion: the monitor the player chose (gxMonitor), the primary one by default.
+    GxMonitor::Info monitor;
+    GxMonitor::Area screen = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+
+    if (GxMonitor::Get(GxMonitor::SELECTED, monitor)) {
+        screen = monitor.monitor;
+    }
+
     if (format.m_window) {
         if (format.m_maximize == 1) {
-            format.m_pos.x = 0;
-            format.m_pos.y = 0;
-            format.m_size.x = GetSystemMetrics(SM_CXSCREEN);
-            format.m_size.y = GetSystemMetrics(SM_CYSCREEN);
+            format.m_pos.x = screen.left;
+            format.m_pos.y = screen.top;
+            format.m_size.x = screen.right - screen.left;
+            format.m_size.y = screen.bottom - screen.top;
         } else {
             RECT windowRect;
             windowRect.left = 0;
@@ -230,14 +240,24 @@ int32_t CGxDeviceVulkan::ICreateWindow(CGxFormat& format) {
                 format.m_size.x = windowRect.right - windowRect.left;
                 format.m_size.y = windowRect.bottom - windowRect.top;
             } else {
-                format.m_pos.x = 0;
-                format.m_pos.y = 0;
+                format.m_pos.x = screen.left;
+                format.m_pos.y = screen.top;
             }
         }
+    } else {
+        format.m_pos.x = screen.left;
+        format.m_pos.y = screen.top;
     }
 
     int32_t width = format.m_size.x;
     int32_t height = format.m_size.y;
+
+    // CoverMonitor (wxl/src/native/Device.cpp) stretches the fullscreen window over the monitor it is mostly on.
+    // A resolution larger than the chosen monitor must not make that the one beside it.
+    if (!format.m_window) {
+        width = std::min(width, screen.right - screen.left);
+        height = std::min(height, screen.bottom - screen.top);
+    }
 
     if (!width) {
         width = CW_USEDEFAULT;

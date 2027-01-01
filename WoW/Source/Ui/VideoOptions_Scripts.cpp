@@ -13,6 +13,7 @@
 #include "Engine/Source/Gx/CGxFormat.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/GxGraphicsProfile.h"
+#include "Engine/Source/Gx/GxMonitor.h"
 #include "Engine/Source/Gx/Types.h"
 #include "Engine/Source/Os/System.h"
 #include "Engine/Source/Storm/H/stpl.h"
@@ -33,6 +34,11 @@ static const int32_t s_formatBits[CGxFormat::Formats_Last] = { 16, 24, 24, 30, 1
 
 // STATIC: 0x00BEA730
 static TSGrowableArray<C2iVector> s_resolutions;
+
+// Centurion (gxMonitor): the monitor whose resolutions and refresh rates the options show. The player picks a monitor
+// before it is applied, so this can be another one than the game is on.
+static int32_t s_listMonitor = GxMonitor::SELECTED;
+static int32_t s_resolutionsMonitor = GxMonitor::SELECTED;
 
 // STATIC: 0x00BEA740
 static TSGrowableArray<C3iVector> s_multisampleFormats;
@@ -171,16 +177,21 @@ static int32_t Script_IsStereoVideoAvailable(lua_State* L) {
 // VERIFY: 8b3f6200 manual
 // OFFSET: 0x0054F050
 static void SetupFormats() {
-    if (s_resolutions.Count()) {
+    const int32_t monitor = s_listMonitor == GxMonitor::SELECTED ? GxMonitor::Selected() : s_listMonitor;
+
+    if (s_resolutions.Count() && monitor == s_resolutionsMonitor) {
         return;
     }
+
+    s_resolutions.SetCount(0);
+    s_resolutionsMonitor = monitor;
 
     bool useDefaults = false;
     CVar* widescreen = CVar::Lookup("widescreen");
 
     if (widescreen && widescreen->m_intValue) {
         TSGrowableArray<CGxMonitorMode> modes;
-        GxAdapterMonitorModes(modes);
+        GxMonitor::Modes(monitor, modes);
 
         C2iVector last = { 0, 0 };
 
@@ -352,7 +363,7 @@ static int32_t Script_GetRefreshRates(lua_State* L) {
     }
 
     TSGrowableArray<CGxMonitorMode> modes;
-    GxAdapterMonitorModes(modes);
+    GxMonitor::Modes(s_listMonitor, modes);
 
     int32_t* rates = static_cast<int32_t*>(alloca(sizeof(int32_t) * modes.Count()));
     uint32_t numRates = 0;
@@ -479,6 +490,11 @@ static int32_t Script_SetScreenResolution(lua_State* L) {
         index = count < static_cast<uint32_t>(lua_tonumber(L, 1)) - 1 ? s_resolutions.Count() : static_cast<uint32_t>(lua_tonumber(L, 1)) - 1;
     }
 
+    // Centurion: the list is no longer the same for the whole session, so an old index can be past its end.
+    if (index >= s_resolutions.Count()) {
+        return 0;
+    }
+
     CVar* gxResolution = CVar::Lookup("gxResolution");
 
     if (gxResolution && gxResolution->m_stringValue.m_str) {
@@ -564,11 +580,69 @@ static int32_t Script_GetMadosVideoRecommendation(lua_State* L) {
 }
 #endif
 
+// Centurion (WoW Forever parity): GetMonitorCount and GetMonitorName count as Forever's do. Index 1 stands for "the
+// primary monitor, whichever that is" and index n + 1 is the monitor that gxMonitor n picks.
+static int32_t Script_GetMonitorCount(lua_State* L) {
+    lua_pushnumber(L, GxMonitor::Count() + 1);
+    return 1;
+}
+
+// name (nil when the monitor has none), isPrimary
+static int32_t Script_GetMonitorName(lua_State* L) {
+    if (!lua_isnumber(L, 1)) {
+        luaL_error(L, "Usage: GetMonitorName(index)");
+        return 0;
+    }
+
+    const int32_t monitor = static_cast<int32_t>(lua_tonumber(L, 1)) - 1;
+
+    if (monitor < 0 || monitor > static_cast<int32_t>(GxMonitor::Count())) {
+        return 0;
+    }
+
+    char name[256];
+    bool primary;
+
+    if (GxMonitor::Name(monitor, name, sizeof(name), primary)) {
+        lua_pushstring(L, name);
+    } else {
+        lua_pushnil(L);
+    }
+
+    lua_pushboolean(L, primary);
+    return 2;
+}
+
+// GetMonitorDesktopMode(gxMonitor value): width, height, refresh rate of its desktop
+static int32_t Script_GetMonitorDesktopMode(lua_State* L) {
+    CGxMonitorMode mode;
+
+    if (!lua_isnumber(L, 1) || !GxMonitor::DesktopMode(static_cast<int32_t>(lua_tonumber(L, 1)), mode)) {
+        return 0;
+    }
+
+    lua_pushnumber(L, mode.m_size.x);
+    lua_pushnumber(L, mode.m_size.y);
+    lua_pushnumber(L, mode.m_refreshRate);
+    return 3;
+}
+
+// SetResolutionListMonitor([gxMonitor value]): whose modes GetScreenResolutions, GetCurrentResolution,
+// SetScreenResolution and GetRefreshRates work with. Without a value: the monitor that is set.
+static int32_t Script_SetResolutionListMonitor(lua_State* L) {
+    s_listMonitor = lua_isnumber(L, 1) ? static_cast<int32_t>(lua_tonumber(L, 1)) : GxMonitor::SELECTED;
+    return 0;
+}
+
 // STATIC: 0x00ACD320
 static FrameScript_Method s_scriptFunctions[] = {
 #ifdef WOWDECOMP_VULKAN
     { "GetMadosVideoRecommendation", &Script_GetMadosVideoRecommendation },
 #endif
+    { "GetMonitorCount", &Script_GetMonitorCount },
+    { "GetMonitorName", &Script_GetMonitorName },
+    { "GetMonitorDesktopMode", &Script_GetMonitorDesktopMode },
+    { "SetResolutionListMonitor", &Script_SetResolutionListMonitor },
     { "GetScreenResolutions", &Script_GetScreenResolutions },
     { "GetCurrentResolution", &Script_GetCurrentResolution },
     { "SetScreenResolution", &Script_SetScreenResolution },
