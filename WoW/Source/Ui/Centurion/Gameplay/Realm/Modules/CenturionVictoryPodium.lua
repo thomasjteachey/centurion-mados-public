@@ -159,7 +159,7 @@ local function UpdateReplay()
 		if ( fits ) then
 			replay:SetPoint("LEFT", last, "RIGHT", GAP, 0);
 		else
-			replay:SetPoint("BOTTOMRIGHT", last, "TOPRIGHT", 0, 20);
+			replay:SetPoint("BOTTOMRIGHT", last, "TOPRIGHT", 0, GAP);
 		end
 	end
 	replay:Show();
