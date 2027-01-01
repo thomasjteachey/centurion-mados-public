@@ -829,7 +829,13 @@ void AddSketch(const char* text) {
         return;
     } else if (!strncmp(text, "LOOK:", 5)) {
         if (sketch->looks.size() < 12) {
-            sketch->looks.push_back(text + 5);
+            // As the realm tells it of a live fight: the side goes before, the name behind what the stage wants to know.
+            const char* from = strchr(text + 5, ':');
+            const char* to = from;
+            for (int32_t i = 0; to && i < 14; i++) {
+                to = strchr(to + 1, ':');
+            }
+            sketch->looks.push_back(from ? to ? std::string(from + 1, to) : std::string(from + 1) : std::string());
         }
     } else if (!strncmp(text, "STAND:", 6)) {
         sketch->stand = text + 6;
