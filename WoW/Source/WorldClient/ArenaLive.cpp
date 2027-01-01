@@ -562,7 +562,7 @@ void Aim(uint32_t now) {
     if (!count) {
         return;
     }
-    const float least = s_kind == Duel ? 42.0f : s_kind == Fight ? 60.0f : 80.0f;
+    const float least = s_kind == Duel ? 70.0f : s_kind == Fight ? 75.0f : 80.0f;
     C2Vector eye((low.x + high.x) / 2.0f, (low.y + high.y) / 2.0f);
     // Room above for the score and below for the title.
     float yards = std::max({ least, (high.x - low.x) * 1.45f + 12.0f, (high.y - low.y) * 1.15f * HIGH / WIDE + 10.0f });
