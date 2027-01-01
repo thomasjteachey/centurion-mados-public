@@ -6,6 +6,7 @@
 
 class CCharacterComponent;
 class CHARACTER_INFO;
+class CM2Model;
 
 // Claude FIGHT: what a fighter looks like. An account's own characters come as the server lists them, made-up ones are
 // written in the same form, and both are dressed here.
@@ -39,6 +40,9 @@ namespace CharacterFightLooks {
 
     // Who shoots takes the other weapons in hand for a fight at arm's length, and the bow again for the next shot.
     void Draw(Body& body, const CHARACTER_INFO& info, bool melee);
+
+    // What a creature holds in its hands.
+    void Equip(CM2Model* model, const CHARACTER_INFO& info);
 
     // True once it can be shown; it is put together by the component thread.
     bool Complete(Body& body);

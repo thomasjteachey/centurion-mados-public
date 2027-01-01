@@ -102,6 +102,7 @@
 #include "WoW/Source/WorldClient/MapEntity.h"
 #include "WoW/Source/WorldClient/MapWeather.h"
 #include "WoW/Source/WorldClient/SillyGraphics.h"
+#include "WoW/Source/WorldClient/ArenaScreen.h"
 #include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/World.h"
 #include <algorithm>
@@ -1949,6 +1950,7 @@ void CGWorldFrame::OnWorldRender() {
         HD::ContactShadowRenderOpaque(); // HD: hdContactShadow (small sun shadows on the opaque world, before hdGI)
         HD::GIRenderOpaque(); // HD: hdGI (one colour bounce on the opaque world, before water and transparent models)
     }
+    ArenaScreen::Render(); // Arena screen: the video over the Gurubashi Arena; it shines by itself, so after the light passes
 
 #ifdef WOWDECOMP_VULKAN
     const auto* outline = CVar::Lookup("centurionOutline");
@@ -2390,6 +2392,7 @@ void CGWorldFrame::RenderWorld(void* param) {
     projection = g_theGxDevicePtr->m_projection;
     GxXformView(view);
 
+    ArenaScreen::Prepare(); // Arena screen: a live fight is a picture of its own, before this one
     worldFrame->OnWorldUpdate();
     PlayerNameUpdateWorldText();
     worldFrame->OnWorldRender();

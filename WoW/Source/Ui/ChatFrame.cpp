@@ -35,6 +35,7 @@
 #include "WoW/Source/Ui/ScriptEvents.h"
 #include "WoW/Source/Game/GameClient/NameCache.h"
 #include "WoW/Source/Ui/UILCD/LCD.h"
+#include "WoW/Source/WorldClient/ArenaScreen.h"
 #include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/GearPainting.h"
 #include "WoW/Source/WowServices/WDataStore.h"
@@ -1140,6 +1141,10 @@ void CGChat::AddChatMessage(const char* text, int32_t type, const char* senderNa
         }
 
         if (Sprays::OnAddonMessage(buffer, message, senderGuid)) { // Sprays: where the others' are, once a second in a full place
+            return;
+        }
+
+        if (ArenaScreen::OnAddonMessage(buffer, message, senderGuid)) { // Arena screen: where it is and what is on
             return;
         }
 

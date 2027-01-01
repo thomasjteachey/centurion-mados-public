@@ -40,6 +40,7 @@ constexpr int32_t KIT_AGAIN = 0x20;
 constexpr size_t MOST_LIGHTS = 150;
 
 std::vector<Light> s_lights;
+CM2Scene* s_stage;
 int32_t s_held;
 
 void Animate(CM2Model* model, uint32_t sequence) {
@@ -92,7 +93,7 @@ void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, 
         return;
     }
 
-    CM2Model* model = World::s_m2Scene->CreateModel(effect->m_fileName, 0);
+    CM2Model* model = CharacterFightScene::Scene()->CreateModel(effect->m_fileName, 0);
 
     if (!model) {
         return;
@@ -116,12 +117,20 @@ void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, 
 
 }
 
+void CharacterFightScene::Into(CM2Scene* scene) {
+    s_stage = scene;
+}
+
+CM2Scene* CharacterFightScene::Scene() {
+    return s_stage ? s_stage : World::s_m2Scene;
+}
+
 CharacterFightScene::Thing CharacterFightScene::Add(CM2Model* model) {
     return {model, nullptr};
 }
 
 CharacterFightScene::Thing CharacterFightScene::Add(const char* file) {
-    return {file && *file ? World::s_m2Scene->CreateModel(file, 0) : nullptr, nullptr};
+    return {file && *file ? Scene()->CreateModel(file, 0) : nullptr, nullptr};
 }
 
 void CharacterFightScene::Move(Thing& thing, const C44Matrix& to, Kind kind) {
@@ -131,6 +140,12 @@ void CharacterFightScene::Move(Thing& thing, const C44Matrix& to, Kind kind) {
 
     thing.model->m_worldTransform = to;
     thing.model->m_fFlags |= 0x8000;
+
+    if (s_stage) {
+        thing.model->m_fFlags |= 0x8 | 0x10000;     // it is seen, and so are its particles
+        thing.model->SetAnimating(1);
+        return;
+    }
 
     if (!thing.entity) {
         thing.entity = CMap::ObjectCreate(thing.model, nullptr, nullptr, kind == KIND_SOLID ? SOLID : 0, reinterpret_cast<uintptr_t>(thing.model), ENTITY_FLAGS[kind]);

@@ -6,6 +6,7 @@
 
 class C44Matrix;
 class CM2Model;
+class CM2Scene;
 class CMapEntity;
 
 // Claude FIGHT: what CharacterFight puts into its map besides the fighters: missiles, the flag, and the lights a spell
@@ -21,6 +22,11 @@ namespace CharacterFightScene {
 
     // The number by which the world asks for the model of one that is KIND_SOLID (CharacterFightObjects).
     inline constexpr uint64_t SOLID = 0x5F0000C1A0DE0001;
+
+    // Everything from here on goes into a scene of its own instead of the world's, whose owner draws it: for the screen over
+    // the Gurubashi Arena (WorldClient/ArenaStage.cpp). nullptr: the world again.
+    void Into(CM2Scene* scene);
+    CM2Scene* Scene();
 
     // Owns the model it is given; both are gone after Remove.
     Thing Add(CM2Model* model);
