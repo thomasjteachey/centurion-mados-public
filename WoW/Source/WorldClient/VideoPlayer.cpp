@@ -62,6 +62,13 @@ int32_t __stdcall WINRT_IMPL_RoTransformError(int32_t, int32_t, void*) noexcept 
 }
 }
 
+// The WebView2 loader imports EventSetInformation, which Windows 7 has only with an update, to name its diagnostics.
+// Defining the import here keeps it out of the exe.
+static unsigned long __stdcall NoEventInformation(unsigned long long, int, void*, unsigned long) noexcept {
+    return ERROR_NOT_SUPPORTED;
+}
+extern "C" void* __imp_EventSetInformation = reinterpret_cast<void*>(&NoEventInformation);
+
 namespace VideoPlayer {
 namespace {
 using winrt::com_ptr;
