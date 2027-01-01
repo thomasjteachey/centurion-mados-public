@@ -106,6 +106,7 @@
 #include "WoW/Source/UIUtil/InputControl.h"
 #include "WoW/Source/UIUtil/SmartScreenRect.h"
 #include "WoW/Source/WorldClient/ArenaScreen.h"
+#include "WoW/Source/WorldClient/InnPictures.h"
 #include "WoW/Source/WorldClient/AreaList.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/WorldClient/Map.h"
@@ -1596,6 +1597,7 @@ void ClientDestroyGame(int32_t charSelect, int32_t resumeGlue, int32_t worldLogi
     UnitBattleWear::Leave(); // Claude WEAR
     UnitBloodSpray::Leave(); // Claude SPRAY
     ArenaScreen::Leave(); // Arena screen: the browser goes too
+    InnPictures::Leave();
     s_botCheckEnabled = 0;
     EventUnregister(EVENT_ID_IDLE, ClientIdle);
     ClientServices::ClearMessageHandler(SMSG_NOTIFICATION);
