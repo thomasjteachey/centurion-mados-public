@@ -27,6 +27,7 @@
 #include "WoW/Source/UIUtil/Camera.h"
 #include "WoW/Source/Ui/ChatFrame.h"
 #include "WoW/Source/Ui/Types.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/WorldClient/Map.h"
@@ -57,9 +58,10 @@ enum class State {
 CVar* s_playOfTheGame;
 int32_t s_said = -1;                        // what the realm was last told, -1: nothing
 
-PlayOfTheGameClip s_clip;                   // only who and what until all of it is here
+PlayOfTheGameClip s_clip;                   // only who and what until all of it is here; kept until the match is left
 PlayOfTheGamePieces s_pieces;
-bool s_waiting;                             // a card has come and is not up yet
+bool s_waiting;                             // a card has come, or is asked for again, and is not up yet
+bool s_again;                               // the player has asked for it again: black from the first frame on
 bool s_whole;                               // the clip is all here
 
 State s_state = State::Idle;
@@ -126,8 +128,6 @@ void Set(PlayOfTheGameClip&& clip) {
     s_clip = std::move(clip);
     s_whole = true;
     s_arrived = s_waiting ? 0 : FrameTime::s_curTimeMs - s_since;
-    s_starAt = C3Vector(s_clip.m_place[0], s_clip.m_place[1], s_clip.m_place[2]);
-    s_targetAt = s_starAt;
 
     // The recording of the play that ended the match stops with it: let the blow land and the body fall.
     const uint32_t last = s_clip.m_keys.empty() ? s_clip.m_to : std::min(s_clip.m_keys.back().first, s_clip.m_to);
@@ -189,9 +189,20 @@ void End(const char* why) {
     s_why = why;
     s_state = State::Idle;
     s_waiting = false;
+    s_again = false;
+}
+
+// The match is behind the player: nobody asks for its play again.
+void Forget(const char* why) {
+    End(why);
     s_whole = false;
     s_clip = PlayOfTheGameClip();
     s_pieces = PlayOfTheGamePieces();
+}
+
+// There is one to be seen again, or at last when it came too late for the card.
+bool Kept() {
+    return s_state == State::Idle && !s_waiting && s_whole && Enabled();
 }
 
 // To black first; what is behind it by then is already the real world.
@@ -234,8 +245,8 @@ int32_t OnMessage(void*, NETMESSAGE, uint32_t, CDataStore* msg) {
         return 1;
     }
 
-    // Nobody waits for them any more: skipped, or the card was over first.
-    if (s_whole || s_deaf || !(s_waiting || s_state == State::Card) || !s_pieces.Add(message)) {
+    // They are also taken when nobody waits for them any more, skipped or the card over first: it can be asked for later.
+    if (s_whole || s_deaf || !s_clip.m_star || !s_pieces.Add(message)) {
         return 1;
     }
 
@@ -258,7 +269,7 @@ void Begin(uint32_t now) {
     s_waiting = false;
     s_why = "playing";
     s_state = State::Card;
-    s_since = now;
+    s_since = now - (s_again ? kFadeMs : 0);
     s_running = false;
     s_next = 0;
     s_aimed = false;
@@ -284,7 +295,7 @@ float Dark() {
         case State::Closing:
             return part;
         default:
-            return 0.0f;
+            return s_again ? 1.0f : 0.0f;
     }
 }
 
@@ -305,17 +316,22 @@ bool HasPlayer(const WOWGUID& guid) {
     return guid.m_guid && !(guid.m_guid >> 48);
 }
 
-// CenturionPlayOfTheGame("state"): "off", "idle" or "playing", then how black the picture is (0 to 1), and whether the
-// player has moved the camera.
+// CenturionPlayOfTheGame("state"): "off", "idle" or "playing", then how black the picture is (0 to 1), whether the player
+// has moved the camera, and whether there is one to be seen again.
 // CenturionPlayOfTheGame("play"): the star's name and class, whether it is a bot, then the reason, its number, the name
 // of whom it was about and what is carried in this match (BattlegroundPlayScore.h, BattlegroundPlayClip.h).
 // CenturionPlayOfTheGame("stop"): straight to the scoreboard.
+// CenturionPlayOfTheGame("replay"): once more from the card on, if there is one. Then as "state".
 int32_t Script_PlayOfTheGame(lua_State* L) {
     const char* command = lua_tolstring(L, 1, nullptr);
 
     if (command && !strcmp(command, "stop")) {
         if (s_waiting || s_state == State::Card || s_state == State::Playing) {
             Close("stopped", s_state == State::Card);
+        }
+    } else if (command && !strcmp(command, "replay")) {
+        if (Kept()) {
+            s_waiting = s_again = true;
         }
     } else if (command && !strcmp(command, "play")) {
         if (s_state == State::Idle && !s_waiting) {
@@ -335,7 +351,8 @@ int32_t Script_PlayOfTheGame(lua_State* L) {
     lua_pushstring(L, s_state != State::Idle || s_waiting ? "playing" : Enabled() ? "idle" : "off");
     lua_pushnumber(L, Dark());
     lua_pushboolean(L, s_own || s_zoomWanted != 0.0f);
-    return 3;
+    lua_pushboolean(L, Kept());
+    return 4;
 }
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
@@ -400,7 +417,7 @@ void PlayOfTheGame::RegisterScripts() {
 
 void PlayOfTheGame::Leave() {
     GiveCameraBack();
-    End("left the world");
+    Forget("left the world");
     s_map = -1;
     s_said = -1;
 }
@@ -410,12 +427,12 @@ void PlayOfTheGame::Frame() {
     const int32_t map = World::QueryMapId();
 
     if (!ClntObjMgrGetActivePlayerObj()) {
-        End("no player");
+        Forget("no player");
         return;
     }
 
     if (map != s_map) {
-        End("another world");
+        Forget("another world");
         s_map = map;
     }
 
@@ -442,10 +459,11 @@ void PlayOfTheGame::Frame() {
             const uint32_t up = now - s_since;
 
             if (!s_onStage) {
-                if (up >= kFadeMs && s_whole) {
+                if (up >= kFadeMs && s_whole && !VictoryPodium::IsUp()) {
                     // Black: whoever is there from the start comes on, and the land there is loaded from this frame on.
                     s_onStage = true;
                     s_stageSince = now;
+                    s_starAt = s_targetAt = C3Vector(s_clip.m_place[0], s_clip.m_place[1], s_clip.m_place[2]);
                     Run(0);
                 } else if (up >= kCardMs) {
                     Close("came too late", true);       // a slow connection: on to the scores and the podium
@@ -478,6 +496,7 @@ void PlayOfTheGame::Frame() {
                 }
 
                 if (!Unit(s_clip.m_star)) {
+                    s_whole = false;        // nor would they the next time
                     Close("the star did not come", true);
                     break;
                 }

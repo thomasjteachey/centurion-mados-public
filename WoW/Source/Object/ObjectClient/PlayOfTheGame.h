@@ -17,7 +17,8 @@ struct WOWGUID;
 // play. Behind it the client makes the stand-ins, has the land around them loaded and catches up with what they were
 // doing. Then the packets are handled one after the other at their times, by the same code as ever, while a camera
 // follows the star, until the player turns it: then it stays with the star and looks where they want. Everybody real keeps their place and goes on being updated, they are only not drawn. At the end the
-// stand-ins are destroyed, what they were last heard doing fades out, and the camera is where it was.
+// stand-ins are destroyed, what they were last heard doing fades out, and the camera is where it was. The clip is kept until
+// the player leaves the match: the final scoreboard has a button to see it again.
 //
 // The card, the words and the buttons are CenturionPlayOfTheGame.lua.
 namespace PlayOfTheGame {

@@ -155,6 +155,7 @@
 #include "WoW/Source/Ui/TaxiMapFrame.h"
 #include "WoW/Source/Ui/TotemInfo.h"
 #include "WoW/Source/Ui/Tutorial.h"
+#include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/UIUtil/Camera.h"
 #include "WoW/Source/UIUtil/Cursor.h"
@@ -4709,7 +4710,7 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
         baseSlot = newSlot;
     }
 
-    if (this->m_movementData.IsSplineFlyerOrHovering() && !(this->m_movement->m_flags & 0x2200000)) {
+    if (this->m_movementData.IsSplineFlyerOrHovering() && !(this->m_movement->m_flags & 0x2200000) && !VictoryPodium::IsStandIn(this->m_obj->m_guid) /* Centurion: see ChooseDefaultAnim */) {
         if (this->OverrideAnimForFlying(&baseSlot.m_sequenceId)) {
             keepBase = 0;
         }
@@ -8563,7 +8564,9 @@ void CGUnit_C::ChooseDefaultAnim(uint32_t& anim, int32_t force) const {
         return;
     }
 
-    anim = this->m_movement->IsSplineFlyerOrHovering() ? ANIM_HOVER : ANIM_STAND;
+    // Centurion: the winners on the victory podium are without gravity only so that they do not fall while what they stand
+    // on is still being loaded. They stand there, they do not hover.
+    anim = this->m_movement->IsSplineFlyerOrHovering() && !VictoryPodium::IsStandIn(this->m_obj->m_guid) ? ANIM_HOVER : ANIM_STAND;
 }
 
 // VERIFY: 3787d22a auto
