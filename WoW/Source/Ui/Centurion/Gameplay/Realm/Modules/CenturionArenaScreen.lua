@@ -1,4 +1,6 @@
--- The screen over the Gurubashi Arena: a small bar that says what is on while you are near it, and the window where a
+-- The screen over the Gurubashi Arena: the Context Window, a small bar that says what is on while you are near it (off
+-- until it is turned on in Options > Interface > Display or in Edit Mode, which also moves it; its texts name no place,
+-- because other zones may use it too), and the window where a
 -- video or a saved arena match is queued for gold, by those who talk to the goblin beside the arena master. The screen, the player and the talk with the realm are in the client
 -- (WorldClient/ArenaScreen.cpp); a realm without a screen shows none of this.
 
@@ -8,7 +10,7 @@ local LOOK_EVERY = 0.2
 
 local REFUSED = {
     npc = "Talk to Flicks Reelspinner beside the arena master to put something on.",
-    far = "You are too far from the arena screen.",
+    far = "You are too far from the screen.",
     muted = "You can't put anything on while you are muted.",
     full = "The queue is full. Try again when something is over.",
     long = "That video is too long.",
@@ -27,6 +29,7 @@ local FOUND = {
 }
 
 local bar, window
+local arranging                 -- Edit Mode is open
 local found                     -- what the window would queue: code of a video or replay (its number), seconds, title
 local matches = {}              -- what the realm has saved: replay, seconds, day, arena, who
 local coming                    -- the same while the lines come in
@@ -259,7 +262,7 @@ local function MakeWindow()
     header:SetPoint("TOP", 0, 12)
     local title = window:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     title:SetPoint("TOP", header, "TOP", 0, -14)
-    title:SetText("Arena Screen")
+    title:SetText("Big Screen")
     CreateFrame("Button", nil, window, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
 
     window.Choose = Choose
@@ -393,7 +396,7 @@ local function Toggle()
     elseif CenturionArenaScreen_GetState() then
         Open()
     else
-        Error("The arena screen hangs over the Gurubashi Arena in Stranglethorn Vale.")
+        Error("There is no big screen near you.")
     end
 end
 CenturionArenaScreen_Toggle = Toggle
@@ -402,20 +405,15 @@ SLASH_CENTURIONARENASCREEN1 = "/screen"
 SLASH_CENTURIONARENASCREEN2 = "/video"
 SlashCmdList.CENTURIONARENASCREEN = Toggle
 
--- ------------------------------------------------------------------ the bar
+-- ------------------------------------------------------------------ the bar: the Context Window
 
 local function MakeBar()
-    bar = CreateFrame("Button", "CenturionArenaScreenBar", UIParent)
+    bar = CreateFrame("Button", "CenturionContextWindow", UIParent)
     bar:SetWidth(290)
     bar:SetHeight(40)
-    bar:SetPoint("TOP", 0, -64)
+    bar:SetPoint("TOP", 0, -16)                     -- above the window of Edit Mode, which would cover its box
     bar:SetFrameStrata("LOW")
-    bar:SetMovable(true)
     bar:SetClampedToScreen(true)
-    bar:SetUserPlaced(true)
-    bar:RegisterForDrag("LeftButton")
-    bar:SetScript("OnDragStart", bar.StartMoving)
-    bar:SetScript("OnDragStop", bar.StopMovingOrSizing)
     bar:SetScript("OnClick", Toggle)
     bar:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -430,34 +428,42 @@ local function MakeBar()
     bar:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(1, 0.82, 0)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText("Arena Screen", 1, 1, 1)
-        GameTooltip:AddLine("Click to see what comes next or to change the volume. Flicks Reelspinner, beside the arena master, puts videos and saved arena matches on for gold.", nil, nil, nil, 1)
+        GameTooltip:SetText("Context Window", 1, 1, 1)
+        GameTooltip:AddLine("What is on the big screen nearby. Click to see what comes next or to change the volume.", nil, nil, nil, 1)
+        GameTooltip:AddLine("Edit Mode moves it and turns it off.", 0.5, 0.5, 0.5, 1)
         GameTooltip:Show()
     end)
     bar:SetScript("OnLeave", function(self)
         self:SetBackdropBorderColor(0.6, 0.5, 0.3)
         GameTooltip:Hide()
     end)
+    bar:Hide()
 end
 
 local function UpdateBar()
     local near, count, elapsed, state = CenturionArenaScreen_GetState()
-    if not near then
-        if bar then bar:Hide() end
-        if window then window:Hide() end
+    if not near and window then window:Hide() end
+    if not bar then return end
+    if GetCVar("contextWindow") ~= "1" then
+        bar:Hide()
         return
     end
-    if GetCVar("arenaScreen") == "0" then           -- turned off: nothing of it is left but the goblin's window
-        if bar then bar:Hide() end
+    if arranging then                               -- there to be moved, wherever you are
+        bar.title:SetText("Context Window")
+        bar.line:SetText("Says what is on the big screen nearby.")
+        bar:Show()
         return
     end
-    if not bar then MakeBar() end
+    if not near or GetCVar("arenaScreen") == "0" then
+        bar:Hide()
+        return
+    end
     bar:Show()
     local seconds, title, who, _, replay = CenturionArenaScreen_GetItem(1)
     if not seconds then
         local live, _, saved = CenturionArenaScreen_GetLive()
-        bar.title:SetText(live and (saved and "Replay: " or "Live: ") .. live or "Arena Screen")
-        bar.line:SetText(live and "Flicks Reelspinner puts videos on." or "Nothing is on. Talk to Flicks Reelspinner.")
+        bar.title:SetText(live and (saved and "Replay: " or "Live: ") .. live or "Context Window")
+        bar.line:SetText(live and "Click to see what comes next." or "Nothing is on. Click for more.")
         return
     end
     bar.title:SetText(replay and "Replay: " .. title or title)
@@ -476,9 +482,39 @@ local function UpdateBar()
     bar.line:SetText(line)
 end
 
+local function ShowContextWindow(on)
+    SetCVar("contextWindow", on and "1" or "0")
+    UpdateBar()
+end
+
+-- Its box is there when it is turned off too, like those of the extra action bars: that is where it can be turned on.
+local function AddToEditMode()
+    if not CenturionEditMode_RegisterSystem then return end
+    CenturionEditMode_RegisterSystem({
+        key = "ContextWindow", name = "Context Window", frame = bar,
+        required = true,                            -- has its own switch
+        settings = {
+            { type = "check", label = "Show the Context Window",
+                Get = function() return GetCVar("contextWindow") == "1" end,
+                Set = function(_, on) ShowContextWindow(on) end },
+            CenturionEditMode_SIZE,
+        },
+        OnEditMode = function(_, on)
+            arranging = on
+            UpdateBar()
+        end,
+    })
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("CHAT_MSG_ADDON")
-events:SetScript("OnEvent", function(_, _, prefix, message, channel, sender)
+events:RegisterEvent("PLAYER_LOGIN")
+events:SetScript("OnEvent", function(_, event, prefix, message, channel, sender)
+    if event == "PLAYER_LOGIN" then
+        MakeBar()
+        AddToEditMode()
+        return
+    end
     if prefix ~= "CCGAME" or channel ~= "WHISPER" or sender ~= UnitName("player") then return end
     if message == "SCREEN:OPEN" then
         Open()
@@ -533,4 +569,11 @@ if CenturionOptions and CenturionMatchOptionsPanel then
     section:CVarCheck("CenturionArenaScreenCheck", "arenaScreen", "Show the big screen",
         "The screen over the Gurubashi Arena, with players' videos and with fights. Turned off, you neither see nor hear it, and the music there keeps playing.",
         function(on) if window and window.show then window.show:SetChecked(on) end end)
+end
+
+-- Options > Interface > Display
+if CenturionOptions then
+    CenturionOptions.Section(InterfaceOptionsDisplayPanel, "screen"):CVarCheck("CenturionContextWindowCheck", "contextWindow", "Context Window",
+        "A small window that says what is on the big screen nearby: the title, how long it has been on and who put it on. Edit Mode moves it.",
+        UpdateBar)
 end
