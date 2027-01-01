@@ -70,6 +70,9 @@ local LINES = {
 		end
 		return format("Vanished before %s's big hit landed", name);
 	end,
+	function(scored, name, carried)
+		return format(scored > 0 and "Handed %s to %s, who scored" or "Handed %s to %s", FLAG[carried] or FLAG[0], name ~= "" and name or "a teammate");
+	end,
 };
 
 local frame, black, card, caption, hint;
