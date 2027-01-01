@@ -97,7 +97,8 @@ constexpr float TURN_RUNNING = 12.0f;       // radians a second: along its way, 
 constexpr float TURN_JUMPING = 24.0f;
 constexpr float TURN_AIMING = 16.0f;
 constexpr float TURN_STANDING = 9.0f;
-constexpr float JUMPED_CAST = 0.45f;        // seconds of a cast to be seen in such a jump: then it looks ahead again
+constexpr float JUMPED_CAST = 0.4f;         // seconds of a cast to be seen in such a jump, and until when it looks there: a
+constexpr float JUMPED_LOOK = 0.62f;        // weapon still raised must not point ahead, and it lands after 0.825
 constexpr float ROOM_MOST = 12.0f;          // of a way straight on
 constexpr float STRAIGHT = 0.25f;           // radians
 constexpr uint32_t TORSO = 4;               // the bone the upper body hangs on
@@ -137,6 +138,7 @@ struct Fighter {
     bool running;
     float careful;                          // seconds: it ran against something, and keeps to the safe way now
     float jump;                             // since it left the ground, below 0 = on it
+    int32_t behind;                         // at whom it casts in that jump, -1 = nobody
     C2Vector leap;                          // where a charge ends
     float leapLeft;                         // seconds
     float capture;                          // since it took hold of the flag, below 0 = it does not
@@ -474,6 +476,7 @@ void Enlist(int32_t slot, const CHARACTER_INFO& info, bool own) {
     fighter.own = own;
     fighter.info = info;
     fighter.jump = -1.0f;
+    fighter.behind = -1;
     fighter.careful = 0.0f;
 }
 
@@ -758,6 +761,7 @@ void ComeIn(int32_t slot, bool first) {
     fighter.way.clear();
     fighter.running = false;
     fighter.jump = -1.0f;
+    fighter.behind = -1;
     fighter.careful = 0.0f;
     fighter.leapLeft = 0.0f;
     fighter.capture = -1.0f;
@@ -1137,6 +1141,7 @@ void Happen(const PlayerbotFight::Event& event) {
         }
         case PlayerbotFight::KIND_JUMP:
             s_tally.jumps++;
+            fighter.behind = -1;
 
             if (fighter.jump < 0.0f) {
                 FreeTorso(fighter);
@@ -1370,7 +1375,9 @@ void RunOn(Fighter& fighter, float elapsed) {
             if (!fighter.state.turns) {
                 Face(fighter, facing, elapsed * TURN_RUNNING);
             } else {
-                Face(fighter, Aims(fighter) ? Angle(fighter.at, s_fighters[fighter.state.aim].at) : facing, elapsed * TURN_JUMPING);
+                fighter.behind = Aims(fighter) ? fighter.state.aim : fighter.behind;
+                const bool looks = Stands(fighter.behind) && (Aims(fighter) || (fighter.jump >= 0.0f && fighter.jump < JUMPED_LOOK));
+                Face(fighter, looks ? Angle(fighter.at, s_fighters[fighter.behind].at) : facing, elapsed * TURN_JUMPING);
             }
 
             left = 0.0f;
