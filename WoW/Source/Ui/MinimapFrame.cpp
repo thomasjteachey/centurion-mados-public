@@ -1244,6 +1244,25 @@ static int32_t MinimapBuildSource(const int32_t* tile, char* path, uint32_t size
     return 1;
 }
 
+// Arena screen: any map's tile, not only the one the player is on.
+int32_t MinimapTilePath(int32_t mapId, int32_t column, int32_t row, char* path, uint32_t size) {
+    MapRec* map = g_mapDB.GetRecord(mapId);
+
+    if (!map || !map->m_directory || !*map->m_directory) {
+        return 0;
+    }
+
+    SStrPrintf(path, size, s_minimapTileFormat, map->m_directory, column, row);
+    MINIMAPMD5NAME* name = s_md5Names.Ptr(path);
+
+    if (!name) {
+        return 0;
+    }
+
+    SStrPrintf(path, size, "%s\\%s", s_minimapTexturePath, name->m_md5Name);
+    return 1;
+}
+
 // VERIFY: dd828e8c manual
 // OFFSET: 0x007F5760
 static void SetupTextureHandles(const int32_t* tile, int32_t reset, MINIMAPTILE* tiles) {

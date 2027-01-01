@@ -347,8 +347,9 @@ local function UpdateBar()
     bar:Show()
     local seconds, title, who = CenturionArenaScreen_GetItem(1)
     if not seconds then
-        bar.title:SetText("Arena Screen")
-        bar.line:SetText("Nothing is on. Talk to Flicks Reelspinner.")
+        local live = CenturionArenaScreen_GetLive()
+        bar.title:SetText(live and "Live: " .. live or "Arena Screen")
+        bar.line:SetText(live and "Flicks Reelspinner puts videos on." or "Nothing is on. Talk to Flicks Reelspinner.")
         return
     end
     bar.title:SetText(title)

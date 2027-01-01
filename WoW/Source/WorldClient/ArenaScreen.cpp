@@ -26,6 +26,7 @@
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/ChatFrame.h"
 #include "WoW/Source/Ui/Types.h"
+#include "WoW/Source/WorldClient/ArenaLive.h"
 #include "WoW/Source/WorldClient/CWorldSceneRender.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 #include "WoW/Source/WorldClient/VideoPlayer.h"
@@ -312,6 +313,74 @@ void Build(Builder& box, Builder& pictures) {
     box.Quad({ corners[1][0], corners[1][1], corners[1][3], corners[1][2] }, false, 0x14100C);
 }
 
+// The live fights: the same picture on each side the camera sees the front of.
+void DrawLive(const C3Vector& eye) {
+    const float height = s_width * VideoPlayer::SHAPE;
+    const float out = s_width * 0.5f + kFrame;
+    const float across = s_width / ArenaLive::WIDE;
+    const float down = height / ArenaLive::HIGH;
+    static Builder s_builder;
+    struct Side {
+        C3Vector corner;        // the upper left one of the picture
+        C3Vector right;         // one unit of the picture
+        C3Vector down;
+        C3Vector front;
+    };
+    Side sides[4];
+    uint32_t count = 0;
+    for (int32_t i = 0; i < 4; i++) {
+        const float angle = s_facing + i * 1.57079633f;
+        const C3Vector ahead(cosf(angle), sinf(angle), 0.0f);
+        const C3Vector left(sinf(angle), -cosf(angle), 0.0f);
+        Side side;
+        side.front = C3Vector(ahead.x, ahead.y, -kLean);
+        side.corner = ahead * (out + height * kLean) + left * (s_width * 0.5f);
+        side.corner.z = height;
+        side.right = left * -across;
+        side.down = ahead * (-down * kLean);
+        side.down.z = -down;
+        const C3Vector to = eye - s_place - side.corner;
+        if (to.x * side.front.x + to.y * side.front.y + to.z * side.front.z > 0.0f) {
+            sides[count++] = side;
+        }
+    }
+    GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Alpha));
+    GxRsSet(GxRs_ColorOp0, 0);
+    GxRsSet(GxRs_AlphaOp0, 0);
+    for (const ArenaLive::Layer& layer : ArenaLive::Picture(FrameTime::s_curTimeMs)) {
+        Builder& b = s_builder;
+        b.positions.clear();
+        b.coords.clear();
+        b.colors.clear();
+        b.indices.clear();
+        const float before = 0.12f + layer.depth * 0.03f;
+        for (uint32_t i = 0; i < count; i++) {
+            const Side& side = sides[i];
+            const C3Vector corner = side.corner + side.front * before;
+            for (const ArenaLive::Quad& quad : layer.quads) {
+                if (b.positions.size() + 4 > 0xFFFF) {
+                    break;
+                }
+                const uint16_t first = static_cast<uint16_t>(b.positions.size());
+                CImVector c;
+                c.a = static_cast<uint8_t>(quad.color >> 24);
+                c.r = static_cast<uint8_t>((quad.color >> 16 & 0xFF) * (kBright & 0xFF) / 255);
+                c.g = static_cast<uint8_t>((quad.color >> 8 & 0xFF) * (kBright & 0xFF) / 255);
+                c.b = static_cast<uint8_t>((quad.color & 0xFF) * (kBright & 0xFF) / 255);
+                for (int32_t k = 0; k < 4; k++) {
+                    b.positions.push_back(corner + side.right * quad.at[k].x + side.down * quad.at[k].y);
+                    b.coords.push_back(quad.uv[k]);
+                    b.colors.push_back(c);
+                }
+                for (const uint16_t k : { 0, 1, 2, 2, 1, 3 }) {
+                    b.indices.push_back(first + k);
+                }
+            }
+        }
+        b.Draw(layer.texture);
+    }
+}
+
 // Is it between the camera and the player? Whoever fights under it sees himself and not the box.
 bool InTheWay(const C3Vector& eye, const C3Vector& player) {
     const float high = s_width * VideoPlayer::SHAPE + kFrame + 1.0f;
@@ -389,7 +458,11 @@ void Draw() {
     GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Opaque));
     g_theGxDevicePtr->RsSet(GxRs_Texture1, static_cast<CGxTex*>(nullptr));
     box.Draw(card);
-    pictures.Draw(video ? video : card);
+    if (s_items.empty() && ArenaLive::On()) {
+        DrawLive(CWorldScene::s_activeWorldView);
+    } else {
+        pictures.Draw(video ? video : card);
+    }
     GxXformPop(GxXform_Tex0);
     GxXformPop(GxXform_World);
     g_theGxDevicePtr->RsPop();
@@ -404,6 +477,7 @@ void Forget() {
     s_items.clear();
     s_coming.clear();
     s_expected = 0;
+    ArenaLive::Clear();
 }
 
 void Here(const char* text) {
@@ -429,6 +503,8 @@ void List(const char* text) {
         s_zero = FrameTime::s_curTimeMs - elapsed;
         if (!count) {
             s_items.clear();
+        } else {
+            ArenaLive::Clear();
         }
     }
 }
@@ -484,6 +560,15 @@ int32_t Script_GetState(lua_State* L) {
     }
     lua_pushboolean(L, s_talking);
     return 5;
+}
+
+// CenturionArenaScreen_GetLive() -> what fight is on the screen while there is no video; nil when there is none.
+int32_t Script_GetLive(lua_State* L) {
+    if (!s_items.empty() || !ArenaLive::On()) {
+        return 0;
+    }
+    lua_pushstring(L, ArenaLive::Title());
+    return 1;
 }
 
 // CenturionArenaScreen_GetRules() -> longest video in seconds, most videos, copper base, copper a minute, percent more for each in front.
@@ -566,6 +651,7 @@ const struct {
     int32_t (*function)(lua_State*);
 } s_functions[] = {
     { "CenturionArenaScreen_GetState", &Script_GetState },
+    { "CenturionArenaScreen_GetLive", &Script_GetLive },
     { "CenturionArenaScreen_GetRules", &Script_GetRules },
     { "CenturionArenaScreen_GetItem", &Script_GetItem },
     { "CenturionArenaScreen_Ask", &Script_Ask },
@@ -586,6 +672,7 @@ void Leave() {
     VideoPlayer::Close();
     Free(s_video);
     Free(s_card);
+    ArenaLive::Leave();
 }
 
 bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
@@ -608,6 +695,8 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
             s_talking = s_known;
         }
         return false;       // the window opens
+    } else if (ArenaLive::OnMessage(text)) {
+        return true;
     } else if (!strcmp(text, "OFF")) {
         Forget();
         s_nextHello = FrameTime::s_curTimeMs + kAskEvery;

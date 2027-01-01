@@ -224,6 +224,7 @@ AreaPOIRec* MinimapGetGossipPoi();
 void UpdatePointsOfInterest();
 void RefreshWorldStatePOIs(uint32_t state);
 void MinimapShutdown();
+int32_t MinimapTilePath(int32_t mapId, int32_t column, int32_t row, char* path, uint32_t size); // the texture of a map tile; 0 = it has none
 void MinimapSetDynamicPOI(int32_t index, int32_t flags, float x, float y, int32_t icon, int32_t importance, const char* name);
 void MinimapSetCorpsePOI(float x, float y);
 void MinimapSetSpiritHealerPOI(float x, float y);
