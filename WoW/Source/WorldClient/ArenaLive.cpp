@@ -93,6 +93,7 @@ uint32_t s_kind;
 std::string s_title;
 uint32_t s_score[2];
 bool s_scored;
+bool s_replay;                                  // a saved match
 std::vector<Actor> s_actors;
 int32_t s_cells[kMostNames];                    // whose name it is
 std::vector<Line> s_lines;
@@ -106,6 +107,7 @@ float s_sideWide[2];
 float s_rowWide[kLines + 1];
 float s_digitWide[10];
 float s_liveWide;
+float s_replayWide;
 std::vector<FileTexture> s_pictures;
 
 uint32_t s_lastNews;
@@ -118,6 +120,7 @@ constexpr Cell kWhite = { 488.0f, 8.0f, 16.0f, 16.0f };
 constexpr Cell kDisc = { 520.0f, 0.0f, 64.0f, 64.0f };
 constexpr Cell kArrow = { 592.0f, 0.0f, 64.0f, 64.0f };
 constexpr Cell kLive = { 672.0f, 12.0f, 160.0f, 40.0f };
+constexpr Cell kReplay = { 848.0f, 12.0f, 160.0f, 40.0f };
 constexpr Cell kTitle = { 0.0f, 64.0f, 1024.0f, 48.0f };
 Cell SideCell(uint32_t side) { return { side * 512.0f, 112.0f, 512.0f, 48.0f }; }
 Cell RowCell(uint32_t row) { return { 0.0f, 160.0f + row * 32.0f, 1024.0f, 32.0f }; }
@@ -345,6 +348,7 @@ void DrawThings() {
         s_digitWide[n] = Write(s_things, DigitCell(n), 52, std::string(1, static_cast<char>('0' + n)));
     }
     s_liveWide = Write(s_things, kLive, 30, "LIVE");
+    s_replayWide = Write(s_things, kReplay, 30, "REPLAY");
     Shape({ kWhite.x - 8.0f, 0.0f, 32.0f, 32.0f }, [](float, float) { return 1.0f; });
     Shape(kDisc, [](float x, float y) { return 30.0f - sqrtf(x * x + y * y); });
     Shape(kArrow, [](float x, float y) { return std::min(24.0f - y, (y + 24.0f) * 0.447f - fabsf(x) * 0.894f); });     // points up
@@ -401,6 +405,11 @@ void Look(const char* text) {
     }
     Actor& actor = s_actors[n];
     actor.side = std::min(side, 2u);
+    // In a saved match he may be somebody else in his next life.
+    if (actor.cell >= 0 && actor.name != name + 1) {
+        s_cells[actor.cell] = -1;
+        actor.cell = -1;
+    }
     actor.name = name + 1;
     const std::string looks(text + read, name);
     unsigned v[11] = {};
@@ -620,9 +629,14 @@ void DrawWords(uint32_t now, CGxTex* things, CGxTex* names, CGxTex* classes, CGx
     }
 
     PutCell(things, 6, kWhite, 0.0f, kHigh - 0.8f, kWide, kHigh, 0xC0080A0E);
-    const float pulse = 0.65f + 0.35f * sinf(now * 0.004f);
-    PutCell(things, 7, kDisc, 0.25f, kHigh - 0.55f, 0.55f, kHigh - 0.25f, static_cast<uint32_t>(pulse * 255.0f) << 24 | 0xFF2A20);
-    const float x = PutText(things, 7, kLive, s_liveWide, 0.65f, kHigh - 0.68f, 0.56f, 0xFFFF5040);
+    float x;
+    if (s_replay) {
+        x = PutText(things, 7, kReplay, s_replayWide, 0.25f, kHigh - 0.68f, 0.56f, 0xFF7FC4FF);
+    } else {
+        const float pulse = 0.65f + 0.35f * sinf(now * 0.004f);
+        PutCell(things, 7, kDisc, 0.25f, kHigh - 0.55f, 0.55f, kHigh - 0.25f, static_cast<uint32_t>(pulse * 255.0f) << 24 | 0xFF2A20);
+        x = PutText(things, 7, kLive, s_liveWide, 0.65f, kHigh - 0.68f, 0.56f, 0xFFFF5040);
+    }
     PutText(things, 7, kTitle, s_titleWide, x + 0.3f, kHigh - 0.72f, 0.64f, 0xFFFFE0A0);
 
     float y = s_kind == Fight ? 0.3f : 1.25f;
@@ -657,7 +671,7 @@ bool OnMessage(const char* text) {
         s_lastNews = now;
         return true;
     }
-    static const char* const s_verbs[] = { "LOOK:", "MOVE:", "DO:", "SCORE:", "KILL:", "SAY:", "CUT:" };
+    static const char* const s_verbs[] = { "LOOK:", "MOVE:", "DO:", "SCORE:", "KILL:", "SAY:", "REPLAY:", "CUT:" };
     for (size_t i = 0; i < std::size(s_verbs); i++) {
         const char* verb = s_verbs[i];
         const size_t length = strlen(verb);
@@ -696,6 +710,9 @@ bool OnMessage(const char* text) {
                 AddLine({ false, s_nextRow, 0, now });
                 s_nextRow = (s_nextRow + 1) % (kLines + 1);
                 break;
+            case 6:
+                s_replay = true;
+                break;
             default:
                 Clear();
                 break;
@@ -709,6 +726,7 @@ void Clear() {
     s_scene = 0;
     s_title.clear();
     s_scored = false;
+    s_replay = false;
     s_lines.clear();
     s_actors.clear();
     std::fill(std::begin(s_cells), std::end(s_cells), -1);
@@ -736,6 +754,10 @@ bool On() {
 
 const char* Title() {
     return s_title.c_str();
+}
+
+bool IsReplay() {
+    return s_replay;
 }
 
 void Draw(uint32_t now, float pixels) {

@@ -1,5 +1,5 @@
 -- The screen over the Gurubashi Arena: a small bar that says what is on while you are near it, and the window where a
--- video is queued for gold, by those who talk to the goblin beside the arena master. The screen, the player and the talk with the realm are in the client
+-- video or a saved arena match is queued for gold, by those who talk to the goblin beside the arena master. The screen, the player and the talk with the realm are in the client
 -- (WorldClient/ArenaScreen.cpp); a realm without a screen shows none of this.
 
 local ROWS, ROW = 8, 18
@@ -7,14 +7,15 @@ local ASK_AFTER = 0.4           -- seconds after the last letter typed
 local LOOK_EVERY = 0.2
 
 local REFUSED = {
-    npc = "Talk to Flicks Reelspinner beside the arena master to queue a video.",
+    npc = "Talk to Flicks Reelspinner beside the arena master to put something on.",
     far = "You are too far from the arena screen.",
-    muted = "You can't queue videos while you are muted.",
-    full = "The queue is full. Try again when a video is over.",
+    muted = "You can't put anything on while you are muted.",
+    full = "The queue is full. Try again when something is over.",
     long = "That video is too long.",
     video = "That video can't be shown here.",
     price = "Somebody was quicker: the price has changed.",
     gold = "You don't have enough gold.",
+    replay = "That match is not saved any more.",
 }
 
 local FOUND = {
@@ -26,7 +27,9 @@ local FOUND = {
 }
 
 local bar, window
-local found                     -- the video in the window: code, seconds, title
+local found                     -- what the window would queue: code of a video or replay (its number), seconds, title
+local matches = {}              -- what the realm has saved: replay, seconds, day, arena, who
+local coming                    -- the same while the lines come in
 
 local function Clock(seconds)
     seconds = math.max(math.floor(seconds), 0)
@@ -54,8 +57,7 @@ local function UpdateTalk()
         if talking then part:Show() else part:Hide() end
     end
     if talking then window.where:Hide() else window.where:Show() end
-    window.address:SetText("")
-    if talking then window.address:SetFocus() end
+    window.Choose(false)
 end
 
 local function UpdatePrice()
@@ -64,7 +66,7 @@ local function UpdatePrice()
     window.queue:Disable()
     window.cost:Hide()
     if not found then return end
-    local tooLong = found.seconds > longest
+    local tooLong = not found.replay and found.seconds > longest
     window.result:SetText(format("%s  |cffffffff(%s)|r", found.title, Clock(found.seconds)))
     if tooLong then
         window.note:SetText(format("Too long: videos may last up to %s.", Clock(longest)))
@@ -84,7 +86,36 @@ local function UpdatePrice()
     end
 end
 
+local function PickMatch(row)
+    PlaySound("igMainMenuOptionCheckBoxOn")
+    found = { replay = row.match.replay, seconds = row.match.seconds, title = row.match.who }
+    UpdatePrice()
+end
+
+local function UpdateMatches()
+    FauxScrollFrame_Update(window.scroll, #matches, ROWS, ROW)
+    local offset = FauxScrollFrame_GetOffset(window.scroll)
+    for i, row in ipairs(window.rows) do
+        local match = matches[offset + i]
+        row.match = match
+        if match then
+            row.name:SetText(match.who)
+            row.name:SetTextColor(1, 1, 1)
+            row.who:SetText(format("%s, %s", match.day, match.arena))
+            row.length:SetText(Clock(match.seconds))
+            row:EnableMouse(true)
+            if found and found.replay == match.replay then row:LockHighlight() else row:UnlockHighlight() end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    window.empty:SetText("No arena match is saved at the moment.")
+    if #matches == 0 then window.empty:Show() else window.empty:Hide() end
+end
+
 local function UpdateList()
+    if window.replays then return UpdateMatches() end
     local _, count, elapsed = CenturionArenaScreen_GetState()
     FauxScrollFrame_Update(window.scroll, count, ROWS, ROW)
     local offset = FauxScrollFrame_GetOffset(window.scroll)
@@ -98,11 +129,14 @@ local function UpdateList()
             local r, g, b = 1, 1, 1
             if n == 1 then r, g, b = 1, 0.82, 0 elseif mine then r, g, b = 0.4, 1, 0.4 end
             row.name:SetTextColor(r, g, b)
+            row:EnableMouse(false)
+            row:UnlockHighlight()
             row:Show()
         else
             row:Hide()
         end
     end
+    window.empty:SetText("Nothing yet. The first one is the cheapest.")
     if count == 0 then window.empty:Show() else window.empty:Hide() end
 end
 
@@ -118,10 +152,50 @@ local function Look()
     window.note:SetText(window.asked and "Looking it up..." or "That is not the address of a YouTube video.")
 end
 
+-- A video, or a saved match, whose list takes the place of the queue.
+local function Choose(replays)
+    window.replays = replays and window.talking
+    window.video:SetChecked(not window.replays)
+    window.match:SetChecked(window.replays)
+    window.address:SetText("")
+    found = nil
+    window.asked = nil
+    window.wait = nil
+    window.result:SetText("")
+    window.note:SetText("")
+    UpdatePrice()
+    if window.replays then
+        window.address:Hide()
+        window.pick:Show()
+        window.head:SetText("Saved arena matches")
+        CenturionArenaScreen_AskReplays()
+    else
+        window.pick:Hide()
+        window.head:SetText("On the screen")
+        if window.talking then
+            window.address:Show()
+            window.address:SetFocus()
+        end
+    end
+    local names = window.replays and 190 or 240
+    for _, row in ipairs(window.rows) do
+        row.name:SetWidth(names)
+        row.who:SetWidth(336 - names)
+        row.who:SetPoint("LEFT", names + 6, 0)
+    end
+    FauxScrollFrame_SetOffset(window.scroll, 0)
+    CenturionArenaScreenFrameScrollScrollBar:SetValue(0)
+    UpdateList()
+end
+
 local function Queue()
     if not found or not found.price then return end
     window.queue:Disable()
-    CenturionArenaScreen_Add(found.code, found.seconds, found.price, found.title)
+    if found.replay then
+        CenturionArenaScreen_AddReplay(found.replay, found.price)
+    else
+        CenturionArenaScreen_Add(found.code, found.seconds, found.price, found.title)
+    end
 end
 
 local function Text(parent, font, justify, width, ...)
@@ -131,6 +205,20 @@ local function Text(parent, font, justify, width, ...)
     text:SetHeight(14)
     text:SetJustifyH(justify)
     return text
+end
+
+local function Choice(name, text, x, replays)
+    local button = CreateFrame("CheckButton", "CenturionArenaScreenFrame" .. name, window, "UIRadioButtonTemplate")
+    button:SetPoint("TOPLEFT", x, -32)
+    local label = button:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    label:SetPoint("LEFT", button, "RIGHT", 3, 1)
+    label:SetText(text)
+    button:SetHitRectInsets(0, -label:GetStringWidth() - 6, -3, -3)
+    button:SetScript("OnClick", function()
+        PlaySound("igMainMenuOptionCheckBoxOn")
+        window.Choose(replays)
+    end)
+    return button
 end
 
 local function MakeWindow()
@@ -165,8 +253,10 @@ local function MakeWindow()
     title:SetText("Arena Screen")
     CreateFrame("Button", nil, window, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -4, -4)
 
-    local label = Text(window, "GameFontNormal", "LEFT", 400, "TOPLEFT", 24, -34)
-    label:SetText("Address of a YouTube video")
+    window.Choose = Choose
+    window.video = Choice("Video", "YouTube video (its address)", 26, false)
+    window.match = Choice("Match", "Saved arena match", 250, true)
+    window.pick = Text(window, "GameFontHighlightSmall", "LEFT", 404, "TOPLEFT", 28, -53)
     window.address = CreateFrame("EditBox", "CenturionArenaScreenFrameAddress", window, "InputBoxTemplate")
     window.address:SetWidth(400)
     window.address:SetHeight(20)
@@ -188,13 +278,13 @@ local function MakeWindow()
     window.queue:SetPoint("TOPRIGHT", -26, -94)
     window.queue:SetText("Queue it")
     window.queue:SetScript("OnClick", Queue)
-    window.asking = { label, window.address, window.result, window.note, window.queue }
+    window.asking = { window.video, window.match, window.address, window.result, window.note, window.queue, window.pick }
     window.where = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     window.where:SetPoint("TOP", 0, -64)
     window.where:SetWidth(380)
-    window.where:SetText("Want to show everybody a video? Talk to |cffffd100Flicks Reelspinner|r beside the arena master.")
+    window.where:SetText("Want to show everybody a video or an arena match? Talk to |cffffd100Flicks Reelspinner|r beside the arena master.")
 
-    Text(window, "GameFontNormal", "LEFT", 200, "TOPLEFT", 24, -130):SetText("On the screen")
+    window.head = Text(window, "GameFontNormal", "LEFT", 200, "TOPLEFT", 24, -130)
     window.scroll = CreateFrame("ScrollFrame", "CenturionArenaScreenFrameScroll", window, "FauxScrollFrameTemplate")
     window.scroll:SetPoint("TOPLEFT", 24, -148)
     window.scroll:SetWidth(384)
@@ -204,10 +294,12 @@ local function MakeWindow()
     end)
     window.rows = {}
     for i = 1, ROWS do
-        local row = CreateFrame("Frame", nil, window)
+        local row = CreateFrame("Button", nil, window)
         row:SetWidth(384)
         row:SetHeight(ROW)
         row:SetPoint("TOPLEFT", 26, -148 - (i - 1) * ROW)
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        row:SetScript("OnClick", PickMatch)
         row.name = Text(row, "GameFontHighlightSmall", "LEFT", 240, "LEFT", 0, 0)
         row.who = Text(row, "GameFontNormalSmall", "LEFT", 96, "LEFT", 246, 0)
         row.length = Text(row, "GameFontHighlightSmall", "RIGHT", 38, "RIGHT", 0, 0)
@@ -215,7 +307,6 @@ local function MakeWindow()
     end
     window.empty = window:CreateFontString(nil, "ARTWORK", "GameFontDisable")
     window.empty:SetPoint("CENTER", window.scroll, "CENTER")
-    window.empty:SetText("Nothing yet. The first one is the cheapest.")
 
     window.show = CreateFrame("CheckButton", "CenturionArenaScreenFrameShow", window, "InterfaceOptionsSmallCheckButtonTemplate")
     window.show:SetPoint("BOTTOMLEFT", 24, 40)
@@ -274,6 +365,8 @@ local function MakeWindow()
             self.count = count
             UpdatePrice()
         end
+        local longest = CenturionArenaScreen_GetRules()
+        self.pick:SetText(longest > 0 and format("Pick one below. Of a longer match, the last %d minutes are shown.", longest / 60) or "")
         UpdateList()
     end)
 end
@@ -327,7 +420,7 @@ local function MakeBar()
         self:SetBackdropBorderColor(1, 0.82, 0)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:SetText("Arena Screen", 1, 1, 1)
-        GameTooltip:AddLine("Click to see what comes next or to change the volume. Flicks Reelspinner, beside the arena master, puts videos on for gold.", nil, nil, nil, 1)
+        GameTooltip:AddLine("Click to see what comes next or to change the volume. Flicks Reelspinner, beside the arena master, puts videos and saved arena matches on for gold.", nil, nil, nil, 1)
         GameTooltip:Show()
     end)
     bar:SetScript("OnLeave", function(self)
@@ -345,22 +438,24 @@ local function UpdateBar()
     end
     if not bar then MakeBar() end
     bar:Show()
-    local seconds, title, who = CenturionArenaScreen_GetItem(1)
+    local seconds, title, who, _, replay = CenturionArenaScreen_GetItem(1)
     if not seconds then
-        local live = CenturionArenaScreen_GetLive()
-        bar.title:SetText(live and "Live: " .. live or "Arena Screen")
+        local live, _, saved = CenturionArenaScreen_GetLive()
+        bar.title:SetText(live and (saved and "Replay: " or "Live: ") .. live or "Arena Screen")
         bar.line:SetText(live and "Flicks Reelspinner puts videos on." or "Nothing is on. Talk to Flicks Reelspinner.")
         return
     end
-    bar.title:SetText(title)
+    bar.title:SetText(replay and "Replay: " .. title or title)
     local line = format("%s / %s   from %s", Clock(math.min(elapsed, seconds)), Clock(seconds), who)
     if elapsed < 0 then
         line = format("Next, from %s", who)
     elseif GetCVar("arenaScreen") == "0" then
         line = line .. "   (hidden)"
-    elseif state == "failed" then
+    elseif replay and count == 1 then
+        -- needs no browser, so nothing is wrong
+    elseif not replay and state == "failed" then
         line = "YouTube does not show it to you."
-    elseif state == "unavailable" then
+    elseif not replay and state == "unavailable" then
         line = line .. "   (needs Edge WebView2)"
     elseif count > 1 then
         line = format("%s   +%d", line, count - 1)
@@ -382,15 +477,31 @@ events:SetScript("OnEvent", function(_, _, prefix, message, channel, sender)
         if window then UpdatePrice() end
         return
     end
+    local count = message:match("^SCREEN:SAVED:(%d+)$")
+    if count then
+        coming = { wanted = tonumber(count) }
+        if coming.wanted == 0 then matches = {} end
+        return
+    end
+    local n, replay, seconds, day, arena, who = message:match("^SCREEN:MATCH:(%d+):(%d+):(%d+):([^:]*):([^:]*):(.*)$")
+    if n then
+        if not coming or tonumber(n) ~= #coming + 1 then return end
+        tinsert(coming, { replay = tonumber(replay), seconds = tonumber(seconds), day = day, arena = arena, who = (who:gsub("|", "/")) })
+        if #coming == coming.wanted then matches, coming = coming, nil end
+        return
+    end
     local paid, inFront = message:match("^SCREEN:OK:(%d+):(%d+)$")
     if paid then
         PlaySound("LOOTWINDOWCOINSOUND")
-        DEFAULT_CHAT_FRAME:AddMessage(format("Your video is in the queue for %s, %s.", GetCoinTextureString(tonumber(paid)),
+        DEFAULT_CHAT_FRAME:AddMessage(format("Your %s is in the queue for %s, %s.", found and found.replay and "replay" or "video", GetCoinTextureString(tonumber(paid)),
             inFront == "0" and "and starts now" or format("behind %d", inFront)), 1, 0.82, 0)
         found = nil
         if window then
             window.address:SetText("")
             window.address:ClearFocus()
+            window.result:SetText("")
+            window.note:SetText("")
+            UpdatePrice()
         end
     end
 end)

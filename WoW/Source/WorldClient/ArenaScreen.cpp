@@ -53,7 +53,7 @@ constexpr float kLoudTo = 0.35f;            // of the way to where it cannot be 
 struct Item {
     uint32_t id = 0;
     bool mine = false;
-    std::string code;
+    std::string code;           // of a video, or # and the number of a saved arena match, which the realm shows itself
     uint32_t seconds = 0;
     std::string who;
     std::string title;
@@ -90,6 +90,15 @@ CVar* s_loudness;
 
 bool Later(uint32_t now, uint32_t time) {
     return static_cast<int32_t>(now - time) >= 0;
+}
+
+bool IsReplay(const std::string& code) {
+    return code.size() == 11 && code[0] == '#';
+}
+
+// What is on comes from the realm (ArenaLive) and not from YouTube.
+bool FromRealm() {
+    return s_items.empty() || IsReplay(s_items[0].code);
 }
 
 int32_t Elapsed() {
@@ -225,7 +234,7 @@ void StopVideo() {
 void Play(const C3Vector& at, uint32_t now) {
     const float distance = DistanceTo(at);
     const int32_t elapsed = Elapsed();
-    const bool wanted = s_show->m_intValue && distance <= s_seenFrom && !s_items.empty() && elapsed > -kEarly
+    const bool wanted = s_show->m_intValue && distance <= s_seenFrom && !FromRealm() && elapsed > -kEarly
         && elapsed < static_cast<int32_t>(s_items[0].seconds * 1000 + 1000);
     if (!wanted) {
         StopVideo();
@@ -405,7 +414,7 @@ void Draw() {
     GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Opaque));
     g_theGxDevicePtr->RsSet(GxRs_Texture1, static_cast<CGxTex*>(nullptr));
     box.Draw(card);
-    CGxTex* live = s_items.empty() ? ArenaLive::Picture() : nullptr;
+    CGxTex* live = FromRealm() ? ArenaLive::Picture() : nullptr;
     pictures.Draw(live ? live : video ? video : card);
     GxXformPop(GxXform_Tex0);
     GxXformPop(GxXform_World);
@@ -447,8 +456,6 @@ void List(const char* text) {
         s_zero = FrameTime::s_curTimeMs - elapsed;
         if (!count) {
             s_items.clear();
-        } else {
-            ArenaLive::Clear();
         }
     }
 }
@@ -461,7 +468,7 @@ void AddItem(const char* text) {
     char code[12] = {};
     char who[100] = {};
     int read = 0;
-    if (sscanf(text, "%u:%u:%u:%11[^:]:%u:%99[^:]:%n", &n, &id, &mine, code, &seconds, who, &read) != 6 || !read || !VideoPlayer::IsId(code)
+    if (sscanf(text, "%u:%u:%u:%11[^:]:%u:%99[^:]:%n", &n, &id, &mine, code, &seconds, who, &read) != 6 || !read || !(VideoPlayer::IsId(code) || IsReplay(code))
         || !id || n != s_coming.size() + 1 || n > s_expected) {
         return;
     }
@@ -469,6 +476,10 @@ void AddItem(const char* text) {
     if (n == s_expected) {
         s_items.swap(s_coming);
         s_coming.clear();
+        // A replay may be on already: the realm says itself when something else begins.
+        if (!FromRealm()) {
+            ArenaLive::Clear();
+        }
     }
 }
 
@@ -506,14 +517,30 @@ int32_t Script_GetState(lua_State* L) {
     return 5;
 }
 
-// CenturionArenaScreen_GetLive() -> what fight is on the screen while there is no video, and for tests what it takes; nil when there is none.
+// CenturionArenaScreen_GetLive() -> what fight is on the screen while there is no video, for tests what it takes, and whether it is a
+// saved one; nil when there is none.
 int32_t Script_GetLive(lua_State* L) {
-    if (!s_items.empty() || !ArenaLive::On()) {
+    if (!FromRealm() || !ArenaLive::On()) {
         return 0;
     }
     lua_pushstring(L, ArenaLive::Title());
     lua_pushstring(L, ArenaLive::Report());
-    return 2;
+    lua_pushboolean(L, ArenaLive::IsReplay());
+    return 3;
+}
+
+// CenturionArenaScreen_AskReplays(): the realm answers SAVED and MATCH, which the window reads.
+int32_t Script_AskReplays(lua_State*) {
+    Send("REPLAYS");
+    return 0;
+}
+
+// CenturionArenaScreen_AddReplay(its number, copper agreed to)
+int32_t Script_AddReplay(lua_State* L) {
+    const uint32_t replay = static_cast<uint32_t>(std::clamp(luaL_checknumber(L, 1), 0.0, 4294967295.0));
+    const uint32_t copper = static_cast<uint32_t>(std::clamp(luaL_checknumber(L, 2), 0.0, 4294967295.0));
+    Send("REPLAY:" + std::to_string(replay) + ":" + std::to_string(copper));
+    return 0;
 }
 
 // CenturionArenaScreen_GetRules() -> longest video in seconds, most videos, copper base, copper a minute, percent more for each in front.
@@ -524,7 +551,7 @@ int32_t Script_GetRules(lua_State* L) {
     return 5;
 }
 
-// CenturionArenaScreen_GetItem(n) -> seconds, title, who asked for it, whether that was you.
+// CenturionArenaScreen_GetItem(n) -> seconds, title, who asked for it, whether that was you, whether it is a saved arena match.
 int32_t Script_GetItem(lua_State* L) {
     const size_t n = static_cast<size_t>(luaL_checknumber(L, 1));
     if (n < 1 || n > s_items.size()) {
@@ -535,7 +562,8 @@ int32_t Script_GetItem(lua_State* L) {
     lua_pushstring(L, item.title.c_str());
     lua_pushstring(L, item.who.c_str());
     lua_pushboolean(L, item.mine);
-    return 4;
+    lua_pushboolean(L, IsReplay(item.code));
+    return 5;
 }
 
 // CenturionArenaScreen_Ask(address) -> the video's letters, and looks up its length and title; nil when that is no address of a video.
@@ -602,6 +630,8 @@ const struct {
     { "CenturionArenaScreen_Ask", &Script_Ask },
     { "CenturionArenaScreen_TakeAnswer", &Script_TakeAnswer },
     { "CenturionArenaScreen_Add", &Script_Add },
+    { "CenturionArenaScreen_AskReplays", &Script_AskReplays },
+    { "CenturionArenaScreen_AddReplay", &Script_AddReplay },
 };
 }
 
@@ -646,14 +676,14 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
         Forget();
         s_nextHello = FrameTime::s_curTimeMs + kAskEvery;
     } else {
-        return false;       // OK and NO: the window answers
+        return false;       // OK, NO, SAVED and MATCH: the window answers
     }
     return true;
 }
 
 // Before the world is drawn: what ArenaLive shows is a picture of its own.
 void Prepare() {
-    if (s_known && s_show && s_show->m_intValue && s_items.empty() && ClntObjMgrGetMapID() == kMap && World::s_m2Scene) {
+    if (s_known && s_show && s_show->m_intValue && FromRealm() && ClntObjMgrGetMapID() == kMap && World::s_m2Scene) {
         const float away = DistanceTo(CWorldScene::s_activeWorldView);
         if (away < s_seenFrom * 2.0f && s_inView) {
             CRect window;
@@ -675,7 +705,7 @@ void Render() {
         const float y = at.y - kArenaY;
         if (x * x + y * y < kAskWithin * kAskWithin && Later(now, s_nextHello)) {
             s_nextHello = now + kAskEvery;
-            Send("HI:1");
+            Send("HI:2");
         }
         return;
     }
