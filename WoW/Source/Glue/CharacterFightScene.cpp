@@ -51,8 +51,10 @@ std::map<int32_t, CM2Model*> s_ready;       // by SpellVisualEffectName
 CM2Scene* s_stage;
 int32_t s_held;
 
+// A millisecond in: a sequence is otherwise set to begin a millisecond from now, and drawn in this very picture it would be at
+// "-1", which comes round to somewhere in its middle. Frost flashed up fully grown before it spread.
 void Animate(CM2Model* model, uint32_t sequence) {
-    model->SetBoneSequence(0xFFFFFFFF, sequence, 0xFFFFFFFF, 0, 1.0f, sequence != ANIM_BEGIN, 1);
+    model->SetBoneSequence(0xFFFFFFFF, sequence, 0xFFFFFFFF, 1, 1.0f, sequence != ANIM_BEGIN, 1);
 }
 
 // As CGObject_C::EffectOnceHandler and AuraEffectHandler: a flash is over when it has played, a state goes on in its hold;
