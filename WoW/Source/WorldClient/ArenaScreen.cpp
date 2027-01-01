@@ -48,10 +48,11 @@ constexpr float kFrame = 0.7f;              // the frame around the picture
 constexpr uint32_t kBright = 0xA0A0A0;      // of the picture: the full screen glow adds the rest
 constexpr float kRim = 0.18f;               // the gold line in it
 constexpr float kSeam = 0.14f;              // and where two sides meet
-constexpr float kGather = 7.0f;              // the ropes from the roof's corners meet this far above it
-constexpr float kRope = 0.11f;              // half as thick as they are
-constexpr float kCable = 0.24f;             // and the one cable from there into the sky
-constexpr float kSky = 260.0f;              // as far up as it goes; from the half of it on it is lost in the sky
+constexpr float kGather = 9.0f;              // the ropes from the roof's corners meet this far above it
+constexpr float kRope = 0.18f;              // half as thick as they are
+constexpr float kCable = 0.42f;             // and the one cable from there into the sky
+constexpr float kThinnest = 0.0013f;        // of either, a yard away from the eye: about a pixel, or it would flicker far off
+constexpr float kSky = 300.0f;              // as far up as it goes; from the half of it on it is lost in the sky
 constexpr float kTalk = 8.0f;                // from where the realm's goblin was spoken to; then the talk is over
 constexpr float kFadeMusic = 1000.0f;       // ms
 constexpr float kLoudTo = 0.35f;            // of the way to where it cannot be heard any more
@@ -296,11 +297,12 @@ struct Builder {
         if (length < 0.001f) {
             return;
         }
-        side = side * (thick / length);
+        side = side * (1.0f / length);
+        const float half[2] = { std::max(thick, sqrtf(look.SquaredMag()) * kThinnest), std::max(thick, sqrtf((eye - to).SquaredMag()) * kThinnest) };
         const uint16_t first = static_cast<uint16_t>(positions.size());
         for (const auto& one : s_across) {
             for (int32_t end = 0; end < 2; end++) {
-                positions.push_back((end ? to : from) + side * one.at);
+                positions.push_back((end ? to : from) + side * (one.at * half[end]));
                 coords.push_back(C2Vector(0.5f, 0.5f));
                 CImVector c;
                 c.a = end ? alphaTo : alphaFrom;
@@ -404,7 +406,7 @@ void Hang(Builder& ropes, Builder& fading) {
         ropes.Rope(C3Vector(cosf(angle) * corner, sinf(angle) * corner, roof), knot, kRope, eye, 0xFF, 0xFF);
     }
     const C3Vector half(0.0f, 0.0f, kSky * 0.5f);
-    ropes.Rope(knot - C3Vector(0.0f, 0.0f, 0.5f), knot + C3Vector(0.0f, 0.0f, 0.9f), kCable * 2.2f, eye, 0xFF, 0xFF);      // the clamp
+    ropes.Rope(knot - C3Vector(0.0f, 0.0f, 0.5f), knot + C3Vector(0.0f, 0.0f, 0.9f), kCable * 1.9f, eye, 0xFF, 0xFF);      // the clamp
     ropes.Rope(knot, half, kCable, eye, 0xFF, 0xFF);
     fading.Rope(half, C3Vector(0.0f, 0.0f, kSky), kCable, eye, 0xFF, 0);
 }
