@@ -1,6 +1,7 @@
 SavedVariables.lua
 CharacterPane/CharacterPane.lua
 CharacterPane/helper.lua
+CharacterPane/Wildforged.lua
 CharacterPane/ForeverCharacterArt.lua
 CharacterPane/ForeverCharacterSubpanes.lua
 CharacterPane/ExpandedCharacterPane.lua
@@ -48,6 +49,7 @@ Realm/Modules/CENTURION_BotMap_Graveyards.lua
 Realm/Modules/CENTURION_BotMap.lua
 Realm/Modules/CENTURION_BountyBoard.lua
 Realm/Modules/CENTURION_PetGarden.lua
+Realm/Modules/CENTURION_PetGardenGames.lua
 Realm/Modules/CENTURION_ClassBoot_Profiles.lua
 Realm/Modules/CENTURION_ClassBoot.lua
 Realm/Modules/CENTURION_DefaultOptions.lua

@@ -1066,6 +1066,79 @@ static int32_t Script_RequestInspectHonorData(lua_State* L) {
     return 0;
 }
 
+// Ours: GetWildforgedBonuses() - a table with what the Wildforged gear the player wears adds up to, keyed by the names below
+// (percent for all but the attributes and the spell power), without the ones that are zero. Added up the way the realm does it.
+static int32_t Script_GetWildforgedBonuses(lua_State* L) {
+    static const struct {
+        uint8_t stat;
+        const char* name;
+    } s_names[] = {
+        { RolledGear::STR, "strength" },
+        { RolledGear::AGI, "agility" },
+        { RolledGear::STA, "stamina" },
+        { RolledGear::INT_, "intellect" },
+        { RolledGear::SPI, "spirit" },
+        { RolledGear::FIRE, "fire" },
+        { RolledGear::HOLY, "holy" },
+        { RolledGear::FROST, "frost" },
+        { RolledGear::SHADOW, "shadow" },
+        { RolledGear::NATURE, "nature" },
+        { RolledGear::SPELL_POWER, "spellPower" },
+        { RolledGear::HEALING, "healing" },
+        { RolledGear::RUN_SPEED, "runSpeed" },
+        { RolledGear::MOUNT_SPEED, "mountSpeed" },
+        { RolledGear::MELEE_CRIT, "meleeCrit" },
+        { RolledGear::RANGED_CRIT, "rangedCrit" },
+        { RolledGear::SPELL_CRIT, "spellCrit" },
+        { RolledGear::ALL_CRIT, "allCrit" },
+        { RolledGear::MELEE_HASTE, "meleeHaste" },
+        { RolledGear::RANGED_HASTE, "rangedHaste" },
+        { RolledGear::CAST_HASTE, "castHaste" },
+        { RolledGear::ALL_HASTE, "allHaste" },
+        { RolledGear::MELEE_DAMAGE, "meleeDamage" },
+        { RolledGear::RANGED_DAMAGE, "rangedDamage" },
+        { RolledGear::SPELL_DAMAGE, "spellDamage" },
+        { RolledGear::ALL_DAMAGE, "allDamage" },
+        { RolledGear::PHYSICAL_TAKEN, "physicalTaken" },
+        { RolledGear::SPELL_TAKEN, "spellTaken" },
+        { RolledGear::ALL_TAKEN, "allTaken" },
+        { RolledGear::RESIST, "resist" },
+        { RolledGear::DODGE, "dodge" },
+        { RolledGear::BLOCK, "block" },
+        { RolledGear::PARRY, "parry" },
+        { RolledGear::DEBUFF_TAKEN, "debuffTaken" },
+        { RolledGear::DEBUFF_DONE, "debuffDone" },
+        { RolledGear::DISARM, "disarm" },
+        { RolledGear::NO_WEAR, "noWear" },
+        { RolledGear::GOLD, "gold" },
+        { RolledGear::LUCK, "luck" },
+    };
+    static_assert(sizeof(s_names) / sizeof(s_names[0]) == RolledGear::STAT_COUNT, "a stat of rolled gear has no name here");
+
+    RolledGear::Totals totals;
+    CGPlayer_C* player = static_cast<CGPlayer_C*>(GetUnitFromName("player"));
+
+    // The 19 equipment slots, head to tabard
+    for (int32_t slot = 0; player && slot < 19; slot++) {
+        CGItem_C* item = player->m_bag.GetItemPointer(slot);
+
+        if (item && RolledGear::IsRolled(item->m_obj->m_entryID)) {
+            RolledGear::AddItem(item->m_obj->m_entryID, item->m_item->m_itemFieldRandomPropertiesId, totals);
+        }
+    }
+
+    lua_newtable(L);
+
+    for (const auto& entry : s_names) {
+        if (totals[entry.stat] >= 0.05f) {
+            lua_pushnumber(L, totals[entry.stat]);
+            lua_setfield(L, -2, entry.name);
+        }
+    }
+
+    return 1;
+}
+
 static FrameScript_Method s_ScriptFunctions[] = {
     { "GetInventorySlotInfo", &Script_GetInventorySlotInfo },
     { "GetInventoryItemsForSlot", &Script_GetInventoryItemsForSlot },
@@ -1100,6 +1173,7 @@ static FrameScript_Method s_ScriptFunctions[] = {
     { "ClearInspectPlayer", &Script_ClearInspectPlayer },
     { "GetWeaponEnchantInfo", &Script_GetWeaponEnchantInfo },
     { "HasWandEquipped", &Script_HasWandEquipped },
+    { "GetWildforgedBonuses", &Script_GetWildforgedBonuses },
 };
 
 // VERIFY: ee30d944 auto

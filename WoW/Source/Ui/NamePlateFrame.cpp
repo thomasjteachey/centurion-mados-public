@@ -19,6 +19,7 @@
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/HealthBar.h"
 #include "WoW/Source/Ui/RaidInfo.h"
+#include "WoW/Source/Game/GameClient/PlayerName.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 
 // STATIC: 0x00AA34B8
@@ -81,6 +82,44 @@ CGNamePlateFrame* CGNamePlateFrame::GetNamePlateFocus() {
 // OFFSET: 0x0098E580
 void CGNamePlateFrame::UpdateNameDisplay(const CGUnit_C* unit) {
     this->m_unitNameText->SetText(const_cast<CGUnit_C*>(unit)->GetUnitName(nullptr, 1), 1);
+}
+
+// Centurion: "Wildforged" above the name of a monster that rolled a rarity. The text is made for the first one that uses this plate.
+void CGNamePlateFrame::UpdateWildforgedDisplay(const CGUnit_C* unit) {
+    CImVector color;
+    uint8_t rarity = GetWildforgedTag(unit, &color);
+
+    if (rarity == this->m_wildforgedRarity) {
+        return;
+    }
+
+    this->m_wildforgedRarity = rarity;
+
+    if (!this->m_wildforgedText) {
+        void* data = CSimpleFontString::s_allocator.GetData(0, typeid(CSimpleFontString).raw_name(), SLOG_OBJECT);
+        this->m_wildforgedText = data ? new (data) CSimpleFontString(this, 2, 1) : nullptr;
+
+        if (!this->m_wildforgedText) {
+            return;
+        }
+
+        this->m_wildforgedText->SetFont(FrameScript_GetText("NAMEPLATE_FONT", -1, GENDER_NOT_APPLICABLE), 0.009f, 0, false);
+        this->m_wildforgedText->AddShadow(CImVector(0x00, 0x00, 0x00, 0xFF), C2Vector(0.001f, -0.001f));
+        this->m_wildforgedText->SetFrame(this, 3, 1);
+        // Two points: what reads these plates tells the name by its BOTTOM and the level by its CENTER
+        this->m_wildforgedText->SetPoint(FRAMEPOINT_BOTTOMLEFT, this, FRAMEPOINT_LEFT, 0.0f, 0.011f, 1);
+        this->m_wildforgedText->SetPoint(FRAMEPOINT_BOTTOMRIGHT, this, FRAMEPOINT_RIGHT, 0.0f, 0.011f, 1);
+        this->m_wildforgedText->SetText("Wildforged", 1);
+    }
+
+    if (rarity) {
+        this->m_wildforgedText->SetVertexColor(color);
+        this->m_wildforgedText->m_shown = 1;
+        this->m_wildforgedText->ShowThis();
+    } else {
+        this->m_wildforgedText->m_shown = 0;
+        this->m_wildforgedText->HideThis();
+    }
 }
 
 // VERIFY: 52c6376e manual
@@ -266,6 +305,7 @@ void CGNamePlateFrame::OnLayerUpdate(float elapsedSec) {
         this->SetFrameAlpha(0x7F);
     }
 
+    this->UpdateWildforgedDisplay(unit);
     CSimpleFrame::OnLayerUpdate(elapsedSec);
 
     uint8_t threatStatus = 1;

@@ -1,8 +1,8 @@
--- The flop key: you go limp and tumble down whatever is steep enough, until you jump. All of it is in the client
+-- The flop key: you go limp and tumble down whatever is steep enough, until you move or jump. All of it is in the client
 -- (Object/ObjectClient/UnitFlop.cpp); this has the key, /flop and the words.
 
 BINDING_HEADER_CENTURIONFLOP = "Flop"
-BINDING_NAME_CENTURION_FLOP = "Go limp (jump to get up)"
+BINDING_NAME_CENTURION_FLOP = "Go limp"
 
 local REFUSED = {
     realm = "You can't flop on this realm.",
@@ -14,19 +14,6 @@ local REFUSED = {
     busy = "You are too busy to flop.",
 }
 
-local waiter = CreateFrame("Frame")
-waiter:Hide()
-waiter:SetScript("OnUpdate", function(self, elapsed)
-    self.left = self.left - elapsed
-    if CenturionFlop_IsDown() then
-        local key = GetBindingKey("JUMP")
-        UIErrorsFrame:AddMessage(key and format("Press %s to get up.", GetBindingText(key, "KEY_")) or "Jump to get up.", 1.0, 0.82, 0.0, 1.0)
-        self:Hide()
-    elseif self.left <= 0 then
-        self:Hide() -- the realm said no
-    end
-end)
-
 -- quiet: say nothing when it cannot be
 function CenturionFlop_Key(quiet)
     if CenturionFlop_IsDown() then
@@ -34,10 +21,7 @@ function CenturionFlop_Key(quiet)
         return
     end
     local why = CenturionFlop()
-    if not why then
-        waiter.left = 2
-        waiter:Show()
-    elseif not quiet then
+    if why and not quiet then
         UIErrorsFrame:AddMessage(REFUSED[why] or REFUSED.busy, 1.0, 0.1, 0.1, 1.0)
     end
 end

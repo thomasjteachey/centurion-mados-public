@@ -44,6 +44,10 @@ class PLAYERNAMEDESC {
 
 extern uint32_t s_nameMask;
 extern CVar* s_centurionNameTags;
+
+// Centurion: "Wildforged" stands above the name of a monster that rolled a rarity, in that rarity's shade. Its rarity, or 0
+// where nothing stands (also when the player has the tags switched off).
+uint8_t GetWildforgedTag(const CGObject_C* object, CImVector* color);
 extern TSExplicitList<PLAYERNAMEDESC, offsetof(PLAYERNAMEDESC, m_link)> s_playerNames;
 
 PLAYERNAMEDESC* PlayerNameCreate(const WOWGUID& guid);

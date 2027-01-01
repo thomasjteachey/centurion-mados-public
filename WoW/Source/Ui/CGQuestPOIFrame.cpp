@@ -135,7 +135,10 @@ void CGQuestPOIFrame::SetBorderTexture(const char* fileName) {
 // VERIFY: 978cf0cb manual
 // OFFSET: 0x0058FF50
 CGQuestPOIFrame::CGQuestPOIFrame(CSimpleFrame* parent) : CSimpleFrame(parent) {
-    this->SetProtected();
+    // Centurion: the original calls SetProtected() here. The world map art and WorldMapFrame inherit that from
+    // WorldMapBlobFrame, so once an addon had tainted the map, a switch between the quest list and the full map in
+    // combat resized the marker layer but not the art: the player and the graveyards stood in the wrong place. This
+    // frame only draws quest areas, there is nothing in it to protect.
     this->DisableEvent(SIMPLE_EVENT_MOUSE);
     this->m_borderScalar = 1.0f;
     this->m_fillAlpha = 0xFF;

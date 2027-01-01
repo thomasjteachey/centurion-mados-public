@@ -25,6 +25,7 @@
 #include "WoW/Source/Ui/NamePlateFrame.h"
 #include "WoW/Source/Ui/PartyFrame.h"
 #include "WoW/Source/Game/GameClient/PetNameCache.h"
+#include "WoW/Source/Game/GameClient/PlayerName.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/Object/ItemStats.h"
 #include "WoW/Source/Object/ObjectClient/Corpse_C.h"
@@ -4769,6 +4770,7 @@ static CGUnit_C* GetVisibleNamePlateUnit(lua_State* L) {
     return unit && unit->m_namePlateFrame == plate ? unit : nullptr;
 }
 
+// guid, classification, and r, g, b for "Wildforged" above the name of a monster that has it there
 static int32_t Script_CenturionNamePlateUnit(lua_State* L) {
     auto* unit = GetVisibleNamePlateUnit(L);
     if (!unit) {
@@ -4781,7 +4783,16 @@ static int32_t Script_CenturionNamePlateUnit(lua_State* L) {
     const auto* name = classification < std::size(s_unitClassificationTokens)
         ? s_unitClassificationTokens[classification] : "normal";
     lua_pushstring(L, name);
-    return 2;
+
+    CImVector color;
+    if (!GetWildforgedTag(unit, &color)) {
+        return 2;
+    }
+
+    lua_pushnumber(L, color.r / 255.0);
+    lua_pushnumber(L, color.g / 255.0);
+    lua_pushnumber(L, color.b / 255.0);
+    return 5;
 }
 
 static int32_t Script_CenturionNamePlateCast(lua_State* L) {
