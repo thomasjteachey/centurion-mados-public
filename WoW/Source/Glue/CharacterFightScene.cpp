@@ -28,6 +28,8 @@ struct Light {
     float left;             // seconds
     int32_t key;            // above 0 a cast's, below 0 a state's, 0 for what plays once
     bool again;             // a state that begins anew all the time instead of being held
+    bool over;              // it melts away, or what it threw out is still in the air
+    float waits;            // seconds its file took so far
 };
 
 // Of a state's model: how it begins (0), how it stays and how it ends.
@@ -35,6 +37,8 @@ constexpr uint32_t ANIM_BEGIN = 0;
 constexpr uint32_t ANIM_HOLD = 158;
 constexpr uint32_t ANIM_DECAY = 159;
 constexpr int32_t KIT_AGAIN = 0x20;
+constexpr float LINGER = 2.0f;              // at most, seconds
+constexpr float LONGEST_LOAD = 5.0f;
 
 // More than anybody can tell apart, and all that a weak computer should have to draw.
 constexpr size_t MOST_LIGHTS = 150;
@@ -66,15 +70,34 @@ void Played(CM2Model* model, uint32_t boneID, uint32_t sequence, int32_t interru
     }
 }
 
-// A state melts away if its model knows how. True if it is on its way out by itself.
+// A state melts away if its model knows how, and sparks that are in the air stay there until they have burnt out, as in
+// CEffect::MoveToDestroyList. True if it is on its way out by itself.
 bool Decay(Light& light) {
-    if (light.key >= 0 || !light.model->IsLoaded(0, 0) || !light.model->HasSequence(ANIM_DECAY)) {
+    CM2Model* model = light.model;
+
+    if (!model->IsLoaded(0, 0)) {
+        return false;
+    }
+
+    if (light.key < 0 && !light.over && model->HasSequence(ANIM_DECAY)) {
+        light.key = 0;
+        light.left = 1.0f;
+        light.over = true;
+        Animate(model, ANIM_DECAY);
+        return true;
+    }
+
+    // Without the 0x80 the model itself is not drawn any more, its particles are.
+    if (!(model->m_fFlags & 0x80) || !model->m_shared->m_data->m_particles.m_count) {
         return false;
     }
 
     light.key = 0;
-    light.left = 1.0f;
-    Animate(light.model, ANIM_DECAY);
+    light.left = LINGER;
+    light.over = true;
+    model->SetSequenceCallback(nullptr, 0);
+    model->m_fFlags &= ~0x80u;
+    model->SetEmittersEnabled(0);
     return true;
 }
 
@@ -112,7 +135,7 @@ void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, 
 
     model->SetSequenceCallback(reinterpret_cast<void*>(&Played), 0);
     Animate(model, ANIM_BEGIN);
-    s_lights.push_back({model, on, seconds, key, again});
+    s_lights.push_back({model, on, seconds, key, again, false, 0.0f});
 }
 
 }
@@ -236,6 +259,7 @@ void CharacterFightScene::Show(CM2Model* on, int32_t kit, float seconds, int32_t
     Attach(on, rec->m_headEffect, 20, seconds, key, again);
     Attach(on, rec->m_chestEffect, 34, seconds, key, again);
     Attach(on, rec->m_baseEffect, 19, seconds, key, again);
+    Attach(on, rec->m_worldEffect, 19, seconds, key, again);    // on the ground he stands on, like the ice that holds him
     Attach(on, rec->m_leftHandEffect, 21, seconds, key, again);
     Attach(on, rec->m_rightHandEffect, 22, seconds, key, again);
     Attach(on, rec->m_breathEffect, 17, seconds, key, again);
@@ -279,6 +303,11 @@ int32_t CharacterFightScene::Held() {
     return s_held;
 }
 
+uint32_t CharacterFightScene::Lights(uint32_t* over) {
+    *over = static_cast<uint32_t>(std::count_if(s_lights.begin(), s_lights.end(), [](const Light& one) { return one.over; }));
+    return static_cast<uint32_t>(s_lights.size());
+}
+
 const char* CharacterFightScene::Trail(const CM2Model* on) {
     for (const Light& light : s_lights) {
         if (light.on == on && light.model->IsLoaded(0, 0) && light.model->m_shared->m_data->m_ribbons.m_count) {
@@ -291,6 +320,12 @@ const char* CharacterFightScene::Trail(const CM2Model* on) {
 
 void CharacterFightScene::Idle(float elapsed) {
     for (size_t i = s_lights.size(); i-- > 0;) {
+        // It lasts as long as it should from when it is there.
+        if (s_lights[i].waits < LONGEST_LOAD && !s_lights[i].model->IsLoaded(0, 0)) {
+            s_lights[i].waits += elapsed;
+            continue;
+        }
+
         s_lights[i].left -= elapsed;
 
         if (s_lights[i].left <= 0.0f && !Decay(s_lights[i])) {

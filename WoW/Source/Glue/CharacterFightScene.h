@@ -63,6 +63,9 @@ namespace CharacterFightScene {
     // How many states have gone from their beginning into their hold so far, for the self-test.
     int32_t Held();
 
+    // How many lights there are, and how many of them only burn out.
+    uint32_t Lights(uint32_t* over);
+
     // For the self-test too: the first light on it that draws a trail (a ribbon) behind it, by its model's file name, or null.
     const char* Trail(const CM2Model* on);
 

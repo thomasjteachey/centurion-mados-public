@@ -36,6 +36,7 @@
 #include "WoW/Source/DB/Rec/LightRec.h"
 #include "WoW/Source/DB/Rec/MapRec.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
+#include "WoW/Source/DB/Rec/SpellVisualKitRec.h"
 #include "WoW/Source/Glue/CharacterFightBots.h"
 #include "WoW/Source/Glue/CharacterFightLooks.h"
 #include "WoW/Source/Glue/CharacterFightScene.h"
@@ -149,6 +150,8 @@ struct Actor {
     uint32_t castPose = ANIM_READY_SPELL_DIRECTED;
     bool lies = false;
     std::vector<Aura> auras;
+    float veil = 1.0f;                          // how much of him is to be seen: less of who sneaks or is invisible
+    bool sneaks = false;
     Tag tag = {};
 };
 
@@ -269,6 +272,7 @@ uint32_t s_models;
 uint32_t s_meshes;
 uint32_t s_people;
 uint32_t s_running;
+uint32_t s_veiled;
 uint32_t s_begun;                               // how often an animation of the whole body was begun
 bool s_often;
 char s_report[256];
@@ -908,6 +912,28 @@ void ShowAura(Actor& actor, const Aura& aura, uint32_t now) {
     }
 }
 
+// Sneaking and invisibility: the realm tells of them only where they may be seen, in a saved match.
+void Veil(Actor& actor) {
+    constexpr int32_t kModStealth = 16;
+    constexpr int32_t kFade = 14;               // what a kit does with the body, as in CGUnit_C
+    constexpr float kLeast = 0.35f;             // less is nothing at all from the stands
+    actor.veil = 1.0f;
+    actor.sneaks = false;
+    for (const Aura& aura : actor.auras) {
+        SpellRec spell;
+        if (g_spellDB.GetRecord(aura.spell, &spell)) {
+            actor.sneaks |= std::find(std::begin(spell.m_effectAura), std::end(spell.m_effectAura), kModStealth) != std::end(spell.m_effectAura);
+        }
+        const int32_t id = CharacterFightScene::Find(aura.spell).stateKit;
+        const SpellVisualKitRec* kit = id > 0 ? g_spellVisualKitDB.GetRecord(id) : nullptr;
+        for (int32_t i = 0; kit && i < 4; i++) {
+            if (kit->m_charProc[i] == kFade && kit->m_charParamZero[i] >= 0.0f && kit->m_charParamZero[i] <= 1.0f) {
+                actor.veil = std::min(actor.veil, std::max(kit->m_charParamZero[i], kLeast));
+            }
+        }
+    }
+}
+
 // Another body: what shines on the old one goes over to it.
 void Become(Actor& actor, CM2Model* model, uint32_t now) {
     if (actor.model == model) {
@@ -1152,15 +1178,17 @@ void Pose(Actor& actor, bool back) {
         Play(actor, ANIM_STUN, 1.0f, false);
     } else if (runs) {
         actor.busy = 0.0f;
-        const uint32_t animation = back ? ANIM_WALKBACKWARDS : actor.walks ? ANIM_WALK : ANIM_RUN;
-        Play(actor, animation, Stride(actor.model, animation, actor.speed / std::max(ScaleOf(actor), 0.1f)), false);
+        const bool creeps = actor.sneaks && !back && actor.model->HasSequence(ANIM_STEALTH_WALK);
+        const uint32_t animation = creeps ? ANIM_STEALTH_WALK : back ? ANIM_WALKBACKWARDS : actor.walks ? ANIM_WALK : ANIM_RUN;
+        Play(actor, animation, creeps ? 1.0f : Stride(actor.model, animation, actor.speed / std::max(ScaleOf(actor), 0.1f)), false);
     } else if (actor.doing == Sits) {
         actor.busy = 0.0f;
         Play(actor, ANIM_SIT_GROUND, 1.0f, false);
     } else if (actor.busy <= 0.0f) {
         const uint32_t turn = actor.turning > 0.0f ? ANIM_SHUFFLE_LEFT : ANIM_SHUFFLE_RIGHT;
         const bool turns = fabsf(actor.turning) > (actor.animation == turn ? 0.5f : 1.2f) && actor.castLeft <= 0.0f && actor.model->HasSequence(turn);
-        Play(actor, actor.castLeft > 0.0f ? actor.castPose : turns ? turn : ReadyAnimation(actor), 1.0f, false);
+        const uint32_t stands = actor.sneaks && actor.model->HasSequence(ANIM_STEALTH_STAND) ? ANIM_STEALTH_STAND : ReadyAnimation(actor);
+        Play(actor, actor.castLeft > 0.0f ? actor.castPose : turns && !actor.sneaks ? turn : stands, 1.0f, false);
     }
 }
 
@@ -1209,7 +1237,7 @@ void Live(Actor& actor, uint32_t now, float elapsed) {
     actor.turning += (std::clamp(turned / std::max(elapsed, 0.001f), -8.0f, 8.0f) - actor.turning) * std::min(1.0f, elapsed * 10.0f);
 
     Pose(actor, back);
-    actor.alpha = Towards(actor.alpha, 1.0f, elapsed / 0.25f);
+    actor.alpha = Towards(actor.alpha, actor.veil, elapsed / 0.25f);
 
     C3Vector seat = actor.at;
     if (actor.mountDisplay && actor.alive && Seen(actor.mount)) {
@@ -1249,6 +1277,7 @@ void Live(Actor& actor, uint32_t now, float elapsed) {
     s_models++;
     s_people++;
     s_running += actor.runs;
+    s_veiled += actor.veil < 1.0f;
 }
 
 // ---------------------------------------------------------------- what happens
@@ -1432,6 +1461,7 @@ void Happen(const Deed& deed, uint32_t now) {
             EraseIf(actor->auras, [&](const Aura& one) { return one.spell == deed.a; });
             actor->auras.push_back({ deed.a, deed.b > 0 ? std::max(deed.due + deed.b, 1u) : 0u });
             ShowAura(*actor, actor->auras.back(), now);
+            Veil(*actor);
             break;
         }
         case 'z':
@@ -1439,6 +1469,7 @@ void Happen(const Deed& deed, uint32_t now) {
             if (actor->model) {
                 CharacterFightScene::Hide(actor->model, -deed.a);
             }
+            Veil(*actor);
             break;
         case '-':                                   // he left the picture: what is told of him begins anew
             StopCast(*actor);
@@ -1448,6 +1479,7 @@ void Happen(const Deed& deed, uint32_t now) {
                 }
             }
             actor->auras.clear();
+            Veil(*actor);
             actor->display = 0;
             actor->mountDisplay = 0;
             actor->size = 1.0f;
@@ -1795,7 +1827,7 @@ bool Begin(uint32_t now, float pixels) {
     OnStage on;
     Scene(s_shots.back().focus);
 
-    s_models = s_meshes = s_people = s_running = 0;
+    s_models = s_meshes = s_people = s_running = s_veiled = 0;
     size_t done = 0;
     for (; done < s_deeds.size() && static_cast<int32_t>(now - s_deeds[done].due) >= 0; done++) {
         Happen(s_deeds[done], now);
@@ -1952,8 +1984,10 @@ Tag Where(uint32_t n) {
 }
 
 const char* Report() {
-    snprintf(s_report, sizeof(s_report), "%.2f ms a picture, lately at most %.1f, %u fighters, %u models, %u meshes, %u wide, every %u ms, %u run, %u animations begun",
-        s_cost, s_worst, s_people, s_models, s_meshes, 512u << s_size, s_often ? kFrameOften : kFrameEvery, s_running, s_begun);
+    uint32_t over = 0;
+    const uint32_t lights = CharacterFightScene::Lights(&over);
+    snprintf(s_report, sizeof(s_report), "%.2f ms a picture, lately at most %.1f, %u fighters, %u models, %u meshes, %u wide, every %u ms, %u run, %u animations begun, %u veiled, %u lights, %u of them burn out",
+        s_cost, s_worst, s_people, s_models, s_meshes, 512u << s_size, s_often ? kFrameOften : kFrameEvery, s_running, s_begun, s_veiled, lights, over);
     return s_report;
 }
 }
