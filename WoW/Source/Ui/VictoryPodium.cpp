@@ -357,6 +357,18 @@ int32_t Script_QaVictoryPodium(lua_State* L) {
 
     return 0;
 }
+
+// MadosQAPodiumAnimation(place): the animation that winner plays now (Object/ObjectClient/Types.h: 0 stands, 193 hovers).
+int32_t Script_QaPodiumAnimation(lua_State* L) {
+    CGUnit_C* winner = Winner(PlaceArgument(L));
+
+    if (!winner || !winner->m_worldModel || !winner->m_worldModel->IsLoaded(0, 0)) {
+        return 0;
+    }
+
+    lua_pushnumber(L, winner->m_worldModel->GetBoneSequenceId(0xFFFFFFFF));
+    return 1;
+}
 #endif
 
 }
@@ -519,6 +531,7 @@ void RegisterScriptFunctions() {
     FrameScript_RegisterFunction("CenturionPodium_Emote", &Script_Emote);
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQAVictoryPodium", &Script_QaVictoryPodium);
+    FrameScript_RegisterFunction("MadosQAPodiumAnimation", &Script_QaPodiumAnimation);
 #endif
 }
 
@@ -533,6 +546,7 @@ void UnregisterScriptFunctions() {
     FrameScript_UnregisterFunction("CenturionPodium_Emote");
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_UnregisterFunction("MadosQAVictoryPodium");
+    FrameScript_UnregisterFunction("MadosQAPodiumAnimation");
 #endif
 }
 }

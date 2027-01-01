@@ -12,7 +12,9 @@
 --
 -- It comes by itself once a match, and never over scores the player has asked for: whoever goes from
 -- the Play of the Game to the scoreboard stays there, and so does who arrives when the match is about
--- to close. Show Podium on the final scoreboard brings it, or brings it back, at any time.
+-- to close. Show Podium on the final scoreboard brings it, or brings it back, at any time. Replay Play
+-- of the Game beside it shows that again, and then whatever was there before: the podium beside the
+-- scores, or the scores alone.
 --
 -- Interface > PvP: "Victory podium" (CVar victoryPodium, on by default).
 
@@ -29,6 +31,7 @@ local FIRST_EMOTE, BETWEEN_WINNERS, REST = 1.0, 0.7, 7;
 -- border starts 13 from the left and ends 117 short of the right edge.
 local SCORE_LEFT, SCORE_RIGHT = 13, 117;
 local MARGIN = 12;
+local GAP, REPLAY_WIDTH = 6, 180;       -- its buttons
 
 local RANKS = {
 	{ "1st", 1.00, 0.82, 0.25 },
@@ -73,6 +76,8 @@ local began;            -- when it was "up"
 local waiting;          -- for the end of the Play of the Game: the frames since then
 local done;             -- it has begun by itself in this match, or is not to any more
 local again;            -- Show Podium, on the scoreboard
+local replay;           -- Replay Play of the Game, beside it
+local resume;           -- that was pressed with the podium up: it comes back after the play
 local anchor;           -- where the scoreboard was before it made room
 
 CenturionPodium_Show(false);    -- the interface was loaded anew in the middle of it
@@ -122,8 +127,44 @@ local function Arrange()
 	CenturionPodium_SetView(left, 1);
 end
 
--- The button on the final scoreboard: there while the podium does not have the screen for itself.
-local Begin;
+-- The buttons on the final scoreboard: there while the podium does not have the screen for itself.
+local Begin, Replay;
+local function UpdateReplay()
+	local offered = CenturionReplayPlayOfTheGame and GetBattlefieldWinner() and (not state or beside) and select(4, CenturionPlayOfTheGame("state"));
+	if ( not offered ) then
+		if ( replay ) then
+			replay:Hide();
+		end
+		return;
+	end
+	local leave = WorldStateScoreFrameLeaveButton;
+	if ( not replay ) then
+		replay = CreateFrame("Button", "CenturionPlayOfTheGameAgain", WorldStateScoreFrame, "UIPanelButtonTemplate");
+		replay:SetWidth(REPLAY_WIDTH);
+		replay:SetHeight(leave:GetHeight());
+		replay:SetFrameLevel(leave:GetFrameLevel());
+		replay:SetText("Replay Play of the Game");
+		replay:SetScript("OnClick", function()
+			PlaySound("igMainMenuOptionCheckBoxOn");
+			Replay();
+		end);
+	end
+	-- The last one in the row; an arena's scoreboard is narrower, and has empty lines above the buttons.
+	local last = again and again:IsShown() and again or leave;
+	local right = last:GetRight();
+	local fits = not right or right + GAP + REPLAY_WIDTH <= WorldStateScoreFrame:GetRight() - SCORE_RIGHT;
+	if ( replay.last ~= last or replay.fits ~= fits ) then
+		replay.last, replay.fits = last, fits;
+		replay:ClearAllPoints();
+		if ( fits ) then
+			replay:SetPoint("LEFT", last, "RIGHT", GAP, 0);
+		else
+			replay:SetPoint("BOTTOMRIGHT", last, "TOPRIGHT", 0, GAP);
+		end
+	end
+	replay:Show();
+end
+
 local function UpdateAgain()
 	local offered = Wanted() and (not state or beside) and not PlayOfTheGame();
 	if ( offered and not again ) then
@@ -131,7 +172,7 @@ local function UpdateAgain()
 		again = CreateFrame("Button", "CenturionVictoryPodiumAgain", WorldStateScoreFrame, "UIPanelButtonTemplate");
 		again:SetWidth(120);
 		again:SetHeight(leave:GetHeight());
-		again:SetPoint("LEFT", leave, "RIGHT", 6, 0);
+		again:SetPoint("LEFT", leave, "RIGHT", GAP, 0);
 		again:SetFrameLevel(leave:GetFrameLevel());
 		again:SetText("Show Podium");
 		again:SetScript("OnClick", function()
@@ -148,6 +189,7 @@ local function UpdateAgain()
 			again:Hide();
 		end
 	end
+	UpdateReplay();
 end
 
 local function ShowScores()
@@ -163,7 +205,7 @@ local function ShowScores()
 end
 
 local function PutBack()
-	waiting = nil;
+	waiting, resume = nil, nil;
 	if ( not state ) then
 		return;
 	end
@@ -352,8 +394,20 @@ function Begin(from, unasked)
 	frame:Show();
 end
 
+function Replay()
+	local up = state ~= nil;
+	PutBack();
+	resume = CenturionReplayPlayOfTheGame() and up;
+end
+
 -- The Play of the Game is over and leaves its black screen to whatever follows.
 function CenturionAfterPlayOfTheGame()
+	if ( resume and Wanted() ) then
+		resume = nil;
+		Begin(1);
+		ShowScores();
+		return true;
+	end
 	if ( done or not Wanted() or ClosesSoon() ) then
 		return false;
 	end
@@ -373,6 +427,8 @@ local function Refresh()
 end
 
 hooksecurefunc("WorldStateScoreFrame_Update", Refresh);
+-- A play that was too late for its card can still come while the scores are open.
+WorldStateScoreFrame:HookScript("OnUpdate", UpdateAgain);
 -- In the match after this one it opens where it always does.
 WorldStateScoreFrame:HookScript("OnHide", PutScoresBack);
 

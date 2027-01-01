@@ -4,7 +4,8 @@
 -- When a battleground or arena is decided, the client shows its best few seconds once more and says who did it. The
 -- rest of the interface is put away for that long, as with Alt-Z, and comes back as it was: the final scores open
 -- behind the picture. Nobody has to wait for them: Show Scoreboard, Escape and Leave Battleground are there from the
--- first moment on, and when the play itself is slow to arrive the card just gives way to them.
+-- first moment on, and when the play itself is slow to arrive the card just gives way to them. Replay Play of the Game on
+-- the final scoreboard (CenturionVictoryPodium.lua, with Show Podium) shows it again, as often as they like.
 --
 -- While the play is seen the mouse, its wheel and a gamepad move its camera, as they do in the game; the client does that
 -- by itself once the clicks go through to the world.
@@ -63,6 +64,15 @@ local LINES = {
 	end,
 	function(amount) return "Dealt " .. Number(amount) .. " damage"; end,
 	function(amount) return "Healed " .. Number(amount) .. " damage"; end,
+	function(count, name)
+		if ( count > 1 or name == "" ) then
+			return count > 1 and format("Vanished before %d big hits landed", count) or "Vanished before a big hit landed";
+		end
+		return format("Vanished before %s's big hit landed", name);
+	end,
+	function(scored, name, carried)
+		return format(scored > 0 and "Handed %s to %s, who scored" or "Handed %s to %s", FLAG[carried] or FLAG[0], name ~= "" and name or "a teammate");
+	end,
 };
 
 local frame, black, card, caption, hint;
@@ -205,6 +215,17 @@ local function Paint(dark, moved)
 	if ( moved ) then
 		hint:Hide();        -- they know
 	end
+end
+
+-- Once more, from the card on: black at once, not by and by. False when there is none.
+function CenturionReplayPlayOfTheGame()
+	if ( not select(4, CenturionPlayOfTheGame("state")) ) then
+		return false;
+	end
+	CenturionPlayOfTheGame("replay");
+	Begin();
+	Paint(1);
+	return true;
 end
 
 -- Whatever it was in the middle of, everything is as it was before.
