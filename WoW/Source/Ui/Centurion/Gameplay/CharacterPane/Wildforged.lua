@@ -17,9 +17,10 @@ local function Percent(value)
 	return Number(value).."%";
 end
 
--- The stock window's rows are narrow: they have a short label, and a range in whole numbers.
+-- The stock window's rows are narrow: they have a short label, and whole numbers for a range and from ten percent on.
 local function AddRow(list, short, label, value, detail, shortValue)
-	table.insert(list, { short = short, label = label, value = value, detail = detail, shortValue = shortValue or value });
+	shortValue = shortValue or value:gsub("^([+-]?)(%d%d+%.%d)%%$", function(sign, number) return format("%s%d%%", sign, number + 0.5); end);
+	table.insert(list, { short = short, label = label, value = value, detail = detail, shortValue = shortValue });
 end
 
 -- One row for a bonus that can differ between kinds of attack: "+5%", or "0-5%" with every kind in the tooltip.
