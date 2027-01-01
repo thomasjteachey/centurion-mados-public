@@ -37,6 +37,7 @@ label:SetPoint("BOTTOMLEFT", menu, "TOPLEFT", 21, 0)
 label:SetText("Monitor")
 SetWidth(menu, 300)
 JustifyText(menu, "LEFT")
+VideoOptionsResolutionPanelMonitorDropDownText:SetJustifyH("LEFT")  -- the login copy only moves the text
 
 local tooltip = login and OptionsTooltip or GameTooltip
 menu:SetScript("OnEnter", function(self)
