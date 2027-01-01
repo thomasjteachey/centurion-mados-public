@@ -79,11 +79,9 @@ void Played(CM2Model* model, uint32_t boneID, uint32_t sequence, int32_t interru
 bool Decay(Light& light) {
     CM2Model* model = light.model;
 
-    if (!model->IsLoaded(0, 0)) {
+    if (!light.begun || !model->IsLoaded(0, 0)) {
         return false;
     }
-
-    light.begun = true;
 
     if (light.key < 0 && !light.over && model->HasSequence(ANIM_DECAY)) {
         light.key = 0;
@@ -140,6 +138,7 @@ void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, 
     }
 
     model->SetSequenceCallback(reinterpret_cast<void*>(&Played), 0);
+    model->m_fFlags &= ~0x80u;          // not to be seen before it begins: it would flash up fully grown
     s_lights.push_back({model, on, seconds, key, again, false, 0.0f, false});
 }
 
@@ -364,6 +363,7 @@ void CharacterFightScene::Idle(float elapsed) {
         if (!s_lights[i].begun) {
             if (s_lights[i].model->IsLoaded(0, 0)) {
                 s_lights[i].begun = true;
+                s_lights[i].model->m_fFlags |= 0x80;
                 Animate(s_lights[i].model, ANIM_BEGIN);
             } else if (s_lights[i].waits < LONGEST_LOAD) {
                 s_lights[i].waits += elapsed;
