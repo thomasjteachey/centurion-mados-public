@@ -30,6 +30,7 @@
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "Engine/Source/lua-5.1/src/lua.h"
 #include "WoW/Source/Net/Types.h"
+#include "WoW/Source/Object/ObjectClient/GameObject_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/ChatFrame.h"
@@ -815,6 +816,98 @@ void Hang(const Hanging& one, const C3Vector& eye, Builder& frames, Builder& can
     plate.Quad({ at(-pw, top, 0.02f), at(pw, top, 0.02f), at(-pw, top - ph * 2.0f, 0.02f), at(pw, top - ph * 2.0f, 0.02f) }, Lit(kPlateBright));
 }
 
+// ---------------------------------------------------------------- the easel
+
+// What the painter sets up out there is a framed picture to the realm, for the game has no easel (custom_painter.cpp, EASEL). Here
+// it is one, with the first strokes of two who fight on the canvas.
+constexpr uint32_t kEasel = 177287;
+constexpr float kEaselFrom = 80.0f;
+
+struct Easel {
+    C3Vector place;
+    float facing;                           // to the painter
+};
+std::vector<Easel> s_easels;
+uint32_t s_easelsAt;
+
+int32_t FindEasel(WOWGUID guid, void*) {
+    const auto object = static_cast<CGGameObject_C*>(ClntObjMgrObjectPtr(guid, TYPEMASK_GAMEOBJECT, __FILE__, __LINE__));
+    if (object && object->m_obj->m_entryID == kEasel && object->m_worldObject) {
+        World::ObjectSetHidden(object->m_worldObject, !s_show || s_show->m_intValue);
+        s_easels.push_back({ object->GetPosition(), object->GetFacing() });
+    }
+    return 1;
+}
+
+void FindEasels(uint32_t now) {
+    if (now - s_easelsAt < 200) {
+        return;
+    }
+    s_easelsAt = now;
+    s_easels.clear();
+    if (ClntObjMgrGetMapID() <= 1) {        // the one in Stratholme is a picture
+        ClntObjMgrEnumVisibleObjects(&FindEasel, nullptr);
+    }
+}
+
+// A piece of wood from one place to another.
+void Beam(Builder& wood, const C3Vector& from, const C3Vector& to, float thick, uint32_t color) {
+    C3Vector way = to - from;
+    way = way * (1.0f / std::max(Length(way), 0.001f));
+    C3Vector side = fabsf(way.z) > 0.9f ? C3Vector(way.z, 0.0f, -way.x) : C3Vector(-way.y, way.x, 0.0f);
+    side = side * (1.0f / std::max(Length(side), 0.001f));
+    const C3Vector other(way.y * side.z - way.z * side.y, way.z * side.x - way.x * side.z, way.x * side.y - way.y * side.x);
+    const C3Vector out[4] = { side, other, side * -1.0f, other * -1.0f };
+    const float half = thick * 0.5f;
+    for (int32_t i = 0; i < 4; i++) {
+        const C3Vector a = (out[i] + out[(i + 1) % 4]) * half;
+        const C3Vector b = (out[i] - out[(i + 1) % 4]) * half;
+        const C3Vector middle = out[i];
+        const float light = 0.78f + 0.24f * middle.z + 0.08f * middle.x;
+        wood.Quad({ from + a, to + a, from + b, to + b }, Lit(Shade(color, light)));
+    }
+}
+
+void Stand(const Easel& one, const C3Vector& eye, Builder& wood, Builder& canvas) {
+    const C3Vector ahead(cosf(one.facing), sinf(one.facing), 0.0f);
+    const C3Vector right(-sinf(one.facing), cosf(one.facing), 0.0f);
+    const C3Vector place = one.place - eye;
+    const auto at = [&](float along, float up, float before) { return place + right * along + C3Vector(0.0f, 0.0f, up) + ahead * before; };
+    constexpr uint32_t kWood = 0x8A6238;
+    constexpr uint32_t kDark = 0x5E4226;
+    Beam(wood, at(-0.46f, -0.05f, 0.22f), at(-0.07f, 2.02f, -0.12f), 0.065f, kWood);
+    Beam(wood, at(0.46f, -0.05f, 0.22f), at(0.07f, 2.02f, -0.12f), 0.065f, kWood);
+    Beam(wood, at(0.0f, -0.05f, -0.78f), at(0.0f, 1.95f, -0.15f), 0.060f, kDark);
+    Beam(wood, at(-0.34f, 0.52f, 0.10f), at(0.34f, 0.52f, 0.10f), 0.045f, kDark);
+    Beam(wood, at(-0.58f, 0.80f, 0.15f), at(0.58f, 0.80f, 0.15f), 0.085f, kWood);
+    // The canvas leans back on them: along, and up along itself, from its middle.
+    const auto on = [&](float x, float y, float before) { return at(x, 1.28f + y, 0.072f - y * 0.16f + before); };
+    constexpr float w = 0.60f;
+    constexpr float h = 0.44f;
+    canvas.Quad({ on(-w, h, 0.03f), on(w, h, 0.03f), on(-w, -h, 0.03f), on(w, -h, 0.03f) }, Lit(0xC8C0B4));
+    wood.Quad({ on(-w, h, -0.01f), on(w, h, -0.01f), on(-w, -h, -0.01f), on(w, -h, -0.01f) }, Lit(0x8C7C64));
+    for (const float side : { -1.0f, 1.0f }) {
+        wood.Quad({ on(side * w, h, 0.03f), on(side * w, h, -0.01f), on(side * w, -h, 0.03f), on(side * w, -h, -0.01f) }, Lit(0xA08E72));
+        wood.Quad({ on(-w, side * h, 0.03f), on(w, side * h, 0.03f), on(-w, side * h, -0.01f), on(w, side * h, -0.01f) }, Lit(0xA89880));
+    }
+    // Charcoal: from, to, and how thick. He with a blade on the left, something bigger on the right, the ground under them.
+    static const float s_strokes[][5] = { { -0.52f, -0.27f, -0.05f, -0.30f, 9 }, { -0.12f, -0.29f, 0.53f, -0.25f, 8 }, { -0.33f, 0.16f, -0.27f, 0.21f, 13 }, { -0.27f, 0.21f, -0.22f, 0.15f, 13 },
+        { -0.22f, 0.15f, -0.27f, 0.10f, 13 }, { -0.27f, 0.10f, -0.33f, 0.16f, 13 }, { -0.28f, 0.09f, -0.31f, -0.09f, 17 }, { -0.25f, 0.08f, -0.24f, -0.08f, 12 }, { -0.31f, -0.09f, -0.40f, -0.27f, 14 },
+        { -0.26f, -0.08f, -0.19f, -0.17f, 14 }, { -0.19f, -0.17f, -0.20f, -0.28f, 13 }, { -0.26f, 0.05f, -0.13f, 0.11f, 13 }, { -0.14f, 0.09f, 0.05f, 0.31f, 8 }, { -0.17f, 0.14f, -0.10f, 0.07f, 8 },
+        { -0.30f, 0.04f, -0.40f, -0.04f, 12 }, { 0.10f, 0.20f, 0.20f, 0.27f, 15 }, { 0.20f, 0.27f, 0.31f, 0.22f, 15 }, { 0.31f, 0.22f, 0.43f, 0.06f, 18 }, { 0.43f, 0.06f, 0.44f, -0.25f, 17 },
+        { 0.10f, 0.20f, 0.08f, 0.10f, 12 }, { 0.08f, 0.10f, 0.18f, 0.06f, 11 }, { 0.18f, 0.06f, 0.20f, -0.10f, 14 }, { 0.20f, -0.10f, 0.14f, -0.27f, 16 }, { 0.21f, 0.03f, 0.05f, -0.06f, 15 },
+        { 0.30f, 0.12f, 0.33f, -0.06f, 7 }, { 0.34f, 0.12f, 0.37f, -0.08f, 7 }, { -0.45f, 0.33f, -0.02f, 0.37f, 5 }, { 0.12f, 0.36f, 0.50f, 0.32f, 5 } };
+    for (const auto& stroke : s_strokes) {
+        const float dx = stroke[2] - stroke[0];
+        const float dy = stroke[3] - stroke[1];
+        const float half = stroke[4] * 0.0005f / std::max(hypotf(dx, dy), 0.001f);
+        const float ox = -dy * half;
+        const float oy = dx * half;
+        const auto point = [&](float x, float y) { return on(x, y, 0.036f); };
+        wood.Quad({ point(stroke[0] + ox, stroke[1] + oy), point(stroke[2] + ox, stroke[3] + oy), point(stroke[0] - ox, stroke[1] - oy), point(stroke[2] - ox, stroke[3] - oy) }, Lit(0x3A332C));
+    }
+}
+
 // ---------------------------------------------------------------- what the realm says
 
 void AddHanging(const char* text) {
@@ -930,6 +1023,7 @@ const struct {
 
 void Reset() {
     CloseStudio();
+    s_easels.clear();
     s_wall.clear();
     s_coming.clear();
     s_expected = 0;
@@ -970,6 +1064,9 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
 }
 
 void Prepare() {
+    if (World::s_m2Scene) {
+        FindEasels(FrameTime::s_curTimeMs);
+    }
     if (s_studio.step == Studio::IDLE && s_wall.empty()) {
         return;
     }
@@ -982,41 +1079,55 @@ void Prepare() {
 }
 
 void Render() {
-    if (s_wall.empty() || !World::s_m2Scene || (s_show && !s_show->m_intValue)) {
+    if ((s_wall.empty() && s_easels.empty()) || !World::s_m2Scene || (s_show && !s_show->m_intValue)) {
         return;
     }
     const uint32_t now = FrameTime::s_curTimeMs;
     const C3Vector eye = CWorldScene::s_activeWorldView;
     bool begun = false;
+    const auto begin = [&] {
+        if (begun) {
+            return;
+        }
+        begun = true;
+        SeeRoom(now);
+        g_theGxDevicePtr->RsPush();
+        GxXformPush(GxXform_World, C44Matrix());
+        GxXformPush(GxXform_Tex0);
+        CGxMatrixStack& texStack = g_theGxDevicePtr->m_xforms[GxXform_Tex0];
+        texStack.m_dirty = 1;
+        texStack.m_flags[texStack.m_level] &= ~CGxMatrixStack::F_Identity;
+        texStack.m_mtx[texStack.m_level] = C44Matrix();
+        GxRsSet(GxRs_VertexShader, 0);
+        GxRsSet(GxRs_PixelShader, 0);
+        GxRsSet(GxRs_Culling, 0);
+        GxRsSet(GxRs_Fog, 0);
+        GxRsSet(GxRs_Lighting, 0);
+        GxRsSet(GxRs_ColorOp0, 0);
+        GxRsSet(GxRs_AlphaOp0, 0);
+        GxRsSet(GxRs_TextureShader0, 1);
+        GxRsSet(GxRs_ColorWrite, 15);
+        GxRsSet(GxRs_DepthTest, 1);
+        GxRsSet(GxRs_DepthWrite, 1);
+        GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Opaque));
+        g_theGxDevicePtr->RsSet(GxRs_Texture1, static_cast<CGxTex*>(nullptr));
+    };
+    for (const Easel& one : s_easels) {
+        if (Length(eye - one.place) < kEaselFrom) {
+            begin();
+            Builder wood;
+            Builder canvas;
+            Stand(one, eye, wood, canvas);
+            canvas.Draw(Bare());
+            wood.Draw(White());
+        }
+    }
     for (const Hanging& one : s_wall) {
         const C3Vector way = eye - one.place;
         if (Length(way) > kSeenFrom || way.x * cosf(one.facing) + way.y * sinf(one.facing) < 0.02f) {
             continue;
         }
-        if (!begun) {
-            begun = true;
-            SeeRoom(now);
-            g_theGxDevicePtr->RsPush();
-            GxXformPush(GxXform_World, C44Matrix());
-            GxXformPush(GxXform_Tex0);
-            CGxMatrixStack& texStack = g_theGxDevicePtr->m_xforms[GxXform_Tex0];
-            texStack.m_dirty = 1;
-            texStack.m_flags[texStack.m_level] &= ~CGxMatrixStack::F_Identity;
-            texStack.m_mtx[texStack.m_level] = C44Matrix();
-            GxRsSet(GxRs_VertexShader, 0);
-            GxRsSet(GxRs_PixelShader, 0);
-            GxRsSet(GxRs_Culling, 0);
-            GxRsSet(GxRs_Fog, 0);
-            GxRsSet(GxRs_Lighting, 0);
-            GxRsSet(GxRs_ColorOp0, 0);
-            GxRsSet(GxRs_AlphaOp0, 0);
-            GxRsSet(GxRs_TextureShader0, 1);
-            GxRsSet(GxRs_ColorWrite, 15);
-            GxRsSet(GxRs_DepthTest, 1);
-            GxRsSet(GxRs_DepthWrite, 1);
-            GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Opaque));
-            g_theGxDevicePtr->RsSet(GxRs_Texture1, static_cast<CGxTex*>(nullptr));
-        }
+        begin();
         Painted* painted = PaintedOf(one.id);
         CGxTex* picture = nullptr;
         CGxTex* letters = nullptr;
