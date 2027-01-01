@@ -19,6 +19,7 @@
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/UIUtil/Camera.h"
 #include "WoW/Source/UIUtil/Tooltip.h"
+#include "WoW/Source/Ui/CenturionWarFog.h"
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "Engine/Source/Tempest/CMath.h"
@@ -1742,6 +1743,38 @@ done:
     return changed;
 }
 
+// Centurion: Balin's Tomb's fog of war over the tiles, under the dots and arrows. The round map's mask cuts it
+// like a tile's picture.
+static void RenderWarFog(const C3Vector& position, float radius, float extent, uint8_t alpha) {
+    CGxTex* fog = CenturionWarFog::MapTexture();
+
+    if (!fog || !(radius > 0.0f)) {
+        return;
+    }
+
+    // in the order of a tile's corners: bottom left, bottom right, top left, top right. North is up, west (+y) left.
+    C3Vector vertices[4] = { C3Vector(0.0f, 0.0f, 0.0f), C3Vector(extent, 0.0f, 0.0f), C3Vector(0.0f, extent, 0.0f), C3Vector(extent, extent, 0.0f) };
+    C2Vector maskCoords[4] = { C2Vector(0.0f, 1.0f), C2Vector(1.0f, 1.0f), C2Vector(0.0f, 0.0f), C2Vector(1.0f, 0.0f) };
+    C2Vector fogCoords[4];
+
+    for (uint32_t i = 0; i < 4; i++) {
+        fogCoords[i] = CenturionWarFog::MapCoords(position.x + (i & 2 ? radius : -radius), position.y + (i & 1 ? -radius : radius));
+    }
+
+    CImVector color(0xFF, 0xFF, 0xFF, alpha);
+    C3Vector normal(0.0f, 0.0f, 1.0f);
+    g_theGxDevicePtr->RsSet(GxRs_Texture0, fog);
+    GxRsSet(GxRs_ColorOp0, 0);
+    GxRsSet(GxRs_AlphaOp0, 0);
+    g_theGxDevicePtr->RsSet(GxRs_Texture1, TextureGetGxTex(s_maskTexture, 1, nullptr));
+    GxRsSet(GxRs_ColorOp1, 0);
+    GxRsSet(GxRs_AlphaOp1, 0);
+    GxPrimLockVertexPtrs(4, vertices, sizeof(C3Vector), &normal, 0, &color, 0, nullptr, 0, fogCoords, sizeof(C2Vector), maskCoords, sizeof(C2Vector));
+    GxDrawLockedElements(GxPrim_TriangleStrip, 4, s_quadIndices);
+    GxPrimUnlockVertexPtrs();
+    GxRsSet(GxRs_Texture1, 0);
+}
+
 // VERIFY: 49439d70 manual
 // OFFSET: 0x00581E80
 void CGMinimapFrame::Render() {
@@ -1885,6 +1918,8 @@ void CGMinimapFrame::Render() {
         for (uint32_t i = 0; i < 4; i++) {
             s_tiles[i].Render(i, &diffuse);
         }
+
+        RenderWarFog(position, MinimapGetViewRadius(), this->GetWidth() * this->m_layoutScale, diffuse.a);
     }
 
     if (g_rotateMinimapCVar->m_intValue) {
