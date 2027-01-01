@@ -92,6 +92,14 @@ local function PickMatch(row)
     UpdatePrice()
 end
 
+local function MatchTooltip(row)
+    if not row.match then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetText(row.match.who, 1, 1, 1)
+    GameTooltip:AddLine(format("%s, %s", row.match.arena, row.match.day))
+    GameTooltip:Show()
+end
+
 local function UpdateMatches()
     FauxScrollFrame_Update(window.scroll, #matches, ROWS, ROW)
     local offset = FauxScrollFrame_GetOffset(window.scroll)
@@ -101,7 +109,7 @@ local function UpdateMatches()
         if match then
             row.name:SetText(match.who)
             row.name:SetTextColor(1, 1, 1)
-            row.who:SetText(format("%s, %s", match.day, match.arena))
+            row.who:SetText(match.day)
             row.length:SetText(Clock(match.seconds))
             row:EnableMouse(true)
             if found and found.replay == match.replay then row:LockHighlight() else row:UnlockHighlight() end
@@ -129,6 +137,7 @@ local function UpdateList()
             local r, g, b = 1, 1, 1
             if n == 1 then r, g, b = 1, 0.82, 0 elseif mine then r, g, b = 0.4, 1, 0.4 end
             row.name:SetTextColor(r, g, b)
+            row.match = nil
             row:EnableMouse(false)
             row:UnlockHighlight()
             row:Show()
@@ -177,7 +186,7 @@ local function Choose(replays)
             window.address:SetFocus()
         end
     end
-    local names = window.replays and 190 or 240
+    local names = window.replays and 284 or 240
     for _, row in ipairs(window.rows) do
         row.name:SetWidth(names)
         row.who:SetWidth(336 - names)
@@ -300,6 +309,8 @@ local function MakeWindow()
         row:SetPoint("TOPLEFT", 26, -148 - (i - 1) * ROW)
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         row:SetScript("OnClick", PickMatch)
+        row:SetScript("OnEnter", MatchTooltip)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row.name = Text(row, "GameFontHighlightSmall", "LEFT", 240, "LEFT", 0, 0)
         row.who = Text(row, "GameFontNormalSmall", "LEFT", 96, "LEFT", 246, 0)
         row.length = Text(row, "GameFontHighlightSmall", "RIGHT", 38, "RIGHT", 0, 0)
