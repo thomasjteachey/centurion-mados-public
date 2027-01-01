@@ -1008,6 +1008,7 @@ end)
 
 -- The fog of war on the world map and on the zone map (Shift-M): the client's picture of the darkness
 -- (CenturionWarFogMap) lies over the map's own pictures and under everything that marks a place.
+-- It stays solid on a zone map made see-through, or the halls nobody has found would shine through it.
 local function FogOverMap(map, tile)
 	local dark = map:CreateTexture(nil, "ARTWORK")
 	dark:SetPoint("TOPLEFT", tile)
@@ -1019,7 +1020,6 @@ local function FogOverMap(map, tile)
 			dark:SetWidth(tile:GetWidth() * 1002 / 256)
 			dark:SetHeight(tile:GetHeight() * 668 / 256)
 			dark:SetTexCoord(left, right, top, bottom)
-			dark:SetAlpha(tile:GetAlpha())
 			dark:Show()
 		else
 			dark:Hide()
