@@ -326,7 +326,7 @@ bool CharacterFightLooks::Build(Body& body, const CHARACTER_INFO& info, bool inv
     data.m_preferences.m_bodyShape = info.BodyShape();
     data.m_preferences.m_eyeColor = info.EyeColor();
     data.m_flags |= 0x2;
-    data.m_model = World::s_m2Scene->CreateModel(race->m_modelName, 0);
+    data.m_model = CharacterFightScene::Scene()->CreateModel(race->m_modelName, 0);
 
     if (!data.m_model) {
         return false;
@@ -382,6 +382,10 @@ void CharacterFightLooks::Draw(Body& body, const CHARACTER_INFO& info, bool mele
 
     Arm(body.thing.model, info, !melee);
     body.hold = hold;
+}
+
+void CharacterFightLooks::Equip(CM2Model* model, const CHARACTER_INFO& info) {
+    Arm(model, info, false);
 }
 
 bool CharacterFightLooks::Complete(Body& body) {

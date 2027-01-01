@@ -2,37 +2,23 @@
 #define WOW_SOURCE_WORLDCLIENT_ARENALIVE_H
 
 #include <cstdint>
-#include <vector>
-#include "Engine/Source/Tempest/C2Vector.h"
 
 class CGxTex;
 
 // What is on the arena screen while nobody has a video on: a battleground, an arena match, a duel or a fight somewhere on
-// the realm, from above and live. The realm says twice a second who stands where (tc-lplus, custom_arena_live.cpp has the
-// lines); here it becomes a picture of a few hundred quads, drawn by the graphics card right on the screen's sides, so it
-// moves at the game's own pace and nothing is copied. ArenaScreen.cpp puts the quads on the sides.
+// the realm, live. The realm is the camera crew and says five times a second what is to be seen (tc-lplus,
+// custom_arena_live.cpp has the lines); ArenaStage.cpp draws the fighters and the place, and here the score, the names and
+// the title are put over it. ArenaScreen.cpp hangs the picture over the arena.
 namespace ArenaLive {
-    constexpr float WIDE = 16.0f;       // the picture, from its upper left corner
-    constexpr float HIGH = 9.0f;
-
-    struct Quad {
-        C2Vector at[4];                 // upper left, upper right, lower left, lower right
-        C2Vector uv[4];
-        uint32_t color;                 // a r g b
-    };
-
-    struct Layer {
-        CGxTex* texture;
-        uint32_t depth;                 // the higher ones lie in front
-        std::vector<Quad> quads;
-    };
-
     bool OnMessage(const char* text);   // behind SCREEN:. False: not one of ours
     void Clear();                       // nothing is on
     void Leave();                       // the textures go too
     bool On();
     const char* Title();
-    const std::vector<Layer>& Picture(uint32_t now);
+    // Before the world is drawn. `pixels`: how wide a side of the screen is on the player's.
+    void Draw(uint32_t now, float pixels);
+    CGxTex* Picture();                  // 16 to 9, whatever its size; nullptr: nothing is to be seen yet
+    const char* Report();               // for tests: what it takes
 }
 
 #endif

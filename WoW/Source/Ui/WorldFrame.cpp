@@ -2392,6 +2392,7 @@ void CGWorldFrame::RenderWorld(void* param) {
     projection = g_theGxDevicePtr->m_projection;
     GxXformView(view);
 
+    ArenaScreen::Prepare(); // Arena screen: a live fight is a picture of its own, before this one
     worldFrame->OnWorldUpdate();
     PlayerNameUpdateWorldText();
     worldFrame->OnWorldRender();

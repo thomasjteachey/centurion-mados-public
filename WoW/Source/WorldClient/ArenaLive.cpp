@@ -6,16 +6,21 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <vector>
 #include "Engine/Source/Base/Status.h"
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
+#include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxTexFlags.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Services/Texture.h"
-#include "WoW/Source/DB/DBClient/DBClient.h"
-#include "WoW/Source/Ui/MinimapFrame.h"
+#include "Engine/Source/Tempest/C2Vector.h"
+#include "Engine/Source/Tempest/C3Vector.h"
+#include "Engine/Source/Tempest/CImVector.h"
+#include "WoW/Source/WorldClient/ArenaStage.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
 
 namespace ArenaLive {
@@ -27,33 +32,37 @@ enum Kind : uint32_t {
     Fight,
 };
 
-constexpr uint32_t kBase = 85;                  // of the realm's digits
-constexpr size_t kMostActors = 80;
-constexpr float kStep = 550.0f;                 // ms a step of somebody takes; the realm tells one every 500
-constexpr float kLeap = 60.0f;                  // yards: he did not walk that
+constexpr size_t kMostActors = 400;             // in a scene
+constexpr size_t kMostNames = 80;               // written at once, for those in the picture
+constexpr float kWide = 16.0f;                  // the picture, from its upper left corner
+constexpr float kHigh = 9.0f;
 constexpr uint32_t kLineStays = 9000;           // ms, in the list of who killed whom
 constexpr size_t kLines = 5;
 constexpr uint32_t kSilence = 4000;             // ms without news: too far away for the realm, or it has gone on without us
-constexpr uint32_t kWideShot = 8000;            // the whole battleground, then close to where they fight
-constexpr uint32_t kCloseShot = 12000;
-constexpr float kTile = 533.33333f;             // yards of a minimap tile
+constexpr float kNamedWithin = 38.0f;           // yards from the camera
+
+struct Quad {
+    C2Vector at[4];                             // upper left, upper right, lower left, lower right
+    C2Vector uv[4];
+    uint32_t color;                             // a r g b
+};
+
+struct Layer {
+    CGxTex* texture;
+    uint32_t depth;                             // the higher ones lie in front
+    std::vector<Quad> quads;
+};
+
 constexpr uint32_t kSheetWide = 1024;
 constexpr uint32_t kSheetHigh = 512;
-constexpr float kPixels = 64.0f;                // of a sheet for each unit of the picture
 
 struct Actor {
-    bool known = false;
+    std::string name;
     uint32_t side = 0;
     uint32_t cls = 0;
-    bool seen = false;
-    bool placed = false;
-    C2Vector from;                              // world x, y
-    C2Vector to;
-    uint32_t since = 0;
-    float facing = 0.0f;
-    float health = 0.0f;
-    bool flag = false;
-    bool combat = false;
+    bool pet = false;
+    int32_t cell = -1;                          // where his name is written
+    uint32_t used = 0;                          // and when it was needed last
 };
 
 struct Line {
@@ -81,20 +90,17 @@ struct FileTexture {
 
 uint32_t s_scene;
 uint32_t s_kind;
-int32_t s_map;
-int32_t s_zone;
-C2Vector s_origin;
-float s_step;
 std::string s_title;
 uint32_t s_score[2];
 bool s_scored;
-Actor s_actors[kMostActors];
+std::vector<Actor> s_actors;
+int32_t s_cells[kMostNames];                    // whose name it is
 std::vector<Line> s_lines;
 uint32_t s_nextRow;
 
 Sheet s_names;                                  // four columns of twenty
 Sheet s_things;                                 // the rest, see Cells below
-float s_nameWide[kMostActors];                  // pixels
+float s_nameWide[kMostNames];                   // pixels
 float s_titleWide;
 float s_sideWide[2];
 float s_rowWide[kLines + 1];
@@ -102,15 +108,7 @@ float s_digitWide[10];
 float s_liveWide;
 std::vector<FileTexture> s_pictures;
 
-C2Vector s_eye;                                 // the middle of what is seen, and its height in yards
-float s_yards;
-bool s_eyeSet;
-uint32_t s_lastPicture;
 uint32_t s_lastNews;
-uint32_t s_shotSince;
-int32_t s_star = -1;                            // the one a close shot follows
-const WorldMapAreaRec* s_area;
-bool s_useArea;
 
 std::vector<Layer> s_layers;
 
@@ -354,16 +352,6 @@ void DrawThings() {
 
 // ---------------------------------------------------------------- what the realm says
 
-int32_t Digit(char c) {
-    const int32_t value = c - '#';
-    return value >= 0 && value < static_cast<int32_t>(kBase) ? value : -1;
-}
-
-C2Vector At(const Actor& actor, uint32_t now) {
-    const float t = std::clamp(static_cast<float>(now - actor.since) / kStep, 0.0f, 1.0f);
-    return C2Vector(actor.from.x + (actor.to.x - actor.from.x) * t, actor.from.y + (actor.to.y - actor.from.y) * t);
-}
-
 std::string Until(const char*& text, char end) {
     const char* stop = strchr(text, end);
     std::string part(text, stop ? stop - text : strlen(text));
@@ -382,94 +370,71 @@ void Show(const char* text) {
     unsigned scene = 0;
     unsigned kind = 0;
     int map = 0;
-    int zone = 0;
-    float x = 0.0f;
-    float y = 0.0f;
-    float step = 0.0f;
     int read = 0;
     Clear();
-    if (sscanf(text, "%u:%u:%d:%d:%f:%f:%f:%n", &scene, &kind, &map, &zone, &x, &y, &step, &read) != 7 || !read || !scene || kind > Fight || !(step > 0.0f)) {
+    if (sscanf(text, "%u:%u:%d:%n", &scene, &kind, &map, &read) != 3 || !read || !scene || kind > Fight) {
         return;
     }
     text += read;
     DrawThings();
     s_scene = scene;
     s_kind = kind;
-    s_map = map;
-    s_zone = zone;
-    s_origin = C2Vector(x, y);
-    s_step = step;
     for (uint32_t side = 0; side < 2; side++) {
         s_sideWide[side] = Write(s_things, SideCell(side), 38, Until(text, ':'));
     }
     s_title = text;
     s_titleWide = Write(s_things, kTitle, 34, s_title);
-
-    // The drawn map of the place: the whole battleground's, or the zone's.
-    s_area = nullptr;
-    for (int32_t i = 0; i < g_worldMapAreaDB.m_numRecords; i++) {
-        const WorldMapAreaRec* rec = g_worldMapAreaDB.GetRecordByIndex(i);
-        if (rec && rec->m_mapID == map && rec->m_areaName && *rec->m_areaName && rec->m_locLeft != rec->m_locRight && rec->m_locTop != rec->m_locBottom
-            && (rec->m_areaID == zone || (kind <= Arena && !s_area))) {
-            s_area = rec;
-        }
-    }
-    // Close to the ground the minimap's tiles are sharper; a battleground's own map is the better one.
-    char path[260];
-    s_useArea = s_area && (kind <= Arena || !MinimapTilePath(map, static_cast<int32_t>(floorf(32.0f - y / kTile)), static_cast<int32_t>(floorf(32.0f - x / kTile)), path, sizeof(path)));
+    ArenaStage::Open(map);
 }
 
-void Cast(const char* text) {
-    while (*text) {
-        unsigned n = 0;
-        unsigned side = 0;
-        unsigned cls = 0;
-        int read = 0;
-        if (sscanf(text, "%u,%u,%u,%n", &n, &side, &cls, &read) != 3 || !read || n >= kMostActors) {
-            return;
-        }
-        text += read;
-        const std::string name = Until(text, ';');
-        Actor& actor = s_actors[n];
-        actor = {};
-        actor.known = true;
-        actor.side = std::min(side, 2u);
-        actor.cls = cls;
-        s_nameWide[n] = Write(s_names, NameCell(n), 19, name);
+// <n>:<side>:<class and the rest of his looks>:<name>
+void Look(const char* text) {
+    unsigned n = 0;
+    unsigned side = 0;
+    int read = 0;
+    const char* name = strrchr(text, ':');
+    if (sscanf(text, "%u:%u:%n", &n, &side, &read) != 2 || !read || n >= kMostActors || !name || name < text + read) {
+        return;
     }
+    if (s_actors.size() <= n) {
+        s_actors.resize(n + 1);
+    }
+    Actor& actor = s_actors[n];
+    actor.side = std::min(side, 2u);
+    actor.name = name + 1;
+    const std::string looks(text + read, name);
+    unsigned v[11] = {};
+    sscanf(looks.c_str(), "%u:%u:%u:%u:%u:%u:%u:%u:%u:%u:%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10]);
+    actor.cls = v[0];
+    actor.pet = (v[10] & 4) != 0;
+    ArenaStage::Look(n, looks);
 }
 
-void Move(const char* text, uint32_t now) {
-    s_lastNews = now;
-    for (Actor& actor : s_actors) {
-        actor.seen = false;
+// The cell with his name; it is written when it is needed, in the place of the one nobody has needed for longest.
+int32_t NameOf(uint32_t n, uint32_t now) {
+    if (n >= s_actors.size()) {
+        return -1;
     }
-    for (; strlen(text) >= 7; text += 7) {
-        int32_t d[7];
-        bool good = true;
-        for (int32_t i = 0; i < 7; i++) {
-            d[i] = Digit(text[i]);
-            good &= d[i] >= 0;
+    Actor& actor = s_actors[n];
+    actor.used = now;
+    if (actor.cell < 0) {
+        int32_t cell = 0;
+        uint32_t longest = 0;
+        for (int32_t i = 0; i < static_cast<int32_t>(kMostNames); i++) {
+            const uint32_t idle = s_cells[i] < 0 ? ~0u : now - s_actors[s_cells[i]].used;
+            if (idle > longest) {
+                longest = idle;
+                cell = i;
+            }
         }
-        if (!good || d[0] >= static_cast<int32_t>(kMostActors) || !s_actors[d[0]].known) {
-            continue;
+        if (s_cells[cell] >= 0) {
+            s_actors[s_cells[cell]].cell = -1;
         }
-        Actor& actor = s_actors[d[0]];
-        const float low = -static_cast<float>(kBase * kBase / 2) * s_step;
-        const C2Vector to(s_origin.x + low + (d[1] * static_cast<int32_t>(kBase) + d[2]) * s_step, s_origin.y + low + (d[3] * static_cast<int32_t>(kBase) + d[4]) * s_step);
-        const C2Vector from = At(actor, now);
-        const float dx = to.x - from.x;
-        const float dy = to.y - from.y;
-        actor.from = actor.placed && dx * dx + dy * dy < kLeap * kLeap ? from : to;
-        actor.to = to;
-        actor.since = now;
-        actor.placed = true;
-        actor.seen = true;
-        actor.facing = d[5] * 6.2831853f / kBase;
-        actor.combat = d[6] >= 42;
-        actor.flag = d[6] % 42 >= 21;
-        actor.health = d[6] % 21 / 20.0f;
+        s_cells[cell] = static_cast<int32_t>(n);
+        actor.cell = cell;
+        s_nameWide[cell] = Write(s_names, NameCell(cell), 19, actor.name);
     }
+    return actor.cell;
 }
 
 void AddLine(const Line& line) {
@@ -500,15 +465,15 @@ Layer& LayerOf(CGxTex* texture, uint32_t depth) {
 
 // A piece of a texture on a piece of the picture, cut off at the picture's edge.
 void Put(CGxTex* texture, uint32_t depth, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t color) {
-    if (!texture || x1 <= x0 || y1 <= y0 || x1 <= 0.0f || y1 <= 0.0f || x0 >= WIDE || y0 >= HIGH) {
+    if (!texture || x1 <= x0 || y1 <= y0 || x1 <= 0.0f || y1 <= 0.0f || x0 >= kWide || y0 >= kHigh) {
         return;
     }
     const float du = (u1 - u0) / (x1 - x0);
     const float dv = (v1 - v0) / (y1 - y0);
     const float cx0 = std::max(x0, 0.0f);
     const float cy0 = std::max(y0, 0.0f);
-    const float cx1 = std::min(x1, WIDE);
-    const float cy1 = std::min(y1, HIGH);
+    const float cx1 = std::min(x1, kWide);
+    const float cy1 = std::min(y1, kHigh);
     const float cu0 = u0 + (cx0 - x0) * du;
     const float cv0 = v0 + (cy0 - y0) * dv;
     const float cu1 = u0 + (cx1 - x0) * du;
@@ -544,124 +509,6 @@ CGxTex* File(const std::string& path) {
     return nullptr;         // from the next frame on
 }
 
-C2Vector ToPicture(const C2Vector& world) {
-    const float scale = HIGH / s_yards;
-    return C2Vector(WIDE / 2.0f + (s_eye.y - world.y) * scale, HIGH / 2.0f + (s_eye.x - world.x) * scale);
-}
-
-// Where to look: at all of them, or in a battleground by turns at where the most of them fight.
-void Aim(uint32_t now) {
-    C2Vector low(1e9f, 1e9f);
-    C2Vector high(-1e9f, -1e9f);
-    uint32_t count = 0;
-    for (const Actor& actor : s_actors) {
-        if (actor.seen) {
-            const C2Vector at = At(actor, now);
-            low = C2Vector(std::min(low.x, at.x), std::min(low.y, at.y));
-            high = C2Vector(std::max(high.x, at.x), std::max(high.y, at.y));
-            count++;
-        }
-    }
-    if (!count) {
-        return;
-    }
-    const float least = s_kind == Duel ? 70.0f : s_kind == Fight ? 75.0f : 80.0f;
-    C2Vector eye((low.x + high.x) / 2.0f, (low.y + high.y) / 2.0f);
-    // Room above for the score and below for the title.
-    float yards = std::max({ least, (high.x - low.x) * 1.45f + 12.0f, (high.y - low.y) * 1.15f * HIGH / WIDE + 10.0f });
-
-    const uint32_t shot = now - s_shotSince;
-    if (s_kind == Battleground && yards > 130.0f) {
-        if (s_star < 0 && shot > kWideShot) {
-            int32_t most = 1;
-            for (int32_t i = 0; i < static_cast<int32_t>(kMostActors); i++) {
-                if (!s_actors[i].seen || !s_actors[i].combat || s_actors[i].health <= 0.0f) {
-                    continue;
-                }
-                int32_t near_ = 0;
-                for (const Actor& other : s_actors) {
-                    const float dx = other.to.x - s_actors[i].to.x;
-                    const float dy = other.to.y - s_actors[i].to.y;
-                    near_ += other.seen && other.combat && dx * dx + dy * dy < 35.0f * 35.0f;
-                }
-                if (near_ > most) {
-                    most = near_;
-                    s_star = i;
-                }
-            }
-            if (s_star >= 0) {
-                s_shotSince = now;
-            }
-        } else if (s_star >= 0 && (shot > kCloseShot || !s_actors[s_star].seen)) {
-            s_star = -1;
-            s_shotSince = now;
-        }
-    } else {
-        s_star = -1;
-    }
-    if (s_star >= 0) {
-        const C2Vector star = At(s_actors[s_star], now);
-        C2Vector sum(0.0f, 0.0f);
-        float n = 0.0f;
-        for (const Actor& actor : s_actors) {
-            const C2Vector at = At(actor, now);
-            if (actor.seen && (at.x - star.x) * (at.x - star.x) + (at.y - star.y) * (at.y - star.y) < 35.0f * 35.0f) {
-                sum = C2Vector(sum.x + at.x, sum.y + at.y);
-                n += 1.0f;
-            }
-        }
-        eye = C2Vector(sum.x / n, sum.y / n);
-        yards = 80.0f;
-    }
-
-    if (!s_eyeSet) {
-        s_eyeSet = true;
-        s_eye = eye;
-        s_yards = yards;
-    }
-    const float part = 1.0f - expf(-static_cast<float>(std::min(now - s_lastPicture, 1000u)) / 700.0f);
-    s_eye = C2Vector(s_eye.x + (eye.x - s_eye.x) * part, s_eye.y + (eye.y - s_eye.y) * part);
-    s_yards *= powf(yards / s_yards, part);
-}
-
-void DrawMap() {
-    constexpr uint32_t kShade = 0xFFC8C8C8;
-    if (s_useArea) {
-        // Twelve tiles of 256 pixels, of which 1002 by 668 are the map.
-        const float perYardX = 1002.0f / (s_area->m_locLeft - s_area->m_locRight);
-        const float perYardY = 668.0f / (s_area->m_locTop - s_area->m_locBottom);
-        for (int32_t i = 0; i < 12; i++) {
-            const float px0 = i % 4 * 256.0f;
-            const float py0 = i / 4 * 256.0f;
-            const float px1 = std::min(px0 + 256.0f, 1002.0f);
-            const float py1 = std::min(py0 + 256.0f, 668.0f);
-            const C2Vector a = ToPicture(C2Vector(s_area->m_locTop - py0 / perYardY, s_area->m_locLeft - px0 / perYardX));
-            const C2Vector b = ToPicture(C2Vector(s_area->m_locTop - py1 / perYardY, s_area->m_locLeft - px1 / perYardX));
-            if (b.x <= 0.0f || b.y <= 0.0f || a.x >= WIDE || a.y >= HIGH) {
-                continue;
-            }
-            const std::string name = s_area->m_areaName;
-            Put(File("Interface\\WorldMap\\" + name + "\\" + name + std::to_string(i + 1) + ".blp"), 1, a.x, a.y, b.x, b.y, 0.0f, 0.0f, (px1 - px0) / 256.0f, (py1 - py0) / 256.0f, kShade);
-        }
-        return;
-    }
-    const float halfWide = s_yards * WIDE / HIGH / 2.0f;
-    const int32_t left = static_cast<int32_t>(floorf(32.0f - (s_eye.y + halfWide) / kTile));
-    const int32_t right = static_cast<int32_t>(floorf(32.0f - (s_eye.y - halfWide) / kTile));
-    const int32_t top = static_cast<int32_t>(floorf(32.0f - (s_eye.x + s_yards / 2.0f) / kTile));
-    const int32_t bottom = static_cast<int32_t>(floorf(32.0f - (s_eye.x - s_yards / 2.0f) / kTile));
-    for (int32_t row = std::max(top, 0); row <= std::min({ bottom, 63, top + 5 }); row++) {
-        for (int32_t column = std::max(left, 0); column <= std::min({ right, 63, left + 8 }); column++) {
-            char path[260];
-            if (MinimapTilePath(s_map, column, row, path, sizeof(path))) {
-                const C2Vector a = ToPicture(C2Vector((32.0f - row) * kTile, (32.0f - column) * kTile));
-                const C2Vector b = ToPicture(C2Vector((31.0f - row) * kTile, (31.0f - column) * kTile));
-                Put(File(path), 1, a.x, a.y, b.x, b.y, 0.0f, 0.0f, 1.0f, 1.0f, kShade);
-            }
-        }
-    }
-}
-
 // Where a class is on UI-Classes-Circles, four by four.
 int32_t ClassPlace(uint32_t cls) {
     static const int8_t s_place[12] = { -1, 0, 8, 4, 2, 6, 9, 5, 1, 7, -1, 3 };
@@ -677,65 +524,30 @@ void PutClass(CGxTex* classes, uint32_t depth, uint32_t cls, float x, float y, f
     }
 }
 
-void DrawActors(uint32_t now, CGxTex* things, CGxTex* names, CGxTex* classes, CGxTex* skull) {
-    uint32_t inView = 0;
-    for (const Actor& actor : s_actors) {
-        if (actor.seen) {
-            const C2Vector p = ToPicture(At(actor, now));
-            inView += p.x > 0.0f && p.y > 0.0f && p.x < WIDE && p.y < HIGH;
-        }
-    }
-    const float half = s_kind >= Duel ? 0.42f : std::clamp(36.0f / s_yards, 0.22f, 0.36f);
-    const bool named = s_kind != Duel && inView <= 24 && s_yards < 140.0f;
-    for (size_t n = 0; n < kMostActors; n++) {
+// Over everybody's head how he is, and over who is near who he is.
+void DrawTags(uint32_t now, CGxTex* things, CGxTex* names) {
+    for (uint32_t n = 0; n < s_actors.size(); n++) {
         const Actor& actor = s_actors[n];
-        if (!actor.seen) {
+        const ArenaStage::Tag tag = ArenaStage::Where(n);
+        if (!tag.seen || !tag.alive) {
             continue;
         }
-        const C2Vector p = ToPicture(At(actor, now));
-        if (p.x < -1.0f || p.y < -1.0f || p.x > WIDE + 1.0f || p.y > HIGH + 1.0f) {
-            continue;
-        }
-        const bool alive = actor.health > 0.0f;
-        const uint32_t color = alive ? SideColor(actor.side) : 0xFF3A3A3A;
-        if (alive && p.x > 1.0f && p.y > 1.0f && p.x < WIDE - 1.0f && p.y < HIGH - 1.0f) {
-            // Which way he looks. North is up and west to the left.
-            const C2Vector ahead(-sinf(actor.facing), -cosf(actor.facing));
-            const C2Vector side(-ahead.y, ahead.x);
-            const float tip = half * 1.62f;
-            const float foot = half * 0.72f;
-            const float wing = half * 0.5f;
-            const auto corner = [&](float along, float across) {
-                return C2Vector(p.x + ahead.x * along + side.x * across, p.y + ahead.y * along + side.y * across);
-            };
-            const float u0 = kArrow.x / kSheetWide;
-            const float u1 = (kArrow.x + kArrow.w) / kSheetWide;
-            const float v1 = kArrow.h / kSheetHigh;
-            if (things) {
-                LayerOf(things, 2).quads.push_back({ { corner(tip, -wing), corner(tip, wing), corner(foot, -wing), corner(foot, wing) }, { { u0, 0.0f }, { u1, 0.0f }, { u0, v1 }, { u1, v1 } }, color });
+        const float scale = std::clamp(14.0f / tag.away, 0.45f, 1.1f);
+        const float x = tag.above.x * kWide;
+        float y = tag.above.y * kHigh;
+        // Under the score and over the title.
+        y = std::max(y, s_kind == Fight ? 0.6f : 1.6f);
+        const float half = (actor.pet ? 0.5f : 0.8f) * scale;
+        const float high = 0.13f * scale;
+        const uint32_t color = SideColor(actor.side);
+        PutCell(things, 4, kWhite, x - half - 0.03f, y - high - 0.03f, x + half + 0.03f, y + 0.03f, 0xC0000000);
+        PutCell(things, 5, kWhite, x - half, y - high, x - half + 2.0f * half * tag.health, y, color);
+        if (!actor.pet && tag.away < kNamedWithin) {
+            const int32_t cell = NameOf(n, now);
+            if (cell >= 0) {
+                const float tall = 0.42f * scale;
+                PutText(names, 4, NameCell(cell), s_nameWide[cell], x - tall * s_nameWide[cell] / 50.0f, y - high - 0.06f - tall, tall, 0xFFFFFFFF);
             }
-        }
-        PutCell(things, 2, kDisc, p.x - half * 1.2f, p.y - half * 1.2f, p.x + half * 1.2f, p.y + half * 1.2f, color);
-        if (actor.cls) {
-            PutClass(classes, 3, actor.cls, p.x, p.y, half, alive ? 0xFFFFFFFF : 0xFF606060);
-        } else {
-            Put(skull, 3, p.x - half * 0.8f, p.y - half * 0.8f, p.x + half * 0.8f, p.y + half * 0.8f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
-        }
-        if (alive) {
-            const float y = p.y + half * 1.3f;
-            PutCell(things, 4, kWhite, p.x - half * 1.1f, y, p.x + half * 1.1f, y + 0.13f, 0xD0000000);
-            PutCell(things, 5, kWhite, p.x - half * 1.1f + 0.02f, y + 0.02f, p.x - half * 1.1f + 0.02f + (half * 2.2f - 0.04f) * actor.health, y + 0.11f,
-                actor.health > 0.5f ? 0xFF3CD04C : actor.health > 0.25f ? 0xFFE8C030 : 0xFFE84030);
-        }
-        if (actor.flag) {
-            // He carries the other side's.
-            Put(File(actor.side ? "Interface\\WorldStateFrame\\AllianceFlag.blp" : "Interface\\WorldStateFrame\\HordeFlag.blp"), 5,
-                p.x + half * 0.3f, p.y - half * 2.2f, p.x + half * 2.1f, p.y - half * 0.4f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
-        }
-        if (named) {
-            const float high = 0.36f;
-            const float wide = high * s_nameWide[n] / 25.0f;
-            PutText(names, 4, NameCell(n), s_nameWide[n], p.x - wide / 2.0f, p.y - half * 1.25f - high, high, alive ? 0xFFFFFFFF : 0xFF909090);
         }
     }
 }
@@ -756,20 +568,21 @@ void PutNumber(CGxTex* things, uint32_t number, float middle, float y, float hig
 
 void DrawWords(uint32_t now, CGxTex* things, CGxTex* names, CGxTex* classes, CGxTex* skull) {
     if (s_kind != Fight) {
-        PutCell(things, 6, kWhite, 0.0f, 0.0f, WIDE, 1.0f, 0xC0080A0E);
+        PutCell(things, 6, kWhite, 0.0f, 0.0f, kWide, 1.0f, 0xC0080A0E);
         const float high = 0.66f;
         for (uint32_t side = 0; side < 2; side++) {
             const float wide = s_sideWide[side] / 48.0f * high;
             const uint32_t color = SideColor(side);
             if (s_kind == Duel) {
                 // Two bars that run out towards the edges.
-                const Actor& actor = s_actors[side];
-                const float outer = side ? WIDE - 1.1f : 1.1f;
+                const ArenaStage::Tag tag = ArenaStage::Where(side);
+                const uint32_t cls = side < s_actors.size() ? s_actors[side].cls : 0;
+                const float outer = side ? kWide - 1.1f : 1.1f;
                 const float inner = side ? 8.3f : 7.7f;
-                const float end = inner + (outer - inner) * (actor.seen ? actor.health : 0.0f);
+                const float end = inner + (outer - inner) * std::clamp(tag.health, 0.0f, 1.0f);
                 PutCell(things, 6, kWhite, std::min(inner, outer), 0.64f, std::max(inner, outer), 0.90f, 0xFF202228);
                 PutCell(things, 7, kWhite, std::min(inner, end), 0.66f, std::max(inner, end), 0.88f, color);
-                PutClass(classes, 7, actor.cls, side ? WIDE - 0.55f : 0.55f, 0.5f, 0.42f, 0xFFFFFFFF);
+                PutClass(classes, 7, cls, side ? kWide - 0.55f : 0.55f, 0.5f, 0.42f, 0xFFFFFFFF);
                 PutText(things, 7, SideCell(side), s_sideWide[side], side ? outer - wide * 0.8f : outer, 0.06f, high * 0.8f, 0xFFFFFFFF);
             } else {
                 PutText(things, 7, SideCell(side), s_sideWide[side], side ? 9.9f : 6.1f - wide, 0.17f, high, color);
@@ -781,11 +594,11 @@ void DrawWords(uint32_t now, CGxTex* things, CGxTex* names, CGxTex* classes, CGx
         }
     }
 
-    PutCell(things, 6, kWhite, 0.0f, HIGH - 0.8f, WIDE, HIGH, 0xC0080A0E);
+    PutCell(things, 6, kWhite, 0.0f, kHigh - 0.8f, kWide, kHigh, 0xC0080A0E);
     const float pulse = 0.65f + 0.35f * sinf(now * 0.004f);
-    PutCell(things, 7, kDisc, 0.25f, HIGH - 0.55f, 0.55f, HIGH - 0.25f, static_cast<uint32_t>(pulse * 255.0f) << 24 | 0xFF2A20);
-    const float x = PutText(things, 7, kLive, s_liveWide, 0.65f, HIGH - 0.68f, 0.56f, 0xFFFF5040);
-    PutText(things, 7, kTitle, s_titleWide, x + 0.3f, HIGH - 0.72f, 0.64f, 0xFFFFE0A0);
+    PutCell(things, 7, kDisc, 0.25f, kHigh - 0.55f, 0.55f, kHigh - 0.25f, static_cast<uint32_t>(pulse * 255.0f) << 24 | 0xFF2A20);
+    const float x = PutText(things, 7, kLive, s_liveWide, 0.65f, kHigh - 0.68f, 0.56f, 0xFFFF5040);
+    PutText(things, 7, kTitle, s_titleWide, x + 0.3f, kHigh - 0.72f, 0.64f, 0xFFFFE0A0);
 
     float y = s_kind == Fight ? 0.3f : 1.25f;
     for (const Line& line : s_lines) {
@@ -796,9 +609,14 @@ void DrawWords(uint32_t now, CGxTex* things, CGxTex* names, CGxTex* classes, CGx
         const uint32_t alpha = static_cast<uint32_t>(std::min((kLineStays - age) / 1000.0f, 1.0f) * 255.0f) << 24;
         const float high = 0.44f;
         if (line.kill) {
-            const float end = PutText(names, 7, NameCell(line.first), s_nameWide[line.first], 0.3f, y, high, alpha | (SideColor(s_actors[line.first].side) & 0xFFFFFF));
+            const int32_t one = NameOf(line.first, now);
+            const int32_t two = NameOf(line.second, now);
+            if (one < 0 || two < 0) {
+                continue;
+            }
+            const float end = PutText(names, 7, NameCell(one), s_nameWide[one], 0.3f, y, high, alpha | (SideColor(s_actors[line.first].side) & 0xFFFFFF));
             Put(skull, 7, end + 0.08f, y, end + 0.52f, y + 0.44f, 0.0f, 0.0f, 1.0f, 1.0f, alpha | 0xFFFFFF);
-            PutText(names, 7, NameCell(line.second), s_nameWide[line.second], end + 0.6f, y, high, alpha | (SideColor(s_actors[line.second].side) & 0xFFFFFF));
+            PutText(names, 7, NameCell(two), s_nameWide[two], end + 0.6f, y, high, alpha | (SideColor(s_actors[line.second].side) & 0xFFFFFF));
         } else {
             PutText(things, 7, RowCell(line.first), s_rowWide[line.first], 0.3f, y, high * 1.1f, alpha | 0xFFD860);
         }
@@ -812,11 +630,10 @@ bool OnMessage(const char* text) {
     if (!strncmp(text, "SHOW:", 5)) {
         Show(text + 5);
         s_lastNews = now;
-        s_shotSince = now;
         return true;
     }
-    static const char* const s_verbs[] = { "CAST:", "MOVE:", "SCORE:", "KILL:", "SAY:", "CUT:" };
-    for (size_t i = 0; i < 6; i++) {
+    static const char* const s_verbs[] = { "LOOK:", "MOVE:", "DO:", "SCORE:", "KILL:", "SAY:", "CUT:" };
+    for (size_t i = 0; i < std::size(s_verbs); i++) {
         const char* verb = s_verbs[i];
         const size_t length = strlen(verb);
         if (strncmp(text, verb, length)) {
@@ -832,20 +649,24 @@ bool OnMessage(const char* text) {
         unsigned b = 0;
         switch (i) {
             case 0:
-                Cast(rest);
+                Look(rest);
                 break;
             case 1:
-                Move(rest, now);
+                s_lastNews = now;
+                ArenaStage::Move(rest, now);
                 break;
             case 2:
-                s_scored = sscanf(rest, "%u:%u", &s_score[0], &s_score[1]) == 2;
+                ArenaStage::Do(rest);
                 break;
             case 3:
-                if (sscanf(rest, "%u:%u", &a, &b) == 2 && a < kMostActors && b < kMostActors && s_actors[a].known && s_actors[b].known) {
+                s_scored = sscanf(rest, "%u:%u", &s_score[0], &s_score[1]) == 2;
+                break;
+            case 4:
+                if (sscanf(rest, "%u:%u", &a, &b) == 2 && a < s_actors.size() && b < s_actors.size()) {
                     AddLine({ true, a, b, now });
                 }
                 break;
-            case 4:
+            case 5:
                 s_rowWide[s_nextRow] = Write(s_things, RowCell(s_nextRow), 26, rest);
                 AddLine({ false, s_nextRow, 0, now });
                 s_nextRow = (s_nextRow + 1) % (kLines + 1);
@@ -864,16 +685,15 @@ void Clear() {
     s_title.clear();
     s_scored = false;
     s_lines.clear();
-    s_eyeSet = false;
-    s_star = -1;
-    for (Actor& actor : s_actors) {
-        actor = {};
-    }
-    FreePictures();
+    s_actors.clear();
+    std::fill(std::begin(s_cells), std::end(s_cells), -1);
+    ArenaStage::Close();
 }
 
 void Leave() {
     Clear();
+    ArenaStage::Leave();
+    FreePictures();
     for (Sheet* sheet : { &s_names, &s_things }) {
         Free(sheet->texture);
         std::vector<uint32_t>().swap(sheet->pixels);
@@ -893,28 +713,61 @@ const char* Title() {
     return s_title.c_str();
 }
 
-const std::vector<Layer>& Picture(uint32_t now) {
+void Draw(uint32_t now, float pixels) {
+    if (!On() || !ArenaStage::Begin(now, pixels)) {
+        return;
+    }
     for (Layer& layer : s_layers) {
         layer.quads.clear();
     }
-    if (!s_scene) {
-        s_layers.clear();
-        return s_layers;
-    }
-    CGxTex* things = Upload(s_things);
-    CGxTex* names = Upload(s_names);
     CGxTex* classes = File("Interface\\TargetingFrame\\UI-Classes-Circles.blp");
     CGxTex* skull = File("Interface\\TargetingFrame\\UI-TargetingFrame-Skull.blp");
-    Aim(now);
-    s_lastPicture = now;
-    PutCell(things, 0, kWhite, 0.0f, 0.0f, WIDE, HIGH, 0xFF14181C);
-    if (s_eyeSet) {
-        DrawMap();
-        DrawActors(now, things, names, classes, skull);
-    }
+    // The letters of the last picture: what is new on the sheets is there with the next one.
+    CGxTex* things = Upload(s_things);
+    CGxTex* names = Upload(s_names);
+    DrawTags(now, things, names);
     DrawWords(now, things, names, classes, skull);
     s_layers.erase(std::remove_if(s_layers.begin(), s_layers.end(), [](const Layer& layer) { return layer.quads.empty(); }), s_layers.end());
     std::stable_sort(s_layers.begin(), s_layers.end(), [](const Layer& a, const Layer& b) { return a.depth < b.depth; });
-    return s_layers;
+
+    std::vector<C3Vector> positions;
+    std::vector<C2Vector> coords;
+    std::vector<CImVector> colors;
+    std::vector<uint16_t> indices;
+    const C3Vector normal(0.0f, 0.0f, 1.0f);
+    for (const Layer& layer : s_layers) {
+        positions.clear();
+        coords.clear();
+        colors.clear();
+        indices.clear();
+        for (const Quad& quad : layer.quads) {
+            const uint16_t first = static_cast<uint16_t>(positions.size());
+            CImVector color;
+            memcpy(&color, &quad.color, 4);
+            for (int32_t i = 0; i < 4; i++) {
+                positions.push_back(C3Vector(quad.at[i].x, kHigh - quad.at[i].y, 0.0f));
+                coords.push_back(quad.uv[i]);
+                colors.push_back(color);
+            }
+            for (const uint16_t i : { 0, 1, 2, 2, 1, 3 }) {
+                indices.push_back(first + i);
+            }
+        }
+        GxTexSetWrap(layer.texture, GxTex_Clamp, GxTex_Clamp);
+        g_theGxDevicePtr->RsSet(GxRs_Texture0, layer.texture);
+        GxPrimLockVertexPtrs(static_cast<uint32_t>(positions.size()), positions.data(), sizeof(C3Vector), &normal, 0, colors.data(), sizeof(CImVector),
+            nullptr, 0, coords.data(), sizeof(C2Vector), nullptr, 0);
+        GxDrawLockedElements(GxPrim_Triangles, static_cast<uint32_t>(indices.size()), indices.data());
+        GxPrimUnlockVertexPtrs();
+    }
+    ArenaStage::End();
+}
+
+CGxTex* Picture() {
+    return s_scene ? ArenaStage::Picture() : nullptr;
+}
+
+const char* Report() {
+    return ArenaStage::Report();
 }
 }

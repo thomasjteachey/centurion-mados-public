@@ -10,6 +10,7 @@
 namespace ArenaScreen {
     void Reset();                           // another map
     void Leave();                           // out of the world: the browser goes too
+    void Prepare();                         // before the world is drawn
     void Render();                          // with the solid things of the world
     // An addon message of the realm. True: it was ours alone and the Lua side need not see it.
     bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender);

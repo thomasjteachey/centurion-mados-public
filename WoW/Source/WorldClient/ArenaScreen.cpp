@@ -46,6 +46,7 @@ constexpr float kLean = 0.12f;              // how much the sides look down, yar
 constexpr float kFrame = 0.7f;              // the frame around the picture
 constexpr uint32_t kBright = 0xA0A0A0;      // of the picture: the full screen glow adds the rest
 constexpr float kRim = 0.18f;               // the gold line in it
+constexpr float kSeam = 0.1f;               // and where two sides meet
 constexpr float kTalk = 8.0f;                // from where the realm's goblin was spoken to; then the talk is over
 constexpr float kLoudTo = 0.35f;            // of the way to where it cannot be heard any more
 
@@ -68,6 +69,8 @@ uint32_t s_nextHello;
 C3Vector s_place;           // the middle of the lower edge
 float s_facing;
 float s_width;
+bool s_inView = true;                       // of the camera, when the last picture of the world was made
+float s_zoom = 1.0f;
 float s_seenFrom;
 uint32_t s_rules[5];        // longest, most, copper base, copper a minute, percent more for each in front
 std::vector<Item> s_items;
@@ -281,110 +284,54 @@ struct Builder {
     }
 };
 
-// A box with four sides that lean out at the top, around s_place.
+// A box with four sides that lean out at the top, around s_place, like the one over the ice of a hockey arena: the pictures
+// go all the way to the corners and meet there, so they are a little wider at the top than at the bottom.
 void Build(Builder& box, Builder& pictures) {
+    constexpr int32_t kRows = 16;
     const float height = s_width * VideoPlayer::SHAPE;
     const float low = -kFrame;
     const float high = height + kFrame;
-    const float out = s_width * 0.5f + kFrame;      // from the middle to a side, at the lower edge of the picture
+    const float out = s_width * 0.5f;               // from the middle to a side, at the lower edge of the picture
     C3Vector corners[2][4];
     for (int32_t side = 0; side < 4; side++) {
         const float angle = s_facing + side * 1.57079633f;
         const C3Vector ahead(cosf(angle), sinf(angle), 0.0f);
         const C3Vector left(sinf(angle), -cosf(angle), 0.0f);       // of somebody who looks at it
-        // A point on this side: along it, up, and in front of it.
-        const auto at = [&](float along, float up, float before) {
-            C3Vector p = ahead * (out + up * kLean + before) - left * along;
+        // A point on this side: from -1 to 1 between its two corners less `inside` yards, up, and in front of it.
+        const auto at = [&](float along, float up, float before, float inside) {
+            const float away = out + up * kLean + before;
+            C3Vector p = ahead * away - left * (along * (away - inside));
             p.z = up - before * kLean;
             return p;
         };
-        const auto rect = [&](Builder& to, float half, float from, float till, float before, bool picture, uint32_t color) {
-            to.Quad({ at(-half, till, before), at(half, till, before), at(-half, from, before), at(half, from, before) }, picture, color);
+        const auto sheet = [&](Builder& to, float from, float till, float before, float inside, uint32_t color) {
+            to.Quad({ at(-1.0f, till, before, inside), at(1.0f, till, before, inside), at(-1.0f, from, before, inside), at(1.0f, from, before, inside) }, false, color);
         };
-        const float top = out + high * kLean;
-        const float bottom = out + low * kLean;
-        box.Quad({ at(-top, high, 0.0f), at(top, high, 0.0f), at(-bottom, low, 0.0f), at(bottom, low, 0.0f) }, false, 0x2A2019);
-        rect(box, s_width * 0.5f + kRim, -kRim, height + kRim, 0.06f, false, 0xB08A3C);
-        rect(pictures, s_width * 0.5f, 0.0f, height, 0.12f, true, kBright);
-        corners[0][side] = at(-top, high, 0.0f);
-        corners[1][side] = at(-bottom, low, 0.0f);
+        sheet(box, low, high, 0.0f, 0.0f, 0x2A2019);
+        sheet(box, -kRim, height + kRim, 0.06f, 0.0f, 0xB08A3C);
+        // In rows, or the picture would have a crease where its two triangles meet.
+        for (int32_t row = 0; row < kRows; row++) {
+            const float v0 = static_cast<float>(row) / kRows;
+            const float v1 = static_cast<float>(row + 1) / kRows;
+            const size_t first = pictures.coords.size();
+            const float up = height * (1.0f - v0);
+            const float below = height * (1.0f - v1);
+            pictures.Quad({ at(-1.0f, up, 0.12f, kSeam), at(1.0f, up, 0.12f, kSeam), at(-1.0f, below, 0.12f, kSeam), at(1.0f, below, 0.12f, kSeam) }, true, kBright);
+            for (int32_t i = 0; i < 4; i++) {
+                pictures.coords[first + i].y = i / 2 ? v1 : v0;
+            }
+        }
+        corners[0][side] = at(-1.0f, high, 0.0f, 0.0f);
+        corners[1][side] = at(-1.0f, low, 0.0f, 0.0f);
     }
     box.Quad({ corners[0][0], corners[0][1], corners[0][3], corners[0][2] }, false, 0x1C1510);
     box.Quad({ corners[1][0], corners[1][1], corners[1][3], corners[1][2] }, false, 0x14100C);
 }
 
-// The live fights: the same picture on each side the camera sees the front of.
-void DrawLive(const C3Vector& eye) {
-    const float height = s_width * VideoPlayer::SHAPE;
-    const float out = s_width * 0.5f + kFrame;
-    const float across = s_width / ArenaLive::WIDE;
-    const float down = height / ArenaLive::HIGH;
-    static Builder s_builder;
-    struct Side {
-        C3Vector corner;        // the upper left one of the picture
-        C3Vector right;         // one unit of the picture
-        C3Vector down;
-        C3Vector front;
-    };
-    Side sides[4];
-    uint32_t count = 0;
-    for (int32_t i = 0; i < 4; i++) {
-        const float angle = s_facing + i * 1.57079633f;
-        const C3Vector ahead(cosf(angle), sinf(angle), 0.0f);
-        const C3Vector left(sinf(angle), -cosf(angle), 0.0f);
-        Side side;
-        side.front = C3Vector(ahead.x, ahead.y, -kLean);
-        side.corner = ahead * (out + height * kLean) + left * (s_width * 0.5f);
-        side.corner.z = height;
-        side.right = left * -across;
-        side.down = ahead * (-down * kLean);
-        side.down.z = -down;
-        const C3Vector to = eye - s_place - side.corner;
-        if (to.x * side.front.x + to.y * side.front.y + to.z * side.front.z > 0.0f) {
-            sides[count++] = side;
-        }
-    }
-    GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Alpha));
-    GxRsSet(GxRs_ColorOp0, 0);
-    GxRsSet(GxRs_AlphaOp0, 0);
-    for (const ArenaLive::Layer& layer : ArenaLive::Picture(FrameTime::s_curTimeMs)) {
-        Builder& b = s_builder;
-        b.positions.clear();
-        b.coords.clear();
-        b.colors.clear();
-        b.indices.clear();
-        const float before = 0.12f + layer.depth * 0.03f;
-        for (uint32_t i = 0; i < count; i++) {
-            const Side& side = sides[i];
-            const C3Vector corner = side.corner + side.front * before;
-            for (const ArenaLive::Quad& quad : layer.quads) {
-                if (b.positions.size() + 4 > 0xFFFF) {
-                    break;
-                }
-                const uint16_t first = static_cast<uint16_t>(b.positions.size());
-                CImVector c;
-                c.a = static_cast<uint8_t>(quad.color >> 24);
-                c.r = static_cast<uint8_t>((quad.color >> 16 & 0xFF) * (kBright & 0xFF) / 255);
-                c.g = static_cast<uint8_t>((quad.color >> 8 & 0xFF) * (kBright & 0xFF) / 255);
-                c.b = static_cast<uint8_t>((quad.color & 0xFF) * (kBright & 0xFF) / 255);
-                for (int32_t k = 0; k < 4; k++) {
-                    b.positions.push_back(corner + side.right * quad.at[k].x + side.down * quad.at[k].y);
-                    b.coords.push_back(quad.uv[k]);
-                    b.colors.push_back(c);
-                }
-                for (const uint16_t k : { 0, 1, 2, 2, 1, 3 }) {
-                    b.indices.push_back(first + k);
-                }
-            }
-        }
-        b.Draw(layer.texture);
-    }
-}
-
 // Is it between the camera and the player? Whoever fights under it sees himself and not the box.
 bool InTheWay(const C3Vector& eye, const C3Vector& player) {
     const float high = s_width * VideoPlayer::SHAPE + kFrame + 1.0f;
-    const float half = s_width * 0.5f + kFrame + high * kLean + 1.0f;
+    const float half = s_width * 0.5f + high * kLean + 1.0f;
     const float c = cosf(s_facing);
     const float s = sinf(s_facing);
     const C3Vector a = eye - s_place;
@@ -458,11 +405,8 @@ void Draw() {
     GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Opaque));
     g_theGxDevicePtr->RsSet(GxRs_Texture1, static_cast<CGxTex*>(nullptr));
     box.Draw(card);
-    if (s_items.empty() && ArenaLive::On()) {
-        DrawLive(CWorldScene::s_activeWorldView);
-    } else {
-        pictures.Draw(video ? video : card);
-    }
+    CGxTex* live = s_items.empty() ? ArenaLive::Picture() : nullptr;
+    pictures.Draw(live ? live : video ? video : card);
     GxXformPop(GxXform_Tex0);
     GxXformPop(GxXform_World);
     g_theGxDevicePtr->RsPop();
@@ -562,13 +506,14 @@ int32_t Script_GetState(lua_State* L) {
     return 5;
 }
 
-// CenturionArenaScreen_GetLive() -> what fight is on the screen while there is no video; nil when there is none.
+// CenturionArenaScreen_GetLive() -> what fight is on the screen while there is no video, and for tests what it takes; nil when there is none.
 int32_t Script_GetLive(lua_State* L) {
     if (!s_items.empty() || !ArenaLive::On()) {
         return 0;
     }
     lua_pushstring(L, ArenaLive::Title());
-    return 1;
+    lua_pushstring(L, ArenaLive::Report());
+    return 2;
 }
 
 // CenturionArenaScreen_GetRules() -> longest video in seconds, most videos, copper base, copper a minute, percent more for each in front.
@@ -706,6 +651,18 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
     return true;
 }
 
+// Before the world is drawn: what ArenaLive shows is a picture of its own.
+void Prepare() {
+    if (s_known && s_show && s_show->m_intValue && s_items.empty() && ClntObjMgrGetMapID() == kMap && World::s_m2Scene) {
+        const float away = DistanceTo(CWorldScene::s_activeWorldView);
+        if (away < s_seenFrom * 2.0f && s_inView) {
+            CRect window;
+            g_theGxDevicePtr->CapsWindowSize(window);
+            ArenaLive::Draw(FrameTime::s_curTimeMs, s_width / std::max(away - s_width * 0.5f, 1.0f) * s_zoom * (window.maxY - window.minY) * 0.5f);
+        }
+    }
+}
+
 void Render() {
     const CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     if (!player || !s_show || ClntObjMgrGetMapID() != kMap) {
@@ -723,6 +680,17 @@ void Render() {
         return;
     }
     Play(at, now);
+    // Whoever looks elsewhere need not have the next picture of a live fight drawn.
+    C44Matrix view;
+    GxXformView(view);
+    C44Matrix projection;
+    GxXformProjection(projection);
+    const C3Vector middle = s_place + C3Vector(0.0f, 0.0f, s_width * 0.3f) - CWorldScene::s_activeWorldView;
+    const C3Vector seen = middle * view;
+    s_zoom = fabsf(projection.b1);
+    const float wide = fabsf(seen.z) / std::max(fabsf(projection.a0), 0.01f);
+    const float high = fabsf(seen.z) / std::max(s_zoom, 0.01f);
+    s_inView = middle.SquaredMag() < s_width * s_width * 2.25f || (seen.z < 0.0f && fabsf(seen.x) < wide + s_width * 1.5f && fabsf(seen.y) < high + s_width * 1.5f);
     if (s_show->m_intValue && World::s_m2Scene && DistanceTo(CWorldScene::s_activeWorldView) < s_seenFrom * 2.0f
         && !InTheWay(CWorldScene::s_activeWorldView, at)) {
         Draw();
