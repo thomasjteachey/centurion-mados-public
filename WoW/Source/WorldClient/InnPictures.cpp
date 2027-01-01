@@ -20,6 +20,8 @@
 #include "Engine/Source/Gx/CGxTexFlags.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gxu/Gxu.h"
+#include "Engine/Source/Model2/M2Light.h"
+#include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/Tempest/C2Vector.h"
@@ -36,6 +38,7 @@
 #include "WoW/Source/WorldClient/ArenaStage.h"
 #include "WoW/Source/WorldClient/CWorldSceneRender.h"
 #include "WoW/Source/WorldClient/FrameTime.h"
+#include "WoW/Source/WorldClient/MapLoad.h"
 #include "WoW/Source/WorldClient/OilPaint.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/WowSvcs/WowSvcsClient/ClientServices.h"
@@ -59,6 +62,7 @@ constexpr uint32_t kLongest = 30000;        // for one picture: then it is given
 constexpr float kFov = 0.82f;               // ArenaStage's, from top to bottom
 constexpr uint32_t kBright = 0xA8A29A;      // the light of an inn on it; the full screen glow adds some
 constexpr uint32_t kPlateBright = 0xB0A890;
+constexpr float kRoom = 0.6f;                // the light on somebody in such an inn
 
 struct Hanging {
     uint32_t id = 0;
@@ -723,6 +727,41 @@ struct Builder {
     }
 };
 
+// How light it is in here: what falls on the player, who stands in the same room, against what it is in a human inn. It follows
+// slowly, for the player walks from a lamp into a corner and the picture does not.
+C3Vector s_room(1.0f, 1.0f, 1.0f);
+uint32_t s_roomAt;
+
+void SeeRoom(uint32_t now) {
+    CGPlayer_C* me = ClntObjMgrGetActivePlayerObj();
+    CM2Model* model = me ? me->GetObjectModel() : nullptr;
+    if (!model || !model->m_scene || model->m_lightingCallback != &CMapStaticEntity::ModelLightingCallback) {
+        return;
+    }
+    CAaSphere sphere;
+    sphere.c = CWorldScene::s_activeWorldView;
+    sphere.r = 0.0f;
+    CM2Lighting lighting;
+    lighting.Initialize(model->m_scene, sphere);
+    CMapStaticEntity::ModelLightingCallback(model, &lighting, model->m_lightingArg);
+    C3Vector way;
+    C3Vector ambient;
+    C3Vector diffuse;
+    C3Vector specular;
+    lighting.GetSunLight(way, ambient, diffuse, specular);
+    const auto part = [](float light) { return std::clamp(light / kRoom, 0.4f, 1.3f); };
+    const C3Vector light = ambient + diffuse * 0.5f;
+    const C3Vector wanted(part(light.x), part(light.y), part(light.z));
+    const float step = now - s_roomAt > 2000 ? 1.0f : std::min(1.0f, (now - s_roomAt) * 0.0015f);
+    s_room = s_room + (wanted - s_room) * step;
+    s_roomAt = now;
+}
+
+uint32_t Lit(uint32_t color) {
+    const auto part = [&](int32_t shift, float light) { return static_cast<uint32_t>(std::clamp((color >> shift & 0xFF) * light, 0.0f, 255.0f)) << shift; };
+    return part(16, s_room.x) | part(8, s_room.y) | part(0, s_room.z);
+}
+
 uint32_t Shade(uint32_t color, float light) {
     const auto part = [&](int32_t shift) { return static_cast<uint32_t>(std::clamp((color >> shift & 0xFF) * light, 0.0f, 255.0f)) << shift; };
     return part(16) | part(8) | part(0);
@@ -753,7 +792,7 @@ void Hang(const Hanging& one, const C3Vector& eye, Builder& frames, Builder& can
         for (int32_t side = 0; side < 4; side++) {
             // A slope that falls inwards turns to the other side.
             const float light = lights[rises ? side : side ^ 1];
-            const uint32_t color = Shade(b.color, light * 0.95f);
+            const uint32_t color = Lit(Shade(b.color, light * 0.95f));
             switch (side) {
                 case 0: frames.Quad({ corner(a, -1, 1), corner(a, 1, 1), corner(b, -1, 1), corner(b, 1, 1) }, color); break;
                 case 1: frames.Quad({ corner(b, -1, -1), corner(b, 1, -1), corner(a, -1, -1), corner(a, 1, -1) }, color); break;
@@ -763,12 +802,12 @@ void Hang(const Hanging& one, const C3Vector& eye, Builder& frames, Builder& can
         }
     }
     const float lie = 0.022f * s;
-    canvas.Quad({ at(-w, h, lie), at(w, h, lie), at(-w, -h, lie), at(w, -h, lie) }, kBright);
+    canvas.Quad({ at(-w, h, lie), at(w, h, lie), at(-w, -h, lie), at(w, -h, lie) }, Lit(kBright));
     // The plate is screwed to the wall under it.
     const float pw = w * 0.74f;
     const float ph = pw * kPlateHigh / kPlateWide;
     const float top = -h - 0.155f * s - 0.05f * s;
-    plate.Quad({ at(-pw, top, 0.02f), at(pw, top, 0.02f), at(-pw, top - ph * 2.0f, 0.02f), at(pw, top - ph * 2.0f, 0.02f) }, kPlateBright);
+    plate.Quad({ at(-pw, top, 0.02f), at(pw, top, 0.02f), at(-pw, top - ph * 2.0f, 0.02f), at(pw, top - ph * 2.0f, 0.02f) }, Lit(kPlateBright));
 }
 
 // ---------------------------------------------------------------- what the realm says
@@ -866,8 +905,8 @@ int32_t Script_QaState(lua_State* L) {
         ready += PaintedOf(one.id) != nullptr;
         tries = std::max(tries, one.tries);
     }
-    snprintf(s_report, sizeof(s_report), "step %u of picture %u, %zu sketches, tried %u times in vain, the last took %u ms and %u ms of it in one frame, lacks %s; %s", s_studio.step, s_studio.id,
-        s_sketches.size(), tries, s_took, s_grabbed, s_studio.step == Studio::SETTING ? ArenaStage::Lacks(true) : "nothing", ArenaStage::Report());
+    snprintf(s_report, sizeof(s_report), "step %u of picture %u, %zu sketches, tried %u times in vain, the last took %u ms and %u ms of it in one frame, the room %.2f %.2f %.2f, lacks %s; %s", s_studio.step, s_studio.id,
+        s_sketches.size(), tries, s_took, s_grabbed, s_room.x, s_room.y, s_room.z, s_studio.step == Studio::SETTING ? ArenaStage::Lacks(true) : "nothing", ArenaStage::Report());
     lua_pushnumber(L, static_cast<double>(s_wall.size()));
     lua_pushnumber(L, static_cast<double>(ready));
     lua_pushstring(L, s_report);
@@ -951,6 +990,7 @@ void Render() {
         }
         if (!begun) {
             begun = true;
+            SeeRoom(now);
             g_theGxDevicePtr->RsPush();
             GxXformPush(GxXform_World, C44Matrix());
             GxXformPush(GxXform_Tex0);
