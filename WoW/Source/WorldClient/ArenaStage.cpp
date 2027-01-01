@@ -1299,7 +1299,9 @@ void Live(Actor& actor, uint32_t now, float elapsed) {
         actor.mountAnimation = ~0u;
     }
 
-    if (!InView(C3Vector(seat.x, seat.y, seat.z + 1.0f), 3.0f + HeightOf(actor))) {
+    // A Frost Nova reaches into the picture from whoever stands beside it.
+    const float reach = CharacterFightScene::Shines(actor.model) ? 15.0f : 3.0f;
+    if (!InView(C3Vector(seat.x, seat.y, seat.z + 1.0f), reach + HeightOf(actor))) {
         return;
     }
     Lit(actor.model, actor.alpha);

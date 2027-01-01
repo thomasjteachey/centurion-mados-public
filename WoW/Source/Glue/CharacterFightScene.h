@@ -66,6 +66,9 @@ namespace CharacterFightScene {
     // How many lights there are, and how many of them only burn out.
     uint32_t Lights(uint32_t* over);
 
+    // Whether any of them is on it.
+    bool Shines(const CM2Model* on);
+
     // For the self-test too: the first light on it that draws a trail (a ribbon) behind it, by its model's file name, or null.
     const char* Trail(const CM2Model* on);
 

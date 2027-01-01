@@ -308,6 +308,10 @@ uint32_t CharacterFightScene::Lights(uint32_t* over) {
     return static_cast<uint32_t>(s_lights.size());
 }
 
+bool CharacterFightScene::Shines(const CM2Model* on) {
+    return std::any_of(s_lights.begin(), s_lights.end(), [on](const Light& one) { return one.on == on; });
+}
+
 const char* CharacterFightScene::Trail(const CM2Model* on) {
     for (const Light& light : s_lights) {
         if (light.on == on && light.model->IsLoaded(0, 0) && light.model->m_shared->m_data->m_ribbons.m_count) {
