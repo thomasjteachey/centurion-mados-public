@@ -48,6 +48,10 @@ constexpr float kFrame = 0.7f;              // the frame around the picture
 constexpr uint32_t kBright = 0xA0A0A0;      // of the picture: the full screen glow adds the rest
 constexpr float kRim = 0.18f;               // the gold line in it
 constexpr float kSeam = 0.14f;              // and where two sides meet
+constexpr float kGather = 7.0f;              // the ropes from the roof's corners meet this far above it
+constexpr float kRope = 0.11f;              // half as thick as they are
+constexpr float kCable = 0.24f;             // and the one cable from there into the sky
+constexpr float kSky = 260.0f;              // as far up as it goes; from the half of it on it is lost in the sky
 constexpr float kTalk = 8.0f;                // from where the realm's goblin was spoken to; then the talk is over
 constexpr float kFadeMusic = 1000.0f;       // ms
 constexpr float kLoudTo = 0.35f;            // of the way to where it cannot be heard any more
@@ -282,6 +286,37 @@ struct Builder {
     std::vector<CImVector> colors;
     std::vector<uint16_t> indices;
 
+    // A rope, always broadside on to the eye, which makes it look round: dark at its edges and bright a little beside its middle.
+    void Rope(const C3Vector& from, const C3Vector& to, float thick, const C3Vector& eye, uint8_t alphaFrom, uint8_t alphaTo) {
+        static const struct { float at; uint32_t color; } s_across[] = { { -1.0f, 0x15130F }, { -0.35f, 0x8C8778 }, { 0.2f, 0x4E4A41 }, { 1.0f, 0x0E0D0B } };
+        const C3Vector along = to - from;
+        const C3Vector look = eye - from;
+        C3Vector side(along.y * look.z - along.z * look.y, along.z * look.x - along.x * look.z, along.x * look.y - along.y * look.x);
+        const float length = sqrtf(side.SquaredMag());
+        if (length < 0.001f) {
+            return;
+        }
+        side = side * (thick / length);
+        const uint16_t first = static_cast<uint16_t>(positions.size());
+        for (const auto& one : s_across) {
+            for (int32_t end = 0; end < 2; end++) {
+                positions.push_back((end ? to : from) + side * one.at);
+                coords.push_back(C2Vector(0.5f, 0.5f));
+                CImVector c;
+                c.a = end ? alphaTo : alphaFrom;
+                c.r = static_cast<uint8_t>(one.color >> 16);
+                c.g = static_cast<uint8_t>(one.color >> 8);
+                c.b = static_cast<uint8_t>(one.color);
+                colors.push_back(c);
+            }
+        }
+        for (uint16_t strip = 0; strip < 3; strip++) {
+            for (const uint16_t i : { 0, 1, 2, 2, 1, 3 }) {
+                indices.push_back(first + strip * 2 + i);
+            }
+        }
+    }
+
     // Four corners, left to right and then the lower two, as somebody in front of it sees them.
     void Quad(const C3Vector (&at)[4], bool picture, uint32_t color) {
         const uint16_t first = static_cast<uint16_t>(positions.size());
@@ -358,6 +393,22 @@ void Build(Builder& box, Builder& pictures) {
     box.Quad({ corners[1][0], corners[1][1], corners[1][3], corners[1][2] }, false, 0x14100C);
 }
 
+// What it hangs on: a rope from each corner of the roof, and where they meet one cable straight up into the sky.
+void Hang(Builder& ropes, Builder& fading) {
+    const float roof = s_width * VideoPlayer::SHAPE + kFrame;
+    const float corner = (s_width * 0.5f + roof * kLean) * 1.41421356f;
+    const C3Vector eye = CWorldScene::s_activeWorldView - s_place;
+    const C3Vector knot(0.0f, 0.0f, roof + kGather);
+    for (int32_t i = 0; i < 4; i++) {
+        const float angle = s_facing + (i + 0.5f) * 1.57079633f;
+        ropes.Rope(C3Vector(cosf(angle) * corner, sinf(angle) * corner, roof), knot, kRope, eye, 0xFF, 0xFF);
+    }
+    const C3Vector half(0.0f, 0.0f, kSky * 0.5f);
+    ropes.Rope(knot - C3Vector(0.0f, 0.0f, 0.5f), knot + C3Vector(0.0f, 0.0f, 0.9f), kCable * 2.2f, eye, 0xFF, 0xFF);      // the clamp
+    ropes.Rope(knot, half, kCable, eye, 0xFF, 0xFF);
+    fading.Rope(half, C3Vector(0.0f, 0.0f, kSky), kCable, eye, 0xFF, 0);
+}
+
 // Is it between the camera and the player? Whoever fights under it sees himself and not the box.
 bool InTheWay(const C3Vector& eye, const C3Vector& player) {
     const float high = s_width * VideoPlayer::SHAPE + kFrame + 1.0f;
@@ -417,6 +468,9 @@ void Draw() {
     Builder box;
     Builder pictures;
     Build(box, pictures);
+    Builder ropes;
+    Builder fading;
+    Hang(ropes, fading);
 
     g_theGxDevicePtr->RsPush();
     C44Matrix world;
@@ -441,8 +495,12 @@ void Draw() {
     GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Opaque));
     g_theGxDevicePtr->RsSet(GxRs_Texture1, static_cast<CGxTex*>(nullptr));
     box.Draw(frame);
+    ropes.Draw(frame);
     CGxTex* live = FromRealm() ? ArenaLive::Picture() : nullptr;
     pictures.Draw(live ? live : video ? video : card);
+    GxRsSet(GxRs_DepthWrite, 0);
+    GxRsSet(GxRs_BlendingMode, static_cast<int32_t>(GxBlend_Alpha));
+    fading.Draw(frame);
     GxXformPop(GxXform_Tex0);
     GxXformPop(GxXform_World);
     g_theGxDevicePtr->RsPop();
