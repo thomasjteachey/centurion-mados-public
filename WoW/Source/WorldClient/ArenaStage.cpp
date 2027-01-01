@@ -51,12 +51,13 @@ using namespace CharacterFightLooks;
 
 constexpr uint32_t kBase = 85;                  // of the realm's digits
 constexpr uint32_t kTick = 200;                 // ms between two lines of who stands where
-constexpr uint32_t kMean = 500;                 // everybody is where he was on average for so long: a player's own client
-                                                // tells where he runs only twice a second, and that makes one movement of it
-constexpr uint32_t kBehind = 500;               // what happens is shown so much later, to fit to that
+constexpr uint32_t kMean = 500;                 // the camera is where it was on average for so long
+constexpr uint32_t kBehind = 500;               // what happens is shown so much later: then the next place of everybody is known
+constexpr float kBlink = 60.0f;                 // yards a second: he did not run that, he is there at once
 constexpr float kStep = 0.02f;
 constexpr float kLeap = 45.0f;                  // yards between two lines: he did not walk that
 constexpr uint32_t kFrameEvery = 32;            // ms between two pictures
+constexpr uint32_t kFrameOften = 15;            // where that costs next to nothing
 constexpr size_t kMostActors = 400;
 constexpr size_t kMostBodies = 48;              // kept; those out of the picture go first
 constexpr float kReach = 155.0f;                // yards of scenery
@@ -136,6 +137,10 @@ struct Actor {
     float alpha = 0.0f;
     uint32_t animation = ~0u;
     float animationSpeed = 1.0f;
+    bool runs = false;
+    bool walks = false;                         // slowly
+    bool falls = false;
+    float turning = 0.0f;                       // radians a second, on average
     uint32_t mountAnimation = ~0u;
     float busy = 0.0f;                          // seconds the blow or the gesture still takes
     float torso = 0.0f;
@@ -263,6 +268,9 @@ float s_worst;
 uint32_t s_models;
 uint32_t s_meshes;
 uint32_t s_people;
+uint32_t s_running;
+uint32_t s_begun;                               // how often an animation of the whole body was begun
+bool s_often;
 char s_report[256];
 
 template <typename List, typename Test>
@@ -809,11 +817,20 @@ C3Vector Chest(Actor& actor) {
 }
 
 void Play(Actor& actor, uint32_t animation, float speed, bool again) {
-    if (!actor.model || (!again && actor.animation == animation && fabsf(actor.animationSpeed - speed) < 0.1f)) {
+    if (!actor.model) {
+        return;
+    }
+    // Another speed must not begin it anew, or the legs never get beyond the first step.
+    if (!again && actor.animation == animation) {
+        if (fabsf(actor.animationSpeed - speed) > 0.03f) {
+            actor.animationSpeed = speed;
+            actor.model->SetBoneSequenceSpeed(0xFFFFFFFF, speed);
+        }
         return;
     }
     actor.animation = animation;
     actor.animationSpeed = speed;
+    s_begun++;
     actor.model->SetBoneSequence(0xFFFFFFFF, animation, 0xFFFFFFFF, 0, speed, 1, 1);
 }
 
@@ -832,7 +849,7 @@ void FreeTorso(Actor& actor) {
 }
 
 bool Runs(const Actor& actor) {
-    return actor.speed > 1.2f;
+    return actor.runs;
 }
 
 // A blow or a gesture. Whoever runs does it with the upper body alone.
@@ -905,6 +922,7 @@ void Become(Actor& actor, CM2Model* model, uint32_t now) {
     actor.busy = 0.0f;
     actor.torso = 0.0f;
     actor.lies = false;
+    actor.falls = false;
     if (model) {
         model->m_lightingCallback = &Light;
         for (const Aura& aura : actor.auras) {
@@ -989,29 +1007,51 @@ void Settle(Actor& actor, uint32_t now) {
     Become(actor, ModelOf(actor), now);
 }
 
-// Where he was on average from half a second ago until now.
-C3Vector Mean(const Actor& actor, uint32_t till) {
+// Did he get from one to the other without running?
+bool Blinks(const Sample& a, const Sample& b) {
+    const float away = Length(b.at - a.at);
+    return away > 9.0f && away > kBlink * 0.001f * static_cast<float>(b.time - a.time);
+}
+
+// Where he was at that time: a smooth way through the places that were told, which never goes beyond one of them. `cut`: he
+// blinks there.
+C3Vector Along(const Actor& actor, uint32_t time, bool* cut = nullptr) {
     const std::vector<Sample>& samples = actor.samples;
-    C3Vector sum(0.0f, 0.0f, 0.0f);
-    constexpr int32_t kParts = 10;
-    for (int32_t i = 0; i < kParts; i++) {
-        const uint32_t time = till - static_cast<uint32_t>((i * 2 + 1) * kMean / (kParts * 2));
-        size_t after = samples.size();
-        while (after && static_cast<int32_t>(samples[after - 1].time - time) > 0) {
-            after--;
-        }
-        if (!after) {
-            sum += samples.front().at;
-        } else if (after == samples.size()) {
-            sum += samples.back().at;
-        } else {
-            const Sample& a = samples[after - 1];
-            const Sample& b = samples[after];
-            const float part = static_cast<float>(time - a.time) / std::max(b.time - a.time, 1u);
-            sum += a.at + (b.at - a.at) * part;
-        }
+    size_t after = samples.size();
+    while (after && static_cast<int32_t>(samples[after - 1].time - time) > 0) {
+        after--;
     }
-    return sum * (1.0f / kParts);
+    if (!after) {
+        return samples.front().at;
+    }
+    if (after == samples.size()) {
+        return samples.back().at;
+    }
+    const Sample& a = samples[after - 1];
+    const Sample& b = samples[after];
+    if (Blinks(a, b)) {
+        if (cut) {
+            *cut = true;
+        }
+        return a.at;
+    }
+    const float length = static_cast<float>(std::max(b.time - a.time, 1u));
+    const C3Vector slope = (b.at - a.at) * (1.0f / length);
+    const auto beside = [&](size_t i, size_t j) {
+        return Blinks(samples[i], samples[j]) ? slope : (samples[j].at - samples[i].at) * (1.0f / static_cast<float>(std::max(samples[j].time - samples[i].time, 1u)));
+    };
+    const C3Vector before = after >= 2 ? beside(after - 2, after - 1) : slope;
+    const C3Vector behind = after + 1 < samples.size() ? beside(after, after + 1) : slope;
+    const auto tangent = [](float one, float two) { return one * two > 0.0f ? 2.0f * one * two / (one + two) : 0.0f; };
+    const float t = std::clamp(static_cast<float>(time - a.time) / length, 0.0f, 1.0f);
+    const auto way = [&](float from, float to, float into, float out) {
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        return (2.0f * t3 - 3.0f * t2 + 1.0f) * from + (t3 - 2.0f * t2 + t) * length * into + (3.0f * t2 - 2.0f * t3) * to + (t3 - t2) * length * out;
+    };
+    return C3Vector(way(a.at.x, b.at.x, tangent(before.x, slope.x), tangent(slope.x, behind.x)),
+        way(a.at.y, b.at.y, tangent(before.y, slope.y), tangent(slope.y, behind.y)),
+        way(a.at.z, b.at.z, tangent(before.z, slope.z), tangent(slope.z, behind.z)));
 }
 
 const Sample& Latest(const Actor& actor, uint32_t time) {
@@ -1044,6 +1084,12 @@ float Stride(CM2Model* model, uint32_t animation, float speed) {
     return stride > 0.5f ? std::clamp(speed / stride, 0.5f, 2.0f) : 1.0f;
 }
 
+// The legs: one step must not be a walk and the next one a run.
+void Gait(Actor& actor) {
+    actor.runs = actor.speed > (actor.runs ? 0.7f : 1.3f);
+    actor.walks = actor.speed < (actor.walks ? 0.52f : 0.42f) * kRun;
+}
+
 void Pose(Actor& actor, bool back) {
     if (!actor.alive) {
         FreeTorso(actor);
@@ -1071,9 +1117,24 @@ void Pose(Actor& actor, bool back) {
         return;
     }
     const bool runs = Runs(actor);
-    if (actor.doing == Falls) {
+    const bool falls = actor.doing == Falls;
+    if (falls != actor.falls) {
+        actor.falls = falls;
+        FreeTorso(actor);
+        const uint32_t animation = falls ? ANIM_JUMP_START : runs ? ANIM_JUMP_LAND_RUN : ANIM_JUMP_END;
         actor.busy = 0.0f;
-        Play(actor, ANIM_JUMP, 1.0f, false);
+        if (actor.animation != ~0u && actor.doing != Stunned && actor.doing != Swims && actor.model->HasSequence(animation)) {
+            Play(actor, animation, 1.0f, true);
+            actor.busy = std::min(LengthOf(actor.model, animation), falls ? 0.5f : 0.4f);
+        }
+    }
+    const bool lands = actor.busy > 0.0f && (actor.animation == ANIM_JUMP_LAND_RUN || (actor.animation == ANIM_JUMP_END && !runs));
+    if (falls) {
+        if (actor.busy <= 0.0f) {
+            Play(actor, ANIM_JUMP, 1.0f, false);
+        }
+    } else if (lands && (actor.doing == Nothing)) {
+        // On his feet again in a moment.
     } else if (actor.doing == Swims) {
         actor.busy = 0.0f;
         Play(actor, runs ? ANIM_SWIM : ANIM_SWIM_IDLE, 1.0f, false);
@@ -1083,18 +1144,20 @@ void Pose(Actor& actor, bool back) {
         Play(actor, ANIM_STUN, 1.0f, false);
     } else if (runs) {
         actor.busy = 0.0f;
-        const uint32_t animation = back ? ANIM_WALKBACKWARDS : actor.speed < 0.45f * kRun ? ANIM_WALK : ANIM_RUN;
-        Play(actor, animation, Stride(actor.model, animation, actor.speed), false);
+        const uint32_t animation = back ? ANIM_WALKBACKWARDS : actor.walks ? ANIM_WALK : ANIM_RUN;
+        Play(actor, animation, Stride(actor.model, animation, actor.speed / std::max(ScaleOf(actor), 0.1f)), false);
     } else if (actor.doing == Sits) {
         actor.busy = 0.0f;
         Play(actor, ANIM_SIT_GROUND, 1.0f, false);
     } else if (actor.busy <= 0.0f) {
-        Play(actor, actor.castLeft > 0.0f ? actor.castPose : ReadyAnimation(actor), 1.0f, false);
+        const uint32_t turn = actor.turning > 0.0f ? ANIM_SHUFFLE_LEFT : ANIM_SHUFFLE_RIGHT;
+        const bool turns = fabsf(actor.turning) > (actor.animation == turn ? 0.5f : 1.2f) && actor.castLeft <= 0.0f && actor.model->HasSequence(turn);
+        Play(actor, actor.castLeft > 0.0f ? actor.castPose : turns ? turn : ReadyAnimation(actor), 1.0f, false);
     }
 }
 
 void Live(Actor& actor, uint32_t now, float elapsed) {
-    const uint32_t mean = now - (kBehind - kMean / 2);      // half a second up to here, so that its middle is when things happen
+    const uint32_t when = now - kBehind;
     actor.shown = !actor.samples.empty() && (!actor.gone || static_cast<int32_t>(actor.gone + kBehind - now) > 0)
         && static_cast<int32_t>(now - kBehind - actor.samples.front().time) >= 0;
     actor.busy = std::max(0.0f, actor.busy - elapsed);
@@ -1108,12 +1171,13 @@ void Live(Actor& actor, uint32_t now, float elapsed) {
         return;
     }
     const Sample& latest = Latest(actor, now - kBehind);
-    const C3Vector at = Mean(actor, mean);
-    const C3Vector before = Mean(actor, mean - 100);
-    const C3Vector way = at - before;
-    const float speed = hypotf(way.x, way.y) * 10.0f;
+    bool cut = false;
+    const C3Vector at = Along(actor, when);
+    const C3Vector way = Along(actor, when + 60, &cut) - Along(actor, when - 60, &cut);
     const bool first = actor.alpha <= 0.0f;
-    actor.speed = first ? speed : actor.speed + (speed - actor.speed) * std::min(1.0f, elapsed * 12.0f);
+    const float speed = cut ? actor.speed : hypotf(way.x, way.y) / 0.12f;
+    actor.speed = first ? speed : actor.speed + (speed - actor.speed) * std::min(1.0f, elapsed * 15.0f);
+    Gait(actor);
     actor.at = at;
     actor.health = latest.how % 21 / 20.0f;
     actor.alive = latest.how % 21 != 0;
@@ -1127,12 +1191,14 @@ void Live(Actor& actor, uint32_t now, float elapsed) {
     // Who runs sideways turns his legs there, and who goes back does not turn around.
     float wanted = latest.facing;
     bool back = false;
-    if (actor.alive && Runs(actor) && speed > 1.0f && actor.doing != Falls) {
+    if (actor.alive && Runs(actor) && !cut && speed > 1.0f && actor.doing != Falls) {
         const float aside = Wrapped(atan2f(way.y, way.x) - latest.facing);
         back = fabsf(aside) > 2.0f;
         wanted += back ? Wrapped(aside + 3.14159265f) : aside;
     }
-    actor.facing = first ? wanted : actor.facing + Wrapped(wanted - actor.facing) * std::min(1.0f, elapsed * 10.0f);
+    const float turned = first ? 0.0f : Wrapped(wanted - actor.facing) * std::min(1.0f, elapsed * 12.0f);
+    actor.facing = first ? wanted : actor.facing + turned;
+    actor.turning += (std::clamp(turned / std::max(elapsed, 0.001f), -8.0f, 8.0f) - actor.turning) * std::min(1.0f, elapsed * 10.0f);
 
     Pose(actor, back);
     actor.alpha = Towards(actor.alpha, 1.0f, elapsed / 0.25f);
@@ -1144,7 +1210,10 @@ void Live(Actor& actor, uint32_t now, float elapsed) {
         const uint32_t animation = runs ? ANIM_RUN : ANIM_STAND;
         if (actor.mountAnimation != animation) {
             actor.mountAnimation = animation;
-            mount->SetBoneSequence(0xFFFFFFFF, animation, 0xFFFFFFFF, 0, runs ? Stride(mount, animation, actor.speed) : 1.0f, 1, 1);
+            mount->SetBoneSequence(0xFFFFFFFF, animation, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+        }
+        if (runs) {
+            mount->SetBoneSequenceSpeed(0xFFFFFFFF, Stride(mount, animation, actor.speed / std::max(actor.mount.scale, 0.1f)));
         }
         // Its back was there in the last picture.
         if (actor.mountAt.x != 0.0f && mount->HasAttachment(0)) {
@@ -1171,6 +1240,7 @@ void Live(Actor& actor, uint32_t now, float elapsed) {
     CharacterFightScene::Move(thing, Standing(seat, actor.facing, ScaleOf(actor)), CharacterFightScene::KIND_FIGHTER);
     s_models++;
     s_people++;
+    s_running += actor.runs;
 }
 
 // ---------------------------------------------------------------- what happens
@@ -1707,7 +1777,7 @@ void Do(const char* text) {
 }
 
 bool Begin(uint32_t now, float pixels) {
-    if (!s_scene || s_map < 0 || s_shots.empty() || now - s_drawn < kFrameEvery) {
+    if (!s_scene || s_map < 0 || s_shots.empty() || now - s_drawn < (s_often ? kFrameOften : kFrameEvery)) {
         return false;
     }
     QueryPerformanceCounter(&s_began);
@@ -1717,7 +1787,7 @@ bool Begin(uint32_t now, float pixels) {
     OnStage on;
     Scene(s_shots.back().focus);
 
-    s_models = s_meshes = s_people = 0;
+    s_models = s_meshes = s_people = s_running = 0;
     size_t done = 0;
     for (; done < s_deeds.size() && static_cast<int32_t>(now - s_deeds[done].due) >= 0; done++) {
         Happen(s_deeds[done], now);
@@ -1759,12 +1829,12 @@ bool Begin(uint32_t now, float pixels) {
         return false;
     }
 
-    // As sharp as it is seen, and no sharper; not back and forth between two of them.
+    // Up to twice as fine as it is seen, which smooths the edges; not back and forth between two of them.
     static const uint32_t s_wide[3] = { 512, 1024, 2048 };
-    while (s_size < 2 && pixels > s_wide[s_size] * 0.95f) {
+    while (s_size < 2 && pixels > s_wide[s_size] * 0.65f) {
         s_size++;
     }
-    while (s_size > 0 && pixels < s_wide[s_size - 1] * 0.8f) {
+    while (s_size > 0 && pixels < s_wide[s_size - 1] * 0.55f) {
         s_size--;
     }
     Target& target = s_targets[s_size];
@@ -1861,6 +1931,7 @@ void End() {
     const float took = static_cast<float>(now.QuadPart - s_began.QuadPart) * 1000.0f / static_cast<float>(each.QuadPart);
     s_cost = s_cost > 0.0f ? s_cost + (took - s_cost) * 0.05f : took;
     s_worst = std::max(s_worst * 0.995f, took);
+    s_often = s_cost < (s_often ? 1.1f : 0.8f);
 }
 
 CGxTex* Picture() {
@@ -1873,7 +1944,8 @@ Tag Where(uint32_t n) {
 }
 
 const char* Report() {
-    snprintf(s_report, sizeof(s_report), "%.2f ms a picture, lately at most %.1f, %u fighters, %u models, %u meshes, %u wide", s_cost, s_worst, s_people, s_models, s_meshes, 512u << s_size);
+    snprintf(s_report, sizeof(s_report), "%.2f ms a picture, lately at most %.1f, %u fighters, %u models, %u meshes, %u wide, every %u ms, %u run, %u animations begun",
+        s_cost, s_worst, s_people, s_models, s_meshes, 512u << s_size, s_often ? kFrameOften : kFrameEvery, s_running, s_begun);
     return s_report;
 }
 }
