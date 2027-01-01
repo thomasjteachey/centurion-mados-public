@@ -33,6 +33,7 @@ constexpr float kStep = 550.0f;                 // ms a step of somebody takes; 
 constexpr float kLeap = 60.0f;                  // yards: he did not walk that
 constexpr uint32_t kLineStays = 9000;           // ms, in the list of who killed whom
 constexpr size_t kLines = 5;
+constexpr uint32_t kSilence = 4000;             // ms without news: too far away for the realm, or it has gone on without us
 constexpr uint32_t kWideShot = 8000;            // the whole battleground, then close to where they fight
 constexpr uint32_t kCloseShot = 12000;
 constexpr float kTile = 533.33333f;             // yards of a minimap tile
@@ -105,6 +106,7 @@ C2Vector s_eye;                                 // the middle of what is seen, a
 float s_yards;
 bool s_eyeSet;
 uint32_t s_lastPicture;
+uint32_t s_lastNews;
 uint32_t s_shotSince;
 int32_t s_star = -1;                            // the one a close shot follows
 const WorldMapAreaRec* s_area;
@@ -438,6 +440,7 @@ void Cast(const char* text) {
 }
 
 void Move(const char* text, uint32_t now) {
+    s_lastNews = now;
     for (Actor& actor : s_actors) {
         actor.seen = false;
     }
@@ -808,6 +811,7 @@ bool OnMessage(const char* text) {
     const uint32_t now = FrameTime::s_curTimeMs;
     if (!strncmp(text, "SHOW:", 5)) {
         Show(text + 5);
+        s_lastNews = now;
         s_shotSince = now;
         return true;
     }
@@ -879,6 +883,9 @@ void Leave() {
 }
 
 bool On() {
+    if (s_scene && FrameTime::s_curTimeMs - s_lastNews > kSilence) {
+        Clear();
+    }
     return s_scene != 0;
 }
 
