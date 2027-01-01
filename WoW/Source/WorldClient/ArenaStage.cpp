@@ -913,6 +913,14 @@ void Become(Actor& actor, CM2Model* model, uint32_t now) {
     }
 }
 
+// Another shape, which frees the old one: if that is what he is drawn with, he has to let go of it first.
+void Change(Actor& actor, Shape& shape, int32_t display, uint32_t now) {
+    if (shape.display != display && actor.model && actor.model == shape.thing.model) {
+        Become(actor, nullptr, now);
+    }
+    Turn(shape, display);
+}
+
 void Undress(Actor& actor) {
     actor.model = nullptr;
     CharacterFightLooks::Free(actor.body);
@@ -950,13 +958,13 @@ void Creature(Actor& actor, int32_t display) {
 }
 
 // He gets his body, one with every picture: that takes a few milliseconds. True: one was made.
-bool Dress(Actor& actor) {
+bool Dress(Actor& actor, uint32_t now) {
     if (!actor.dress) {
         return false;
     }
     actor.dress = false;
     if (!actor.person) {
-        Turn(actor.own, static_cast<int32_t>(actor.info.m_petDisplayInfoID));
+        Change(actor, actor.own, static_cast<int32_t>(actor.info.m_petDisplayInfoID), now);
         return true;
     }
     CharacterFightLooks::Free(actor.next);
@@ -984,7 +992,7 @@ void Settle(Actor& actor, uint32_t now) {
         actor.equipped = true;
         Equip(actor.own.thing.model, actor.info);
     }
-    Turn(actor.turned, actor.display);
+    Change(actor, actor.turned, actor.display, now);
     Turn(actor.mount, actor.mountDisplay);
     Become(actor, ModelOf(actor), now);
 }
@@ -1738,7 +1746,7 @@ bool Begin(uint32_t now, float pixels) {
         }
     }
     if (naked) {
-        Dress(*naked);
+        Dress(*naked, now);
     }
     TidyUp(now);
     for (const auto& one : s_actors) {
