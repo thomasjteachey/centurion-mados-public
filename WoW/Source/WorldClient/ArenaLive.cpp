@@ -216,6 +216,68 @@ const wchar_t* Face() {
     return s_face;
 }
 
+// What Windows writes on, kept for the next word: a scene may begin with eighty names.
+struct Ink {
+    HDC dc = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ bitmapBefore = nullptr;
+    HGDIOBJ fontBefore = nullptr;
+    uint32_t* bits = nullptr;               // kSheetWide by 64
+    std::vector<std::pair<int32_t, HFONT>> fonts;
+} s_ink;
+
+void DropInk() {
+    if (s_ink.dc) {
+        SelectObject(s_ink.dc, s_ink.fontBefore);
+        SelectObject(s_ink.dc, s_ink.bitmapBefore);
+        DeleteObject(s_ink.bitmap);
+        DeleteDC(s_ink.dc);
+    }
+    for (const auto& font : s_ink.fonts) {
+        DeleteObject(font.second);
+    }
+    s_ink = {};
+}
+
+bool Ready(int32_t size) {
+    if (!s_ink.dc) {
+        BITMAPINFO info = {};
+        info.bmiHeader.biSize = sizeof(info.bmiHeader);
+        info.bmiHeader.biWidth = kSheetWide;
+        info.bmiHeader.biHeight = -64;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        const HDC dc = CreateCompatibleDC(nullptr);
+        const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!dc || !bitmap || !bits) {
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            return false;
+        }
+        s_ink.dc = dc;
+        s_ink.bitmap = bitmap;
+        s_ink.bits = static_cast<uint32_t*>(bits);
+        s_ink.bitmapBefore = SelectObject(dc, bitmap);
+        s_ink.fontBefore = GetCurrentObject(dc, OBJ_FONT);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+    }
+    for (const auto& font : s_ink.fonts) {
+        if (font.first == size) {
+            SelectObject(s_ink.dc, font.second);
+            return true;
+        }
+    }
+    const HFONT font = CreateFontW(-size, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, Face());
+    if (!font) {
+        return false;
+    }
+    s_ink.fonts.push_back({ size, font });
+    SelectObject(s_ink.dc, font);
+    return true;
+}
+
 // Writes into a cell from its left edge. How many pixels it took.
 float Write(Sheet& sheet, const Cell& cell, int32_t size, const std::string& text) {
     if (sheet.pixels.empty()) {
@@ -236,25 +298,13 @@ float Write(Sheet& sheet, const Cell& cell, int32_t size, const std::string& tex
         return 0.0f;
     }
 
-    BITMAPINFO info = {};
-    info.bmiHeader.biSize = sizeof(info.bmiHeader);
-    info.bmiHeader.biWidth = w;
-    info.bmiHeader.biHeight = -h;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    HDC dc = CreateCompatibleDC(nullptr);
-    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!dc || !bitmap || !bits) {
-        DeleteObject(bitmap);
-        DeleteDC(dc);
+    if (!Ready(size)) {
         return 0.0f;
     }
-    HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
-    HFONT font = CreateFontW(-size, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, Face());
-    HGDIOBJ oldFont = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(255, 255, 255));
+    const HDC dc = s_ink.dc;
+    for (int32_t y = 0; y < h; y++) {
+        std::fill_n(s_ink.bits + y * kSheetWide, w, 0u);
+    }
     const int32_t rim = size >= 36 ? 2 : 1;
     SIZE extent = {};
     GetTextExtentPoint32W(dc, wide, letters, &extent);
@@ -262,23 +312,18 @@ float Write(Sheet& sheet, const Cell& cell, int32_t size, const std::string& tex
     DrawTextW(dc, wide, letters, &rect, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
     GdiFlush();
 
-    const uint32_t* ink = static_cast<const uint32_t*>(bits);
+    const uint32_t* ink = s_ink.bits;
     for (int32_t y = 0; y < h; y++) {
         for (int32_t x = 0; x < w; x++) {
             uint32_t around = 0;
             for (int32_t dy = std::max(y - rim, 0); dy <= std::min(y + rim, h - 1); dy++) {
                 for (int32_t dx = std::max(x - rim, 0); dx <= std::min(x + rim, w - 1); dx++) {
-                    around = std::max(around, ink[dy * w + dx] & 0xFF);
+                    around = std::max(around, ink[dy * kSheetWide + dx] & 0xFF);
                 }
             }
-            to[y * kSheetWide + x] = around << 24 | (ink[y * w + x] & 0xFF) * 0x010101;
+            to[y * kSheetWide + x] = around << 24 | (ink[y * kSheetWide + x] & 0xFF) * 0x010101;
         }
     }
-    SelectObject(dc, oldFont);
-    SelectObject(dc, oldBitmap);
-    DeleteObject(font);
-    DeleteObject(bitmap);
-    DeleteDC(dc);
     return static_cast<float>(std::min<int32_t>(extent.cx + 2 * rim + 2, w));
 }
 
@@ -830,6 +875,7 @@ void Leave() {
         std::vector<uint32_t>().swap(sheet->pixels);
     }
     std::vector<Layer>().swap(s_layers);
+    DropInk();
 }
 
 bool On() {
