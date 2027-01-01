@@ -46,7 +46,7 @@ constexpr float kLean = 0.12f;              // how much the sides look down, yar
 constexpr float kFrame = 0.7f;              // the frame around the picture
 constexpr uint32_t kBright = 0xA0A0A0;      // of the picture: the full screen glow adds the rest
 constexpr float kRim = 0.18f;               // the gold line in it
-constexpr float kSeam = 0.1f;               // and where two sides meet
+constexpr float kSeam = 0.14f;              // and where two sides meet
 constexpr float kTalk = 8.0f;                // from where the realm's goblin was spoken to; then the talk is over
 constexpr float kLoudTo = 0.35f;            // of the way to where it cannot be heard any more
 
