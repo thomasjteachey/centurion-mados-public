@@ -690,7 +690,7 @@ void Render() {
     s_zoom = fabsf(projection.b1);
     const float wide = fabsf(seen.z) / std::max(fabsf(projection.a0), 0.01f);
     const float high = fabsf(seen.z) / std::max(s_zoom, 0.01f);
-    s_inView = middle.SquaredMag() < s_width * s_width * 2.25f || (seen.z < 0.0f && fabsf(seen.x) < wide + s_width * 1.5f && fabsf(seen.y) < high + s_width * 1.5f);
+    s_inView = middle.SquaredMag() < s_width * s_width * 2.25f || (seen.z * projection.c3 > 0.0f && fabsf(seen.x) < wide + s_width * 1.5f && fabsf(seen.y) < high + s_width * 1.5f);
     if (s_show->m_intValue && World::s_m2Scene && DistanceTo(CWorldScene::s_activeWorldView) < s_seenFrom * 2.0f
         && !InTheWay(CWorldScene::s_activeWorldView, at)) {
         Draw();

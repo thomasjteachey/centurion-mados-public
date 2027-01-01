@@ -1695,8 +1695,6 @@ bool Begin(uint32_t now, float pixels) {
         Dress(*naked);
     }
     TidyUp(now);
-    s_scene->AdvanceTime(passed);
-    CharacterFightScene::Idle(elapsed);
     for (const auto& one : s_actors) {
         if (one && (!one->gone || one->shown)) {
             Settle(*one, now);
@@ -1704,6 +1702,9 @@ bool Begin(uint32_t now, float pixels) {
         }
     }
     Fly(elapsed);
+    // Only now: what is over, like a flash that has played, is told to those who are on the stage.
+    s_scene->AdvanceTime(passed);
+    CharacterFightScene::Idle(elapsed);
     if (!aimed || !SceneryReady(now)) {
         // Nothing is drawn of what was made ready to be.
         while (s_scene->m_animateList) {
@@ -1745,7 +1746,7 @@ bool Begin(uint32_t now, float pixels) {
     g_theGxDevicePtr->RsPush();
 
     C44Matrix projection;
-    GxuXformCreateProjection_SG(kFov, kAspect, kNear, kFar, projection);
+    GxuXformCreateProjection_Exact(kFov, kAspect, kNear, kFar, projection);
     C44Matrix view;
     GxuXformCreateLookAtSgCompat(C3Vector(0.0f, 0.0f, 0.0f), s_ahead, C3Vector(0.0f, 0.0f, 1.0f), view);
     GxXformSetProjection(projection);
