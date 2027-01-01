@@ -753,7 +753,7 @@ void SeeRoom(uint32_t now) {
     // Mostly how much of it: the colour of a lamp would drown the painter's.
     const C3Vector light = ambient + diffuse * 0.5f;
     const float grey = light.x * 0.3f + light.y * 0.59f + light.z * 0.11f;
-    const auto part = [grey](float one) { return std::clamp((grey + (one - grey) * 0.25f) / kRoom, 0.35f, 1.15f); };
+    const auto part = [grey](float one) { return std::clamp((grey + (one - grey) * 0.25f) / kRoom, 0.35f, 1.05f); };
     const C3Vector wanted(part(light.x), part(light.y), part(light.z));
     const float step = now - s_roomAt > 2000 ? 1.0f : std::min(1.0f, (now - s_roomAt) * 0.0015f);
     s_room = s_room + (wanted - s_room) * step;
@@ -950,6 +950,9 @@ void AddSketch(const char* text) {
         unsigned after = 400;
         if (sscanf(text + 4, "%d:%u", &map, &after) != 2) {
             return;
+        }
+        if (sketch && sketch->whole) {
+            return;                         // a picture never changes
         }
         if (!sketch) {
             if (s_sketches.size() >= 40) {
