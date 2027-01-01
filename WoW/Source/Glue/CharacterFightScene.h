@@ -60,6 +60,11 @@ namespace CharacterFightScene {
     // Lets what is there with a key go on for some seconds more, without beginning anew; false if there is nothing.
     bool Prolong(CM2Model* on, int32_t key, float seconds);
 
+    // Loads what a spell will need, which otherwise comes too late for what is over in half a second, and keeps it until Forget.
+    // Only for a stage: both are called while it is set, and Forget before it goes.
+    void Ready(int32_t spellID);
+    void Forget();
+
     // How many states have gone from their beginning into their hold so far, for the self-test.
     int32_t Held();
 

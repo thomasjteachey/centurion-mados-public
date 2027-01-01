@@ -1,5 +1,6 @@
 #include "WoW/Source/Glue/CharacterFightScene.h"
 #include <algorithm>
+#include <map>
 #include <vector>
 #include "Engine/Source/Model2/M2Data.h"
 #include "Engine/Source/Model2/M2Model.h"
@@ -30,6 +31,7 @@ struct Light {
     bool again;             // a state that begins anew all the time instead of being held
     bool over;              // it melts away, or what it threw out is still in the air
     float waits;            // seconds its file took so far
+    bool begun;
 };
 
 // Of a state's model: how it begins (0), how it stays and how it ends.
@@ -42,8 +44,10 @@ constexpr float LONGEST_LOAD = 5.0f;
 
 // More than anybody can tell apart, and all that a weak computer should have to draw.
 constexpr size_t MOST_LIGHTS = 150;
+constexpr size_t MOST_READY = 200;
 
 std::vector<Light> s_lights;
+std::map<int32_t, CM2Model*> s_ready;       // by SpellVisualEffectName
 CM2Scene* s_stage;
 int32_t s_held;
 
@@ -78,6 +82,8 @@ bool Decay(Light& light) {
     if (!model->IsLoaded(0, 0)) {
         return false;
     }
+
+    light.begun = true;
 
     if (light.key < 0 && !light.over && model->HasSequence(ANIM_DECAY)) {
         light.key = 0;
@@ -134,8 +140,7 @@ void Attach(CM2Model* on, int32_t effectID, uint32_t attachment, float seconds, 
     }
 
     model->SetSequenceCallback(reinterpret_cast<void*>(&Played), 0);
-    Animate(model, ANIM_BEGIN);
-    s_lights.push_back({model, on, seconds, key, again, false, 0.0f});
+    s_lights.push_back({model, on, seconds, key, again, false, 0.0f, false});
 }
 
 }
@@ -286,6 +291,37 @@ void CharacterFightScene::Hide(CM2Model* on, int32_t key) {
     }
 }
 
+void CharacterFightScene::Ready(int32_t spellID) {
+    const Spell spell = Find(spellID);
+
+    for (int32_t kit : {spell.precastKit, spell.castKit, spell.impactKit, spell.stateKit, spell.channelKit}) {
+        const SpellVisualKitRec* rec = kit > 0 ? g_spellVisualKitDB.GetRecord(kit) : nullptr;
+
+        if (!rec) {
+            continue;
+        }
+
+        for (int32_t id : {rec->m_headEffect, rec->m_chestEffect, rec->m_baseEffect, rec->m_worldEffect, rec->m_leftHandEffect, rec->m_rightHandEffect, rec->m_breathEffect,
+                 rec->m_specialEffect[0], rec->m_specialEffect[1], rec->m_specialEffect[2]}) {
+            const SpellVisualEffectNameRec* effect = id > 0 && s_ready.size() < MOST_READY && !s_ready.count(id) ? g_spellVisualEffectNameDB.GetRecord(id) : nullptr;
+
+            if (effect && effect->m_fileName && *effect->m_fileName) {
+                s_ready[id] = Scene()->CreateModel(effect->m_fileName, 0);
+            }
+        }
+    }
+}
+
+void CharacterFightScene::Forget() {
+    for (const auto& one : s_ready) {
+        if (one.second) {
+            one.second->Release();
+        }
+    }
+
+    s_ready.clear();
+}
+
 bool CharacterFightScene::Prolong(CM2Model* on, int32_t key, float seconds) {
     bool there = false;
 
@@ -324,10 +360,15 @@ const char* CharacterFightScene::Trail(const CM2Model* on) {
 
 void CharacterFightScene::Idle(float elapsed) {
     for (size_t i = s_lights.size(); i-- > 0;) {
-        // It lasts as long as it should from when it is there.
-        if (s_lights[i].waits < LONGEST_LOAD && !s_lights[i].model->IsLoaded(0, 0)) {
-            s_lights[i].waits += elapsed;
-            continue;
+        // It begins when it is there: the frost of a Frost Nova is thrown out in the first half second.
+        if (!s_lights[i].begun) {
+            if (s_lights[i].model->IsLoaded(0, 0)) {
+                s_lights[i].begun = true;
+                Animate(s_lights[i].model, ANIM_BEGIN);
+            } else if (s_lights[i].waits < LONGEST_LOAD) {
+                s_lights[i].waits += elapsed;
+                continue;
+            }
         }
 
         s_lights[i].left -= elapsed;

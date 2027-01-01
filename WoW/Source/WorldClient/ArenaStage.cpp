@@ -1675,6 +1675,7 @@ void Empty() {
         CharacterFightScene::Remove(missile.thing);
     }
     s_missiles.clear();
+    CharacterFightScene::Forget();
     for (auto& one : s_actors) {
         if (one) {
             Undress(*one);
@@ -1837,12 +1838,19 @@ void Move(const char* text, uint32_t now) {
 }
 
 void Do(const char* text) {
+    if (!s_scene) {
+        return;
+    }
+    OnStage on;
     for (; *text; text += *text == ';') {
         Deed deed = { s_told + kBehind, *text, 0, 0, 0, 0 };
         if (text[1] == ',') {
             const int read = sscanf(text + 2, "%u,%d,%d,%d", &deed.n, &deed.a, &deed.b, &deed.c);
             if (read > 0 && s_deeds.size() < 4000) {
                 s_deeds.push_back(deed);
+                if (strchr("chga", deed.what)) {
+                    CharacterFightScene::Ready(deed.a);     // it is shown only in half a second
+                }
             }
         }
         text += strcspn(text, ";");
