@@ -14,6 +14,7 @@
 #include <new>
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/GxMonitor.h"
+#include "Engine/Source/Gx/GxScaling.h"
 #include "Engine/Source/Storm/H/storm.h"
 
 #include "native/Perf.hpp"
@@ -203,16 +204,6 @@ int32_t CGxDeviceVulkan::ICreateWindow(CGxFormat& format) {
         }
     }
 
-    RECT clientRect;
-    clientRect.right = format.m_size.x;
-    clientRect.left = 0;
-    clientRect.top = 0;
-    clientRect.bottom = format.m_size.y;
-    AdjustWindowRectEx(&clientRect, style, FALSE, 0);
-
-    CGxDevice::s_clientAdjust.x = clientRect.right - format.m_size.x - clientRect.left;
-    CGxDevice::s_clientAdjust.y = clientRect.bottom - format.m_size.y - clientRect.top;
-
     // Centurion: the monitor the player chose (gxMonitor), the primary one by default.
     GxMonitor::Info monitor;
     GxMonitor::Area screen = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
@@ -220,6 +211,16 @@ int32_t CGxDeviceVulkan::ICreateWindow(CGxFormat& format) {
     if (GxMonitor::Get(GxMonitor::SELECTED, monitor)) {
         screen = monitor.monitor;
     }
+
+    RECT clientRect;
+    clientRect.right = format.m_size.x;
+    clientRect.left = 0;
+    clientRect.top = 0;
+    clientRect.bottom = format.m_size.y;
+    GxScaling::AddFrame(&clientRect, style, screen.left, screen.top);
+
+    CGxDevice::s_clientAdjust.x = clientRect.right - format.m_size.x - clientRect.left;
+    CGxDevice::s_clientAdjust.y = clientRect.bottom - format.m_size.y - clientRect.top;
 
     if (format.m_window) {
         if (format.m_maximize == 1) {
