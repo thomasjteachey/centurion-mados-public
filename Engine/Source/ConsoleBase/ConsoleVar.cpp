@@ -833,6 +833,19 @@ int32_t CVar::LogAll(char* buffer, uint32_t size, uint32_t category, uint32_t ex
     return CVar::IterateForArchive(category, excludeFlags, CVar::LogCvar, &log);
 }
 
+// Centurion: the console command made by CVar::Register keeps a pointer to the setting's own name. Left behind when the
+// setting is deleted, it makes the next login compare names with freed memory, which crashes once that memory is gone.
+// A command of the same name that is not the setting's own stays.
+static CVar* DeleteWithCommand(CVar* var) {
+    CONSOLECOMMAND* command = g_consoleCommandHash.Ptr(var->m_key.m_str);
+
+    if (command && command->m_key.m_str == var->m_key.m_str) {
+        g_consoleCommandHash.Delete(command);
+    }
+
+    return s_registeredCVars.DeleteNode(var);
+}
+
 // VERIFY: da3d65c9 manual
 // OFFSET: 0x00767350
 void CVar::DeleteCharacterCVars() {
@@ -840,7 +853,7 @@ void CVar::DeleteCharacterCVars() {
 
     while (var) {
         if ((var->m_flags & 0x1) && (var->m_flags & 0x30) == 0x20) {
-            var = s_registeredCVars.DeleteNode(var);
+            var = DeleteWithCommand(var);
         } else {
             var = s_registeredCVars.Next(var);
         }
@@ -854,7 +867,7 @@ void CVar::DeleteAccountCVars() {
 
     while (var) {
         if ((var->m_flags & 0x1) && (var->m_flags & 0x30) == 0x10) {
-            var = s_registeredCVars.DeleteNode(var);
+            var = DeleteWithCommand(var);
         } else {
             var = s_registeredCVars.Next(var);
         }
