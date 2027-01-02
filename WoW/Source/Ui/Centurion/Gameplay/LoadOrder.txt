@@ -50,6 +50,7 @@ Realm/Modules/CENTURION_BotMap.lua
 Realm/Modules/CENTURION_BountyBoard.lua
 Realm/Modules/CENTURION_PetGarden.lua
 Realm/Modules/CENTURION_PetGardenGames.lua
+Realm/Modules/CENTURION_PetGardenControl.lua
 Realm/Modules/CENTURION_ClassBoot_Profiles.lua
 Realm/Modules/CENTURION_ClassBoot.lua
 Realm/Modules/CENTURION_DefaultOptions.lua
