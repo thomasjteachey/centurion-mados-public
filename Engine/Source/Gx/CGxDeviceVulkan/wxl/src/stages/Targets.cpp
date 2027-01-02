@@ -18,6 +18,7 @@
 #include "stages/Targets.hpp"
 
 #include "stages/Gpu.hpp"
+#include "vulkan/Hdr.hpp"
 
 #include "wxl/Script.hpp"
 
@@ -35,21 +36,22 @@ namespace
     };
     Working g;
 
-    bool Fits(VkExtent2D extent)
+    bool Fits(VkExtent2D extent, VkFormat format)
     {
-        return g.img.img.image != VK_NULL_HANDLE && g.img.extent.width == extent.width && g.img.extent.height == extent.height;
+        return g.img.img.image != VK_NULL_HANDLE && g.img.img.format == format && g.img.extent.width == extent.width && g.img.extent.height == extent.height;
     }
 }
 
 namespace wxlvk::stages::targets
 {
-    bool Get(VkExtent2D extent, VkCommandBuffer cmd, uint64_t serial, Image& out)
+    bool Get(VkExtent2D extent, bool wide, VkCommandBuffer cmd, uint64_t serial, Image& out)
     {
         if (!gpu::Api()) return false;
-        if (!Fits(extent))
+        const VkFormat format = wide ? wxlvk::vk::hdr::kWorldFormat : kFormat;
+        if (!Fits(extent, format))
         {
             gpu::RetireImage(g.img, g.lastUsed);
-            if (!gpu::MakeImage(kFormat, extent, kUsage, g.img)) return false;
+            if (!gpu::MakeImage(format, extent, kUsage, g.img)) return false;
             gpu::Layout(cmd, g.img.img.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             wxl::ScriptMgr::Log(WXL_LOG_DEBUG, "stages: the working image is %ux%u", extent.width, extent.height);
         }

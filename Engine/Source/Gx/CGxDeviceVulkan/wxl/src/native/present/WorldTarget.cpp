@@ -46,6 +46,7 @@ namespace wxlvk::native::present::detail
             std::swap(s.depthSavedBlock, w.depthSavedBlock);
             std::swap(s.depthSavedLayout, w.depthSavedLayout);
             std::swap(s.extent, w.extent);
+            std::swap(s.colourFormat, w.colourFormat);
             for (uint32_t i = 0; i < kGBufferAttachments; ++i)
             {
                 std::swap(s.gbufImage[i], w.gbufImage[i]);
@@ -95,6 +96,8 @@ namespace wxlvk::native::present::detail
             Release(w.motion, serial, now);
             Release(w.objectMotion,serial,now);w.motionReady=false;w.motionRefused=false;
             Release(w.output, serial, now);
+            Release(w.compressed, serial, now);
+            Release(w.shown, serial, now);
             w.colourLayout = w.depthLayout = w.gbufLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             w.gbufDrawn  = false;
             w.gbufSerial = 0;
@@ -113,17 +116,23 @@ namespace wxlvk::native::present::detail
         }
 
         /// The world set at `render` with the FSR output at `native`. False: nothing left made (logged by MakeRaw).
-        bool EnsureSet(VkExtent2D render, VkExtent2D native)
+        /// Centurion: `wide` the 16-bit float world, `upscale` with what an upscaler reads and writes; the float world
+        /// alone needs neither its inputs nor its output.
+        bool EnsureSet(VkExtent2D render, VkExtent2D native, bool wide, bool upscale)
         {
             WorldSet& w = s.world;
+            const VkFormat format = wide ? wxlvk::vk::hdr::kWorldFormat : context::HdrOutput() ? VK_FORMAT_R8G8B8A8_UNORM : s.colourFormat;
+            const VkFormat shown  = context::HdrOutput() ? wxlvk::vk::hdr::kWorldFormat : VK_FORMAT_R8G8B8A8_UNORM;
+            const VkExtent2D made = wide ? w.shown.extent : w.output.extent;
             const bool same = w.colour != VK_NULL_HANDLE && w.extent.width == render.width && w.extent.height == render.height
-                              && w.output.extent.width == native.width && w.output.extent.height == native.height;
+                              && made.width == native.width && made.height == native.height && w.colourFormat == format
+                              && (!wide || w.shown.format == shown) && (!upscale || w.output.image != VK_NULL_HANDLE);
             if (same) return true;
             // Earlier frames in flight may still read the old set: retired by the open frame's serial.
             ReleaseAll(s.serial, false);
             WorldImage colour, depth;
             const bool ok =
-                Make(colour, s.colourFormat, render,
+                Make(colour, format, render,
                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                          VK_IMAGE_USAGE_SAMPLED_BIT,
                      "FSR world colour")
@@ -131,14 +140,21 @@ namespace wxlvk::native::present::detail
                 && Make(depth, s.depthFormat, render, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                                                          | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                         "FSR world depth")
-                && Make(w.fsrDepth, VK_FORMAT_R32_SFLOAT, render, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        "FSR normalized depth")
-                && Make(w.motion, VK_FORMAT_R16G16_SFLOAT, render, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        "FSR motion vectors")
-                && Make(w.output, VK_FORMAT_R8G8B8A8_UNORM, native,
-                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-                            | VK_IMAGE_USAGE_TRANSFER_DST_BIT,   // Centurion: WorldTargetTestLoad writes it
-                        "FSR output");
+                && (!upscale
+                    || (Make(w.fsrDepth, VK_FORMAT_R32_SFLOAT, render, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                             "FSR normalized depth")
+                        && Make(w.motion, VK_FORMAT_R16G16_SFLOAT, render, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                "FSR motion vectors")
+                        && Make(w.output, wide ? wxlvk::vk::hdr::kWorldFormat : VK_FORMAT_R8G8B8A8_UNORM, native,
+                                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                                    | VK_IMAGE_USAGE_TRANSFER_DST_BIT,   // Centurion: WorldTargetTestLoad writes it
+                                "FSR output")
+                        && (!wide
+                            || Make(w.compressed, wxlvk::vk::hdr::kWorldFormat, render, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                    "compressed float world"))))
+                && (!wide
+                    || Make(w.shown, shown, native,
+                            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "tone mapped world"));
             w.colour = colour.image;
             w.colourView = colour.view;
             w.colourBlock = colour.block;
@@ -147,6 +163,7 @@ namespace wxlvk::native::present::detail
             w.depthBlock = depth.block;
             w.depthExtent = render;   // Claude FSRFIX1
             w.extent = render;
+            w.colourFormat = format;
             if (!ok)
             {
                 // Nothing of a half-made set was used: destroyed at once.
@@ -154,7 +171,7 @@ namespace wxlvk::native::present::detail
                 return false;
             }
             wxl::ScriptMgr::Log(WXL_LOG_INFO, "native: frame: FSR world target %ux%u (%s, depth %s) for a %ux%u back buffer",
-                                render.width, render.height, wxlvk::vk::FormatName(s.colourFormat),
+                                render.width, render.height, wxlvk::vk::FormatName(format),
                                 wxlvk::vk::FormatName(s.depthFormat), native.width, native.height);
             return true;
         }
@@ -248,7 +265,7 @@ using namespace wxlvk::native::present::detail;
 
 namespace wxlvk::native::present
 {
-    bool WorldTargetBegin(VkExtent2D render, bool objectMotion)
+    bool WorldTargetBegin(VkExtent2D render, bool objectMotion, bool upscale)
     {
         if (wxlvk::recordthread::Async()) { wxlvk::recordthread::DrainTag("cible monde (FSR)"); wxlvk::recordthread::Drain(); }   // HD MT2: the record thread idle first
         WorldSet& w = s.world;
@@ -256,7 +273,17 @@ namespace wxlvk::native::present
         if (!BackBufferReadable() || !s.depthSampled || s.depthImage == VK_NULL_HANDLE) return false;
         const VkExtent2D native = s.extent;
         if (render.width > native.width || render.height > native.height) return false;
-        if (!EnsureSet(render, native)) return false;
+        // Centurion: the 16-bit float world when it is wanted and its tone mapping can run; without the memory for it, the
+        // 8-bit one for the rest of the session.
+        static bool wideRefused = false;
+        const bool  wide = !wideRefused && GxHdr::WorldWanted() && ToneReady();
+        if (!EnsureSet(render, native, wide, upscale))
+        {
+            if (!wide) return false;
+            wideRefused = true;
+            wxl::ScriptMgr::Log(WXL_LOG_WARN, "native: frame: the 16-bit float world could not be made; the 8-bit one for this session");
+            if (!upscale || !EnsureSet(render, native, false, upscale)) return false;
+        }
 
         VkCommandBuffer cmd = s.slots[s.fi].main;
         EndOpenPass();
@@ -369,7 +396,7 @@ namespace wxlvk::native::present
         s.backLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 
         out.cmd    = cmd;
-        out.colour = WorldImageDesc{ w.colour, w.colourView, s.colourFormat, w.extent,
+        out.colour = WorldImageDesc{ w.colour, w.colourView, w.colourFormat, w.extent,
                                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT };
         if (depthValid)
@@ -385,10 +412,50 @@ namespace wxlvk::native::present
         return true;
     }
 
+    // Centurion: what an upscaler reads of the 16-bit float world: a copy of it brought to 0..1 (Tone.cpp).
+    void WorldTargetCompress(WorldImages& in)
+    {
+        WorldSet& w = s.world;
+        if (!in.cmd || w.active || in.back != s.backImage || w.compressed.image == VK_NULL_HANDLE || w.colour == VK_NULL_HANDLE) return;
+        if (w.colourLayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            Barrier(in.cmd, w.colour, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, w.colourLayout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, false);
+        w.colourLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        WorldImage& c = w.compressed;
+        Barrier(in.cmd, c.image, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, c.layout, VK_IMAGE_LAYOUT_GENERAL, true);
+        c.layout = VK_IMAGE_LAYOUT_GENERAL;
+        if (!RecordTone(in.cmd, Tone::Compress, w.colourView, false, c)) return;
+        Barrier(in.cmd, c.image, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, c.layout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, false);
+        c.layout  = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        in.colour = WorldImageDesc{ c.image, c.view, c.format, c.extent, c.usage };
+    }
+
     void WorldTargetBlit(const WorldImages& in, bool fromOutput, VkImageLayout outputLayout)
     {
         WorldSet& w = s.world;
         if (!in.cmd || w.active || in.back != s.backImage) return;
+        if (w.shown.image != VK_NULL_HANDLE)
+        {
+            // Centurion: the 16-bit float world goes through the tone mapping, the upscaler's picture of it too.
+            VkImage        source = fromOutput ? w.output.image : w.colour;
+            VkImageView    view   = fromOutput ? w.output.view : w.colourView;
+            VkImageLayout& held   = fromOutput ? w.output.layout : w.colourLayout;
+            if (fromOutput) held = outputLayout;
+            if (source == VK_NULL_HANDLE) return;
+            if (held != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                Barrier(in.cmd, source, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, held, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, false);
+            held = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            WorldImage& shown = w.shown;
+            Barrier(in.cmd, shown.image, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, shown.layout, VK_IMAGE_LAYOUT_GENERAL, true);
+            shown.layout = VK_IMAGE_LAYOUT_GENERAL;
+            RecordTone(in.cmd, Tone::Show, view, fromOutput, shown);
+            Barrier(in.cmd, shown.image, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, shown.layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, false);
+            shown.layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            if (s.backLayout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                Barrier(in.cmd, s.backImage, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, s.backLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, false);
+            s.backLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            Blit(in.cmd, shown.image, shown.extent, s.backImage, s.extent);
+            return;
+        }
         VkImage       from   = fromOutput ? w.output.image : w.colour;
         VkExtent2D    extent = fromOutput ? w.output.extent : w.extent;
         VkImageLayout& layout = fromOutput ? w.output.layout : w.colourLayout;
@@ -468,13 +535,13 @@ namespace wxlvk::native::present
 
     bool PresentCopiesBackBuffer()
     {
-        return !s.gamma && s.ownBack && s.extent.width == s.swapExtent.width && s.extent.height == s.swapExtent.height;
+        return !s.gamma && s.ownBack && !context::HdrOutput() && s.extent.width == s.swapExtent.width && s.extent.height == s.swapExtent.height;
     }
 
     void WorldTargetDrop()
     {
         WorldTargetAbortInternal();
-        if (s.world.colour == VK_NULL_HANDLE && s.world.output.image == VK_NULL_HANDLE) return;
+        if (s.world.colour == VK_NULL_HANDLE && s.world.output.image == VK_NULL_HANDLE) return;   // the tone mapped image goes with the colour
         ReleaseAll(s.open ? s.serial : s.submitted, false);
         wxl::ScriptMgr::Log(WXL_LOG_INFO, "native: frame: FSR world target released");
     }

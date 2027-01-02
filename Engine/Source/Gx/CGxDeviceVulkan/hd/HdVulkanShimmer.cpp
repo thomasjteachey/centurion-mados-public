@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
+#include "Engine/Source/Gx/GxHdr.h"
 #include "Engine/Source/Gx/Types.h"
 #include "Engine/Source/Services/HdParticles.h"
 #include "native/Present.hpp"
@@ -86,7 +87,7 @@ bool Reserve(uint32_t width, uint32_t height, uint64_t serial) {
     WXL_VkImageInfo views[2] = {};
 
     for (uint32_t i = 0; i < 2; i++) {
-        const WXL_VkImageDesc desc{i ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM, i ? width / 2 + 1 : width, i ? height / 2 + 1 : height, 1,
+        const WXL_VkImageDesc desc{i || GxHdr::WorldWanted() ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM, i ? width / 2 + 1 : width, i ? height / 2 + 1 : height, 1,
                                    VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT};
         images[i] = s_api->CreateImage(&desc, &views[i]);
     }
@@ -179,7 +180,7 @@ void Between(VkCommandBuffer cmd) {
 
 void Record(const WXL_VkStageContext& ctx) {
     if (ctx.structSize < sizeof(ctx) || !ctx.cmd || !ctx.colorView || !ctx.scene || !ctx.sceneValid || ctx.frameSlot >= s_device.frameSlots ||
-        ctx.colorFormat != VK_FORMAT_R8G8B8A8_UNORM || ctx.colorLayout != VK_IMAGE_LAYOUT_GENERAL || ctx.viewport.maxDepth <= ctx.viewport.minDepth) {
+        (ctx.colorFormat != VK_FORMAT_R8G8B8A8_UNORM && ctx.colorFormat != VK_FORMAT_R16G16B16A16_SFLOAT) || ctx.colorLayout != VK_IMAGE_LAYOUT_GENERAL || ctx.viewport.maxDepth <= ctx.viewport.minDepth) {
         return;
     }
 

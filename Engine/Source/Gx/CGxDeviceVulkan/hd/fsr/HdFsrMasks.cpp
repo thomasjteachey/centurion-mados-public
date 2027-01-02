@@ -86,7 +86,7 @@ bool Effect::Init(const WXL_VkRenderApi*api){
 bool Effect::Resize(VkExtent2D extent,VkFormat format){
  auto*s=state_;if(!s)return false;
  // The source image is the LDR main world target; reject sRGB/HDR until its colour-space contract is ported.
- if(!extent.width||!extent.height||extent.width>16384||extent.height>16384||(format!=VK_FORMAT_R8G8B8A8_UNORM&&format!=VK_FORMAT_B8G8R8A8_UNORM))return s->Reject("R1 unsupported size/colour format");
+ if(!extent.width||!extent.height||extent.width>16384||extent.height>16384||(format!=VK_FORMAT_R8G8B8A8_UNORM&&format!=VK_FORMAT_B8G8R8A8_UNORM&&format!=VK_FORMAT_R16G16B16A16_SFLOAT))return s->Reject("R1 unsupported size/colour format");
  if(s->snapshot.handle&&s->extent.width==extent.width&&s->extent.height==extent.height&&s->format==format)return true;
  s->sequence.Fail();s->finished=0;s->Drop(s->snapshot);s->Drop(s->reactive);s->Drop(s->composition);s->extent=extent;s->format=format;
  auto properties=reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(s->device.getInstanceProcAddr(s->device.instance,"vkGetPhysicalDeviceFormatProperties"));VkFormatProperties props{};properties(s->device.physicalDevice,format,&props);
@@ -125,7 +125,7 @@ bool Effect::Finish(const Frame&f,Image&reactive,Image&composition){
 }
 bool Effect::Debug(const Frame&f,const Image&output,uint32_t view){
  auto*s=state_;if(!s)return false;
- if(!s->FrameValid(f)||s->finished!=f.serial||(view!=2&&view!=3)||!output.image||!output.view||output.format!=VK_FORMAT_R8G8B8A8_UNORM||!output.extent.width||!output.extent.height||output.extent.width>16384||output.extent.height>16384||output.image==s->snapshot.image.image||output.image==s->reactive.image.image||output.image==s->composition.image.image)return s->Reject("R1 debug unavailable");
+ if(!s->FrameValid(f)||s->finished!=f.serial||(view!=2&&view!=3)||!output.image||!output.view||(output.format!=VK_FORMAT_R8G8B8A8_UNORM&&output.format!=VK_FORMAT_R16G16B16A16_SFLOAT)||!output.extent.width||!output.extent.height||output.extent.width>16384||output.extent.height>16384||output.image==s->snapshot.image.image||output.image==s->reactive.image.image||output.image==s->composition.image.image)return s->Reject("R1 debug unavailable");
  if(s->slots[f.slot].serial[2]>f.completed)return s->Reject("R1 debug descriptor slot pending");
  // Earlier SDK consumers and earlier blit reads of output precede this diagnostic write.
  VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};barrier.srcAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;barrier.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;

@@ -31,6 +31,7 @@ namespace {
 
     struct Resources {
         gpu::OwnedImage image;          // the frame as it was: a pixel is made from others than itself
+        VkFormat format = VK_FORMAT_UNDEFINED;  // its format, the frame's
         uint64_t lastUsed = 0;
         VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -72,11 +73,12 @@ namespace {
 
     // The frame into the image the shader reads.
     bool Keep(const WXL_VkStageContext& ctx) {
-        if (s.image.img.image && (s.image.extent.width != ctx.extent.width || s.image.extent.height != ctx.extent.height)) {
+        if (s.image.img.image && (s.format != ctx.colorFormat || s.image.extent.width != ctx.extent.width || s.image.extent.height != ctx.extent.height)) {
             gpu::RetireImage(s.image, s.lastUsed);
             s.image = {};
         }
         if (!s.image.img.image && !gpu::MakeImage(ctx.colorFormat, ctx.extent, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, s.image)) return false;
+        s.format = ctx.colorFormat;
 
         Transition(ctx.cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);

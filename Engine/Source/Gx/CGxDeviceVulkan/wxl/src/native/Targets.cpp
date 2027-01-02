@@ -21,6 +21,7 @@
 #include "native/Engine.hpp"
 #include "native/Present.hpp"
 #include "vulkan/Context.hpp"
+#include "vulkan/Hdr.hpp"
 #include "vulkan/Memory.hpp"
 #include "vulkan/Texture.hpp"
 #include "vulkan/Vk.hpp"
@@ -229,6 +230,30 @@ namespace
     }
 
     int32_t Clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+    /// Centurion: a row of an HDR picture's 16-bit float back buffer as 8-bit BGRA, for a screenshot: what is brighter
+    /// than white rolls off as on a plain monitor (HdTone.comp, Sdr).
+    void HalfRow(const uint16_t* in, uint8_t* out, uint32_t count)
+    {
+        const auto half = [](uint16_t h) {
+            const int   e = (h >> 10) & 31;
+            const float m = static_cast<float>(h & 1023);
+            if (h & 0x8000u || e == 31) return 0.0f;   // never negative, never a NaN
+            return e ? std::ldexp(1024.0f + m, e - 25) : std::ldexp(m, -24);
+        };
+        for (uint32_t x = 0; x < count; ++x, in += 4, out += 4)
+        {
+            float c[3] = { half(in[0]), half(in[1]), half(in[2]) };
+            const float top = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+            if (top > 1.0f)
+            {
+                // White stays white here: the interface is part of this picture.
+                for (float& v : c) v /= top;
+            }
+            for (int i = 0; i < 3; ++i) out[2 - i] = static_cast<uint8_t>(c[i] * 255.0f + 0.5f);
+            out[3] = 255;
+        }
+    }
 
     uint32_t LevelSide(uint32_t side, uint32_t level)
     {
@@ -698,7 +723,8 @@ namespace wxlvk::native::impl
                 // From the surface's top-left corner, the rect origin not applied (observed of D3D).
                 const uint32_t cw = static_cast<uint32_t>(w) < extent.width ? static_cast<uint32_t>(w) : extent.width;
                 const uint32_t ch = static_cast<uint32_t>(h) < extent.height ? static_cast<uint32_t>(h) : extent.height;
-                const VkDeviceSize bytes = static_cast<VkDeviceSize>(cw) * ch * 4u;
+                const bool     wide = format == wxlvk::vk::hdr::kWorldFormat;   // Centurion: an HDR picture
+                const VkDeviceSize bytes = static_cast<VkDeviceSize>(cw) * ch * (wide ? 8u : 4u);
                 if (bytes && g_readback.size < bytes)
                 {
                     // Only ever read after a flush and a wait, so nothing in flight names it.
@@ -724,6 +750,11 @@ namespace wxlvk::native::impl
                         for (uint32_t y = 0; y < ch; ++y)
                         {
                             uint8_t*       row = data + static_cast<size_t>(y) * static_cast<size_t>(w) * 4u;
+                            if (wide)
+                            {
+                                HalfRow(reinterpret_cast<const uint16_t*>(src + static_cast<size_t>(y) * cw * 8u), row, cw);
+                                continue;
+                            }
                             const uint8_t* in  = src + static_cast<size_t>(y) * cw * 4u;
                             std::memcpy(row, in, static_cast<size_t>(cw) * 4u);
                             if (rgba)

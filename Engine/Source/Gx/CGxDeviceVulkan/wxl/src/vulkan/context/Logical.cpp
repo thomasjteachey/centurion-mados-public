@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/context/Internal.hpp"
+#include "vulkan/Hdr.hpp"
 #ifdef WOWDECOMP_DLSS
 #include "../../../../hd/dlss/HdDlssVk.h"
 #endif
@@ -186,6 +187,10 @@ namespace wxlvk::vk::context::detail
             // feature the device makes no G-buffer (native/present/Images.cpp) and every pipeline keeps
             // one blend state for all its attachments.
             features.independentBlend = have.independentBlend;
+            // Centurion (Hdr.hpp): the compute effects work on a 16-bit float frame through images without a format.
+            features.shaderStorageImageReadWithoutFormat  = have.shaderStorageImageReadWithoutFormat;
+            features.shaderStorageImageWriteWithoutFormat = have.shaderStorageImageWriteWithoutFormat;
+            wxlvk::vk::hdr::SetAnyFormat(have.shaderStorageImageReadWithoutFormat && have.shaderStorageImageWriteWithoutFormat);
             g.independentBlend        = have.independentBlend == VK_TRUE;
             if (!g.bc)
                 wxl::ScriptMgr::Log(WXL_LOG_WARN,
@@ -291,6 +296,8 @@ namespace wxlvk::vk::context::detail
             g.device = nullptr;
             return false;
         }
+        wxlvk::vk::hdr::Install(g.dapi);
+        wxlvk::vk::hdr::SetDeviceProc(g.iapi.GetDeviceProcAddr);
 
         g.dapi.GetDeviceQueue(g.device, g.graphicsFamily, 0, &g.graphicsQueue);
         g.dapi.GetDeviceQueue(g.device, g.presentFamily, 0, &g.presentQueue);

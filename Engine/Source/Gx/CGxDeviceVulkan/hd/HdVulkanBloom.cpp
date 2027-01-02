@@ -122,7 +122,7 @@ bool Effect::Resize(uint32_t w,uint32_t h){
 bool Effect::Record(const WXL_VkStageContext& ctx,const Settings& settings){
     auto*s=state_;if(!s)return false;
     if(ctx.structSize<sizeof ctx || ctx.point!=Point || !ctx.cmd || !ctx.colorView || !ctx.serial || !s->width || !s->height || ctx.frameSlots!=s->device.frameSlots || ctx.frameSlot>=s->device.frameSlots ||
-       ctx.extent.width!=s->width || ctx.extent.height!=s->height || ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM || ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL){s->error="bloom frame/extent unavailable";return false;}
+       ctx.extent.width!=s->width || ctx.extent.height!=s->height || (ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM&&ctx.colorFormat!=VK_FORMAT_R16G16B16A16_SFLOAT) || ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL){s->error="bloom frame/extent unavailable";return false;}
     auto&slot=s->slots[ctx.frameSlot];if(slot.serial==ctx.serial || slot.serial>ctx.completedSerial){s->error="bloom slot in flight/duplicate";return false;}
     if(!std::isfinite(settings.threshold)||!std::isfinite(settings.strength)||!std::isfinite(settings.rayStrength)){s->error="bloom non-finite settings";return false;}
     Settings config=settings;config.threshold=Sat(config.threshold);config.strength=std::clamp(config.strength,0.0f,5.0f);config.rayStrength=std::clamp(config.rayStrength,0.0f,5.0f);config.debug=std::clamp(config.debug,0,3);

@@ -29,6 +29,8 @@
 // for with framebuffer compression on every draw of the frame). The back buffer's bytes are copied in
 // as they are (a BGRA back buffer and this format are copy-compatible); Io::swapRB says which channel is
 // which.
+//
+// Centurion: with the 16-bit float world the working image is RGBA16F (`wide`), which Vulkan 1.0 makes as mandatory.
 namespace wxlvk::stages::targets
 {
     /// The working image's format.
@@ -44,7 +46,7 @@ namespace wxlvk::stages::targets
      * @param Image& out : receives it
      * @return bool ok : false when no memory could be had (logged by the allocator)
      */
-    bool Get(VkExtent2D extent, VkCommandBuffer cmd, uint64_t serial, Image& out);
+    bool Get(VkExtent2D extent, bool wide, VkCommandBuffer cmd, uint64_t serial, Image& out);
 
     /// Retires the working image once the frame `lastUsed` has completed (no stage needs it now).
     void Release(uint64_t lastUsed);

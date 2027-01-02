@@ -1,4 +1,5 @@
 #include "CataOptimRenderer.h"
+#include "vulkan/Hdr.hpp"
 #include <cstdio>
 #include <vector>
 #include <limits>
@@ -135,6 +136,10 @@ Handle Renderer::WarmProgram(const ProgramDesc&d){
  VkShaderModule modules[2]{};VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};sm.codeSize=d.vertex.bytes;sm.pCode=d.vertex.words;
  if(p.CreateShaderModule(p.info.device,&sm,nullptr,&modules[0])!=VK_SUCCESS){p.DeleteProgram(program);Fail("vertex module failed");return {};}
  sm.codeSize=d.fragment.bytes;sm.pCode=d.fragment.words;
+ // Claude HDR: an 8-bit target cut the colour to 0..1; a float one does not, so the shader does (harmless on 8 bits).
+ std::vector<uint32_t> cut;
+ if(d.colorAttachments&&d.colors){cut.assign(d.fragment.words,d.fragment.words+d.fragment.bytes/4);
+  if(wxlvk::vk::hdr::ClampColour(cut,wxlvk::vk::hdr::CutFor(wxlvk::vk::hdr::kWorldFormat,d.colors[0]))){sm.codeSize=cut.size()*4;sm.pCode=cut.data();}}
  if(p.CreateShaderModule(p.info.device,&sm,nullptr,&modules[1])!=VK_SUCCESS){p.DestroyShaderModule(p.info.device,modules[0],nullptr);p.DeleteProgram(program);Fail("fragment module failed");return {};}
  VkPipelineShaderStageCreateInfo stages[2]{};for(uint32_t i=0;i<2;++i){stages[i].sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;stages[i].stage=i?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;stages[i].module=modules[i];stages[i].pName="main";}
  VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};vi.vertexBindingDescriptionCount=bc;vi.pVertexBindingDescriptions=bindings;vi.vertexAttributeDescriptionCount=ac;vi.pVertexAttributeDescriptions=attrs;

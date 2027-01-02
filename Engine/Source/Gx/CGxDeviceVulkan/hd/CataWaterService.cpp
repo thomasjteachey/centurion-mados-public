@@ -172,7 +172,7 @@ bool DebugView::Initialize(const WXL_VkRenderApi* api, SceneCapture* capture, co
 
 void DebugView::Record(const WXL_VkStageContext& ctx) {
     if (!mode_ || ctx.structSize < sizeof ctx || ctx.frameSlot >= sets_.size() || !ctx.cmd || !ctx.colorView ||
-        ctx.colorFormat != VK_FORMAT_R8G8B8A8_UNORM || ctx.extent.width < 64 || ctx.extent.height < 64) {
+        (ctx.colorFormat != VK_FORMAT_R8G8B8A8_UNORM && ctx.colorFormat != VK_FORMAT_R16G16B16A16_SFLOAT) || ctx.extent.width < 64 || ctx.extent.height < 64) {
         return;
     }
     const SceneCapture::Snapshot* snap = capture_->Get(ctx.serial, ctx.extent);

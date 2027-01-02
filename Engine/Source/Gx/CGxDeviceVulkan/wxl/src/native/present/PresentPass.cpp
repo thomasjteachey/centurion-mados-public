@@ -46,6 +46,7 @@ namespace wxlvk::native::present::detail
         const loader::Device& d = *s.dapi;
         VkResult r = VK_SUCCESS;
 
+        // Centurion: an HDR picture has a pixel shader of its own; its formats are never the plain picture's.
         if (s.ppPass != VK_NULL_HANDLE && s.ppFormat != swapFormat)
         {
             // A new swapchain format: pass and pipeline are remade (the device is idle: a rebuild).
@@ -190,7 +191,7 @@ namespace wxlvk::native::present::detail
         if (s.ppPipe == VK_NULL_HANDLE)
         {
             const VkShaderModule vs = wxlvk::vk::shaders::Get("present_vert");
-            const VkShaderModule fs = wxlvk::vk::shaders::Get("present_frag");
+            const VkShaderModule fs = wxlvk::vk::shaders::Get(context::HdrOutput() ? "hd_hdr_present" : "present_frag");
             if (vs == VK_NULL_HANDLE || fs == VK_NULL_HANDLE)
                 return PresentFail("loading shaders/present_vert.spv / present_frag.spv",
                                    VK_ERROR_INITIALIZATION_FAILED);
@@ -362,7 +363,16 @@ namespace wxlvk::native::present::detail
         d.CmdSetScissor(cmd, 0, 1, &scissor);
         d.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s.ppPipe);
         d.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s.ppLayout, 0, 1, &s.ppSet, 0, nullptr);
-        const float push[4] = { s.gamma ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
+        float push[4] = { s.gamma ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
+        if (context::HdrOutput())
+        {
+            // Hdr.frag: scRGB or HDR10, the interface's white and the brightest shown, in nits. The engine's gamma ramp
+            // describes an 8-bit monitor and has no part in it.
+            const GxHdr::Levels levels = GxHdr::CurrentLevels();
+            push[0] = GxHdr::CurrentOutput() == GxHdr::Output::Hdr10 ? 1.0f : 0.0f;
+            push[1] = levels.interfaceNits;
+            push[2] = levels.peakNits;
+        }
         d.CmdPushConstants(cmd, s.ppLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, push);
         d.CmdDraw(cmd, 3, 1, 0, 0);
         d.CmdEndRenderPass(cmd);
@@ -405,10 +415,16 @@ namespace wxlvk::native::present::detail
                 // Scaled (fullscreen at the format's resolution) or with gamma: the present pass;
                 // else, and when the pass cannot be had, the copy.
                 const bool wantPass = s.gamma || s.extent.width != s.swapExtent.width
-                                      || s.extent.height != s.swapExtent.height;
+                                      || s.extent.height != s.swapExtent.height || context::HdrOutput();
                 if (!wantPass || !RecordPresentPass(slot.main))
                 {
                     if (wantPass) ++s.stats.presentPassRefused;
+                    if (context::HdrOutput())   // Centurion: a copy is not an HDR picture: back to the plain one
+                    {
+                        GxHdr::NoteOutputFailure();
+                        s.ppFailed = false;
+                        s.rebuild  = true;
+                    }
                     RecordPresentCopy(slot.main);
                 }
             }

@@ -26,6 +26,7 @@
 #include "HdFsrValidation.h"
 #include "WoW/Source/WorldClient/HD/HdCataRenderPerf.h"
 #include "shaders/HdFsrPrep.spv.h"
+#include "Engine/Source/Gx/GxHdr.h"
 #ifdef WOWDECOMP_DLSS
 #include "../dlss/HdDlss.h"
 #include "../dlss/HdDlssSettings.h"
@@ -473,14 +474,17 @@ bool BeginDynamic() {
     present::GetGpuTimes(gt);
     const bool timed = gt.timed && gt.frameLast >= 0.0 && gt.frameSessionCount != 0;
     VkExtent2D r{};
-    if (!GxDynamicScale::FrameSize(native.width, native.height, timed ? gt.frameLast : -1.0,
-                                   timed ? gt.frameSessionCount : 0, r.width, r.height)) {
-        return false;
+    // Centurion: the 16-bit float world is never the back buffer itself, so it always has its own target.
+    const bool smaller = GxDynamicScale::FrameSize(native.width, native.height, timed ? gt.frameLast : -1.0,
+                                                   timed ? gt.frameSessionCount : 0, r.width, r.height);
+    if (!smaller) {
+        if (!GxHdr::WorldWanted()) return false;
+        r = native;
     }
     if (!Same(r, g.render) || !Same(native, g.native) || g.quality != kDynamicQuality) {
         g.havePrev = false;
-        wxl::ScriptMgr::Log(WXL_LOG_INFO, "fsr: render size %ux%u for %ux%u (Target FPS, %.0f%% of the height)", r.width, r.height,
-                            native.width, native.height, native.height ? 100.0 * r.height / native.height : 0.0);
+        wxl::ScriptMgr::Log(WXL_LOG_INFO, "fsr: render size %ux%u for %ux%u (%s, %.0f%% of the height)", r.width, r.height,
+                            native.width, native.height, smaller ? "Target FPS" : "16-bit float world", native.height ? 100.0 * r.height / native.height : 0.0);
     }
     g.render = r;
     g.native = native;
@@ -488,7 +492,8 @@ bool BeginDynamic() {
     g.on = true;
     Core* sdk = Runtime::Sdk();
     if (sdk && sdk->HasUpscale()) DropContext();
-    if (!present::WorldTargetBegin(r, false)) {
+    if (!present::WorldTargetBegin(r, false, smaller && GxDynamicScale::TestLoad() > 0)) {
+        if (!smaller) return false;
         GxDynamicScale::NoteFailure();
         wxl::ScriptMgr::Log(WXL_LOG_WARN, "fsr: Target FPS: the smaller world image could not be made, full resolution for 30 s");
         return false;
@@ -538,7 +543,7 @@ static void BeforeWorldBody() {
     };
 
     VkFormat format{};
-    VkExtent2D native{};
+    VkExtent2D native{}, masksWorld{};
     if (present::WorldTargetActive() || !present::FrameOpen() || !present::BackBufferInfo(format, native)) {
         jitter::SetFsrSample(false, 0, 0);   // no world target this frame: no FSR sample either
         return;
@@ -589,6 +594,7 @@ static void BeforeWorldBody() {
         fail("TEST impossible: cible monde non creee (voir le journal)", "TEST FG impossible: cible monde non creee (voir le journal)");
         return;
     }
+    present::BackBufferInfo(format, masksWorld); // Centurion: the world's own format, 16-bit float or not
     masksRequested=Settings::ReactiveMasks()&&(fsr||gen);
     if(masksRequested){
         if(!Same(masksSize,r)||masksFormat!=format){masksInitFailed=false;masksSize=r;masksFormat=format;}
@@ -871,6 +877,7 @@ bool AfterWorld() {
     if (!(ms > 0.01) || ms > 1000.0) ms = 16.6667;
 
     const Options o = Runtime::Requested();
+    if (fsr) present::WorldTargetCompress(im); // Centurion: an upscaler gets the 16-bit float world in 0..1
     Frame f;
     f.id = present::Serial();
     f.cmd = cmd;

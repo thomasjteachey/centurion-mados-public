@@ -294,7 +294,7 @@ bool Effect::Record(const WXL_VkStageContext& ctx,const Settings& settings,const
  auto* s=state_;if(!s||!settings.enabled)return false;
  if(ctx.structSize<offsetof(WXL_VkStageContext,jitter)||!ctx.cmd||!ctx.colorView||!ctx.depthView||!ctx.serial||
   ctx.point!=WXL_VK_POINT_AFTER_OPAQUE_WORLD||ctx.frameSlot>=s->device.frameSlots||ctx.frameSlots!=s->device.frameSlots||
-  ctx.extent.width!=s->width||ctx.extent.height!=s->height||ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM||ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL||
+  ctx.extent.width!=s->width||ctx.extent.height!=s->height||(ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM&&ctx.colorFormat!=VK_FORMAT_R16G16B16A16_SFLOAT)||ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL||
   gb.structSize<sizeof gb||!gb.valid||gb.serial!=ctx.serial||gb.shadowEndpointContract!=0x53484434||!gb.shadowLowView||!gb.shadowHighView||!gb.normalView||!gb.albedoView||
   gb.shadowEndpointFormat!=VK_FORMAT_R16G16B16A16_SFLOAT||gb.layout!=VK_IMAGE_LAYOUT_GENERAL||gb.extent.width!=s->width||gb.extent.height!=s->height||maps.serial!=ctx.serial){s->error="shadow frame/G-buffer/native maps unavailable";return false;}
  auto& slot=s->slots[ctx.frameSlot];if(slot.serial==ctx.serial||slot.serial>ctx.completedSerial){s->error="shadow slot duplicate/in flight";return false;}

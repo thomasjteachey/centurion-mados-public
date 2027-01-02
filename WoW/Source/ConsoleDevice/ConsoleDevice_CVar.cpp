@@ -9,6 +9,7 @@
 #include "Engine/Source/Gx/CGxFormat.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/GxDynamicScale.h"
+#include "Engine/Source/Gx/GxHdr.h"
 #include "Engine/Source/Gx/GxMonitor.h"
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -664,6 +665,8 @@ void RegisterGxCVars() {
 
     // Centurion (WoW Forever parity): Target FPS (useTargetFPS, targetFPS, DynamicRenderScale...).
     GxDynamicScale::RegisterCVars();
+    // Centurion: the 16-bit float world and HDR output (hdHDRWorld, hdHDR...).
+    GxHdr::RegisterCVars();
     s_cvVideoOptionsVersion = CVar::Register("videoOptionsVersion", "Video options version", 3, "0", CVVideoOptionsVersionCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvWindowResizeLock = CVar::Register("windowResizeLock", "prevent resizing in windowed mode", 1, "0", CVGxWindowResizeLockCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvFixedFunction = CVar::Register("fixedFunction", "Force fixed function rendering", 3, "0", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);

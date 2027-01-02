@@ -16,6 +16,7 @@
 
 
 #include "native/api/Internal.hpp"
+#include "vulkan/Hdr.hpp"
 #include "capture/Aside.hpp"   // Claude CPU-A
 
 namespace wxlvk::native::render::detail
@@ -104,7 +105,7 @@ namespace wxlvk::native::render::detail
         out->queueFamily         = h->graphicsFamily;
         out->frameSlots          = pipelines::kFrameSlots;
         out->getInstanceProcAddr = loader::Api().GetInstanceProcAddr;
-        out->getDeviceProcAddr   = h->iapi->GetDeviceProcAddr;
+        out->getDeviceProcAddr   = &wxlvk::vk::hdr::DeviceProc;   // Centurion: vkCreateShaderModule goes through Hdr.cpp
         out->pipelineCache       = pipelines::PipelineCache();
         return 1;
     }

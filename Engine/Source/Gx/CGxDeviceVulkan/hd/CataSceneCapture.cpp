@@ -221,7 +221,7 @@ void SceneCapture::Barrier(VkCommandBuffer cmd, const Slot& slot, bool before) {
 void SceneCapture::Record(const WXL_VkStageContext& ctx) {
     if (!enabled_ || ctx.structSize < sizeof ctx || ctx.frameSlot >= slots_.size() || ctx.frameSlots != slots_.size() ||
         ctx.point != WXL_VK_POINT_BEFORE_LIQUIDS || !ctx.serial || !ctx.sceneValid || !ctx.scene || !ctx.cmd ||
-        !ctx.colorView || !ctx.depthView || ctx.colorFormat != VK_FORMAT_R8G8B8A8_UNORM ||
+        !ctx.colorView || !ctx.depthView || (ctx.colorFormat != VK_FORMAT_R8G8B8A8_UNORM && ctx.colorFormat != VK_FORMAT_R16G16B16A16_SFLOAT) ||
         !ctx.extent.width || !ctx.extent.height || ctx.extent.width > 16384 || ctx.extent.height > 16384) {
         error_ = "capture frame inputs incomplete"; return;
     }

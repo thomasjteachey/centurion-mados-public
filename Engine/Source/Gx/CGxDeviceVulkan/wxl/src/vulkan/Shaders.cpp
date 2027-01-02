@@ -34,6 +34,8 @@
 // Claude PARTICLES
 #include "../../../hd/shaders/particles/HdParticle.vert.spv.h"
 #include "../../../hd/shaders/particles/HdParticle.frag.spv.h"
+#include "../../../hd/shaders/hdr/HdTone.comp.spv.h"
+#include "../../../hd/shaders/hdr/HdHdrPresent.frag.spv.h"
 
 namespace
 {
@@ -199,6 +201,8 @@ namespace
         size_t          size  = 0;
         if (std::strcmp(key, "hd_particle_vert") == 0)      { words = kHdParticleVert; size = sizeof kHdParticleVert; }
         else if (std::strcmp(key, "hd_particle_frag") == 0) { words = kHdParticleFrag; size = sizeof kHdParticleFrag; }
+        else if (std::strcmp(key, "hd_tone") == 0)          { words = kHdTone; size = sizeof kHdTone; }
+        else if (std::strcmp(key, "hd_hdr_present") == 0)   { words = kHdHdrPresent; size = sizeof kHdHdrPresent; }
         if (!words) return false;
         const uint8_t* first = reinterpret_cast<const uint8_t*>(words);
         out.assign(first, first + size);
@@ -212,9 +216,13 @@ namespace
      * @param string relative : the file under the extension's folder, with "shaders\\" prefixed
      * @return VkShaderModule module : VK_NULL_HANDLE on any refusal, each logged once per key
      */
-    VkShaderModule Load(const char* key, const char* relative, bool extendedTerrain = false,
-                        bool (*patch)(std::vector<uint32_t>&) = nullptr)
+    VkShaderModule Load(const char* base, const char* relative, bool extendedTerrain = false,
+                        bool (*patch)(std::vector<uint32_t>&) = nullptr,
+                        wxlvk::vk::hdr::Cut cut = wxlvk::vk::hdr::Cut::None)
     {
+        // Centurion: the same file for a float target is another module (Hdr.hpp), under a key of its own.
+        char key[kMaxName + 1];
+        std::snprintf(key, sizeof key, "%s%s", cut == wxlvk::vk::hdr::Cut::None ? "" : cut == wxlvk::vk::hdr::Cut::World ? "f8:" : "f1:", base);
         if (Entry* e = Find(key)) return e->module; // VK_NULL_HANDLE when it failed before
 
         if (s.count >= kMaxModules)
@@ -241,7 +249,7 @@ namespace
 
         std::vector<uint8_t> bytes;
         const char* why = "";
-        if (!Embedded(key, bytes) && !ReadFile(path, bytes, why))
+        if (!Embedded(base, bytes) && !ReadFile(path, bytes, why))
         {
             wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: shaders: \"%s\": %s (\"%s\")", key, why,
                                 path.c_str());
@@ -299,6 +307,8 @@ namespace
             wxl::ScriptMgr::Log(WXL_LOG_DEBUG, "vulkan: shaders: no battle wear on \"%s\", drawn clean", key);
             return VK_NULL_HANDLE;
         }
+        if (cut != wxlvk::vk::hdr::Cut::None && !wxlvk::vk::hdr::ClampColour(words, cut))
+            wxl::ScriptMgr::Log(WXL_LOG_DEBUG, "vulkan: shaders: \"%s\": no colour output to cut for a float target", key);
         VkShaderModuleCreateInfo info = {};
         info.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         info.codeSize = words.size() * sizeof(uint32_t);
@@ -361,7 +371,7 @@ namespace wxlvk::vk::shaders
         return true;
     }
 
-    VkShaderModule Get(const char* name)
+    VkShaderModule Get(const char* name, hdr::Cut cut)
     {
         if (!s.ready || !name || !*name) return VK_NULL_HANDLE;
 
@@ -377,10 +387,10 @@ namespace wxlvk::vk::shaders
 
         char relative[8 + kMaxName + 5];
         std::snprintf(relative, sizeof relative, "shaders\\%s.spv", name);
-        return Load(name, relative);
+        return Load(name, relative, false, nullptr, cut);
     }
 
-    VkShaderModule GetPath(const char* path, bool extendedTerrain)
+    VkShaderModule GetPath(const char* path, bool extendedTerrain, hdr::Cut cut)
     {
         if (!s.ready || !path || !*path) return VK_NULL_HANDLE;
 
@@ -396,19 +406,19 @@ namespace wxlvk::vk::shaders
         // manifest's spelling so a log line matches the manifest line it came from.
         char relative[8 + kMaxName + 1];
         std::snprintf(relative, sizeof relative, "shaders\\%s", path);
-        if (!extendedTerrain) return Load(path, relative);
+        if (!extendedTerrain) return Load(path, relative, false, nullptr, cut);
         if (std::strlen(path) + 5 > kMaxName) return VK_NULL_HANDLE;
         char key[kMaxName + 1];
         std::snprintf(key, sizeof key, "mcl8:%s", path);
-        return Load(key, relative, true);
+        return Load(key, relative, true, nullptr, cut);
     }
 
-    VkShaderModule GetWornPath(const char* path, bool pixel)
+    VkShaderModule GetWornPath(const char* path, bool pixel, hdr::Cut cut)
     {
         if (!s.ready || !path || !*path || std::strlen(path) + 5 > kMaxName) return VK_NULL_HANDLE;
         char relative[8 + kMaxName + 1], key[kMaxName + 1];
         std::snprintf(relative, sizeof relative, "shaders\\%s", path);
         std::snprintf(key, sizeof key, "wear:%s", path);
-        return Load(key, relative, false, pixel ? &wxlvk::vk::wear::PatchPixel : &wxlvk::vk::wear::PatchVertex);
+        return Load(key, relative, false, pixel ? &wxlvk::vk::wear::PatchPixel : &wxlvk::vk::wear::PatchVertex, cut);
     }
 }

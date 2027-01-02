@@ -267,9 +267,13 @@ namespace wxlvk::vk::pipelines::detail
         LARGE_INTEGER t0 = {}, t1 = {};
         QueryPerformanceCounter(&t0);
         uint32_t built = 0, skipped = 0;
+        // Centurion: the first session with the 16-bit float world has only the 8-bit one's keys: the same draws.
+        bool from8 = colour == VK_FORMAT_R16G16B16A16_SFLOAT;
+        for (const PersistedKey& p : g_keys) from8 = from8 && p.colour != colour;
         for (const PersistedKey& p : g_keys)
         {
-            if (p.colour != colour || p.depth != depth || (p.gbuffer != 0) != gbuffer) continue;
+            const bool kept8 = from8 && (p.colour == VK_FORMAT_B8G8R8A8_UNORM || p.colour == VK_FORMAT_R8G8B8A8_UNORM);
+            if ((p.colour != colour && !kept8) || p.depth != depth || (p.gbuffer != 0) != gbuffer) continue;
 #ifdef WOWDECOMP_FSR
             if(p.key.bones&120u)continue; // never cache a premature M2 fallback on an M1 pass
 #endif

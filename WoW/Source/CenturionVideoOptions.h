@@ -288,5 +288,107 @@ panel.default = function()
     end
 end
 OptionsFrame_AddCategory(frame, panel)
+)lua"  // two literals: the compiler takes 16 KB at most in one
+R"lua(
+-- Claude HDR: a page of its own. A brightness can only be chosen by looking at it, so these apply at once and Cancel
+-- puts them back.
+if not GetHDRStatus then return end
+local hdr = CreateFrame("Frame", "VideoOptionsHDRPanel", frame.panelContainer)
+hdr:Hide()
+hdr.name = "HDR"
+title = hdr:CreateFontString(nil, "ARTWORK", login and "OptionsFontLarge" or "GameFontNormalLarge")
+title:SetPoint("TOPLEFT", 16, -16)
+title:SetText(hdr.name)
+local about = hdr:CreateFontString(nil, "ARTWORK", login and "OptionsFontHighlightSmall" or "GameFontHighlightSmall")
+about:SetPoint("TOPLEFT", 16, -42)
+about:SetWidth(380)
+about:SetJustifyH("LEFT")
+about:SetText("Shows the sun, fire and spells brighter than white. Needs an HDR monitor with HDR turned on in the Windows display settings.")
+local status = hdr:CreateFontString(nil, "ARTWORK", login and "OptionsFontSmall" or "GameFontNormalSmall")
+status:SetPoint("TOPLEFT", 16, -84)
+status:SetWidth(380)
+status:SetJustifyH("LEFT")
+
+local before, rows = {}, {}
+local function Show() for _, row in ipairs(rows) do row:Refresh() end end
+local function AddRow(row, label, key, spec, tip)
+    local name = "VideoOptionsHDRPanel"..key
+    local slider = CreateFrame("Slider", name, hdr, "OptionsSliderTemplate")
+    rows[#rows + 1] = slider
+    slider.tooltipText = tip
+    slider:SetPoint("TOPLEFT", 18, -136 - row * 44)
+    slider:SetWidth(300)
+    slider:SetMinMaxValues(0, #spec.values - 1)
+    slider:SetValueStep(1)
+    local caption, value = _G[name.."Text"], _G[name.."High"]
+    _G[name.."Low"]:Hide()
+    caption:ClearAllPoints()
+    caption:SetPoint("BOTTOMLEFT", slider, "TOPLEFT", 0, 1)
+    caption:SetText(label)
+    value:ClearAllPoints()
+    value:SetPoint("BOTTOMRIGHT", slider, "TOPRIGHT", 0, 1)
+    value:SetTextColor(1, .82, 0)
+    slider:SetScript("OnValueChanged", function(self, pos)
+        pos = math.floor(pos + .5)
+        value:SetText(spec.text(spec.values[pos + 1]))
+        if self.loading then return end
+        if before[key] == nil then before[key] = GetCVar(key) end
+        SetCVar(key, spec.values[pos + 1])
+        VideoOptionsFrameApply:Enable()
+    end)
+    function slider:Refresh()
+        local raw, pos = Read(key), 1
+        if not raw then self:Disable() value:SetText("N/A") return end
+        for i, candidate in ipairs(spec.values) do
+            if math.abs(candidate - raw) < math.abs(spec.values[pos] - raw) then pos = i end
+        end
+        self.loading = true
+        self:SetValue(pos - 1)
+        self.loading = nil
+        value:SetText(spec.text(raw))
+    end
+end
+local function Steps(first, from, to, step)
+    local out = {first}
+    for v = from, to, step do out[#out + 1] = v end
+    return out
+end
+AddRow(0, "HDR picture", "hdHDR",
+    {values = {0, 1}, text = function(v) return v == 0 and "Off" or "On" end},
+    "On: used whenever Windows runs this monitor in HDR. Any other monitor keeps the normal picture.")
+AddRow(1, "Interface brightness", "hdHDRInterface",
+    {values = Steps(0, 80, 500, 10), text = function(v) return v == 0 and "As Windows" or v.." nits" end},
+    "How bright the white of text, buttons and windows is in HDR. As Windows follows the SDR brightness in the Windows HDR settings.")
+AddRow(2, "World brightness", "hdHDRWorldBrightness",
+    {values = {.5, .6, .7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2}, text = function(v) return math.floor(v * 100 + .5).."%" end},
+    "How bright the world is next to the interface in HDR.")
+AddRow(3, "Brightest light", "hdHDRPeak",
+    {values = Steps(0, 300, 2000, 100), text = function(v) return v == 0 and "As the monitor" or v.." nits" end},
+    "The brightest the sun and spells get in HDR. As the monitor uses what the monitor reports.")
+AddRow(4, "High precision world", "hdHDRWorld",
+    {values = {0, 1}, text = function(v) return v == 0 and "Off" or "On" end},
+    "Keeps the color in very bright light on every monitor. HDR needs it. Turn it off on a slow graphics card.")
+local wait = 0
+hdr:SetScript("OnUpdate", function(self, elapsed)
+    wait = wait - elapsed
+    if wait <= 0 then wait = .5 status:SetText((GetHDRStatus())) end
+end)
+hdr:SetScript("OnShow", function() wait = 0 end)
+hdr.refresh = Show
+hdr.okay = function() before = {} end
+hdr.cancel = function()
+    for key, value in pairs(before) do SetCVar(key, value) end
+    before = {}
+    Show()
+end
+hdr.default = function()
+    before = {}
+    for _, key in ipairs({"hdHDR", "hdHDRInterface", "hdHDRWorldBrightness", "hdHDRPeak", "hdHDRWorld"}) do
+        local value = Read(key) and GetCVarDefault(key)
+        if value then SetCVar(key, value) end
+    end
+    Show()
+end
+OptionsFrame_AddCategory(frame, hdr)
 )lua";
 }

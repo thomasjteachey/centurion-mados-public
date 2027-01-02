@@ -17,8 +17,10 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "native/present/Internal.hpp"
+#include "vulkan/Window.hpp"
 #include "capture/Aside.hpp"   // Claude CPU-A
 #ifdef WOWDECOMP_FSR
+#include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrRuntime.h"
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrPass.h" // HD: FSR frame generation (step D)
 #endif
 
@@ -588,6 +590,18 @@ namespace wxlvk::native::present
         if (wxlvk::recordthread::Enabled()) wxlvk::recordthread::EndAuditFrame();
         // Empty memory blocks go back to the driver after a few seconds (vulkan/Memory.cpp).
         memory::Tick();
+
+        // Centurion: the monitor's HDR went on or off, the window moved to another one, or the option changed.
+        if (!s.rebuild && !s.failed && s.ownBack)
+        {
+#ifdef WOWDECOMP_FSR
+            GxHdr::SetBlocked(HD::Fsr::Runtime::Generate());
+#endif
+            GxHdr::SetCapable(wxlvk::vk::hdr::AnyFormat(), wxlvk::vk::hdr::AnyFormat());
+            GxHdr::Poll(wxlvk::vk::window::Locate().hwnd);
+            const context::Handles* live = context::Get();
+            if (live && live->swapchain != VK_NULL_HANDLE && GxHdr::OutputWanted() != context::HdrOutput()) s.rebuild = true;
+        }
 
         if (s.rebuild && !s.failed)
         {

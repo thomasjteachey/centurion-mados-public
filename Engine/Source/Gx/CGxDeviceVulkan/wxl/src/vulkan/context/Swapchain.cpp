@@ -15,6 +15,10 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "vulkan/context/Internal.hpp"
+#include "Engine/Source/Gx/GxHdr.h"
+#ifdef WOWDECOMP_FSR
+#include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrRuntime.h"
+#endif
 
 namespace wxlvk::vk::context::detail
 {
@@ -70,6 +74,26 @@ namespace wxlvk::vk::context::detail
 
         why = "none of our preferred formats was offered, so the surface's first entry was taken";
         return formats[0];
+    }
+
+    /// Centurion: the format of an HDR picture, scRGB first (16-bit float, linear: nothing is lost on the way to the
+    /// compositor), then HDR10. False when the surface offers neither.
+    static bool PickHdrFormat(const std::vector<VkSurfaceFormatKHR>& formats, VkSurfaceFormatKHR& out, GxHdr::Output& kind)
+    {
+        const struct { VkSurfaceFormatKHR format; GxHdr::Output kind; } wanted[] = {
+            { { VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT }, GxHdr::Output::ScRgb },
+            { { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT }, GxHdr::Output::Hdr10 },
+            { { VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT }, GxHdr::Output::Hdr10 },
+        };
+        for (const auto& w : wanted)
+            for (const VkSurfaceFormatKHR& f : formats)
+                if (f.format == w.format.format && f.colorSpace == w.format.colorSpace)
+                {
+                    out  = f;
+                    kind = w.kind;
+                    return true;
+                }
+        return false;
     }
 
     // Vsync on: Mailbox shows the newest finished image at each refresh without blocking, and the
@@ -207,7 +231,26 @@ namespace wxlvk::vk::context::detail
         VkPresentModeKHR presentMode = PickPresentMode(g.vsync, modes, modeWhy);
 
         const char* formatWhy = "";
-        const VkSurfaceFormatKHR format = PickFormat(formats, formatWhy);
+        VkSurfaceFormatKHR format = PickFormat(formats, formatWhy);
+
+        // Centurion: an HDR picture, when the player, the monitor and the device all allow it. The frame must be a back
+        // buffer of our own (TRANSFER_DST, EnsureImageObjects), since only the present pass turns it into HDR.
+#ifdef WOWDECOMP_FSR
+        GxHdr::SetBlocked(HD::Fsr::Runtime::Generate());
+#endif
+        GxHdr::Poll(win.hwnd);
+        const VkSurfaceFormatKHR plainFormat = format;
+        GxHdr::Output            hdr = GxHdr::Output::Off;
+        if (GxHdr::OutputWanted())
+        {
+            if ((caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) && PickHdrFormat(formats, format, hdr))
+                formatWhy = "the monitor is in HDR";
+            else
+            {
+                GxHdr::NoteOutputFailure();
+                wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: HDR: the surface offers no HDR format");
+            }
+        }
 
         // --- usage, transform, alpha ---
         if ((caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0)
@@ -306,6 +349,17 @@ namespace wxlvk::vk::context::detail
                 r = g.dapi.CreateSwapchainKHR(g.device, &info, nullptr, &g.swapchain);
             }
         }
+        if (r != VK_SUCCESS && hdr != GxHdr::Output::Off)
+        {
+            wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: HDR: the swapchain was refused (%s); the plain picture instead", ResultName(r));
+            GxHdr::NoteOutputFailure();
+            hdr                  = GxHdr::Output::Off;
+            format               = plainFormat;
+            info.imageFormat     = format.format;
+            info.imageColorSpace = format.colorSpace;
+            g.swapchain          = VK_NULL_HANDLE;
+            r = g.dapi.CreateSwapchainKHR(g.device, &info, nullptr, &g.swapchain);
+        }
         if (r != VK_SUCCESS)
         {
             wxl::ScriptMgr::Log(WXL_LOG_WARN, "vulkan: vkCreateSwapchainKHR failed: %s",
@@ -320,6 +374,11 @@ namespace wxlvk::vk::context::detail
         g.dapi.GetSwapchainImagesKHR(g.device, g.swapchain, &actual, nullptr);
 
         g.surfaceFormat = format;
+        if (hdr != GxHdr::CurrentOutput())
+            wxl::ScriptMgr::Log(WXL_LOG_INFO, "vulkan: HDR picture %s (%s / %s; monitor peak %.0f nits, white %.0f nits)",
+                                hdr == GxHdr::Output::Off ? "off" : "on", FormatName(format.format), ColorSpaceName(format.colorSpace),
+                                GxHdr::CurrentDisplay().peak, GxHdr::CurrentDisplay().paperWhite);
+        GxHdr::NoteOutput(hdr);
         g.presentMode   = presentMode;
         g.extent        = extent;
         g.imageCount    = actual ? actual : imageCount;

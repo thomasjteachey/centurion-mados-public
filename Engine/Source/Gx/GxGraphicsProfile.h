@@ -57,6 +57,7 @@ inline constexpr Setting settings[] = {
     {"ffxGlow",               {"0","1","1","1","1"}},
     {"ffxDeath",              {"0","1","1","1","1"}},
     {"projectedTextures",     {"0","0","1","1","1"}},
+    {"hdHDRWorld",            {"0","1","1","1","1"}},
     {"hdCataViewDistance",    {"0","0","1","1","1"}},
     {"hdAO",                  {"0","0","1","1","1"}},
     {"hdCataWater",           {"0","0","1","1","1"}},

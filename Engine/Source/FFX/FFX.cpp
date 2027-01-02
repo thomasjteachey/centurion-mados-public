@@ -9,6 +9,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxVertexPCT.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Gx/GxHdr.h"
 #include "Engine/Source/Gxu/Gxu.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Tempest/CRect.h"
@@ -372,7 +373,14 @@ void FFX::Finish() {
 
     C2iVector sourcePos = { 0, 0 };
     C2iVector destPos = { 0, 0 };
-    GxTexCopy(TextureGetGxTex(FFX::s_full[0].m_texture, 1, nullptr), destPos, sourcePos, FFX::s_full[0].m_size, 0, 0);
+    CGxTex* copy = TextureGetGxTex(FFX::s_full[0].m_texture, 1, nullptr);
+
+    // Centurion HDR: a 16-bit float world needs a float copy, or the glow would cut it back to white.
+    if (copy && GxHdr::NoteWorldCopy(copy)) {
+        copy->m_needsCreation = 1;
+    }
+
+    GxTexCopy(copy, destPos, sourcePos, FFX::s_full[0].m_size, 0, 0);
 
     FFX::s_effect->Execute();
 

@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "vulkan/Hdr.hpp"
 #include "vulkan/Vk.hpp"
 
 // The .spv files are versioned under shaders/ and deployed beside the DLL as
@@ -51,7 +52,7 @@ namespace wxlvk::vk::shaders
      * @return VkShaderModule module : VK_NULL_HANDLE when the file is missing or invalid, when
      *         Init() has not succeeded, or when the cache of 512 names is full
      */
-    VkShaderModule Get(const char* name);
+    VkShaderModule Get(const char* name, hdr::Cut cut = hdr::Cut::None);   // Centurion: `cut`, see Hdr.hpp
 
     /**
      * The module for <module dir>/shaders/<relative>, the same cache keyed by the relative path.
@@ -65,7 +66,7 @@ namespace wxlvk::vk::shaders
      *        characters, e.g. "translated/vertex/0123...cdef.spv"
      * @return VkShaderModule module : as Get()
      */
-    VkShaderModule GetPath(const char* relative, bool extendedTerrain = false);
+    VkShaderModule GetPath(const char* relative, bool extendedTerrain = false, hdr::Cut cut = hdr::Cut::None);
 
     /**
      * Claude WEAR: the same module with battle wear in it (vulkan/BattleWear.hpp), cached beside the plain one.
@@ -74,5 +75,5 @@ namespace wxlvk::vk::shaders
      * @param bool pixel : a pixel module, else a vertex module
      * @return VkShaderModule module : VK_NULL_HANDLE also when the module is not one the patch knows
      */
-    VkShaderModule GetWornPath(const char* relative, bool pixel);
+    VkShaderModule GetWornPath(const char* relative, bool pixel, hdr::Cut cut = hdr::Cut::None);
 }

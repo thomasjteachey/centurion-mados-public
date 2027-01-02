@@ -31,7 +31,7 @@ bool MakeToken(const WXL_VkStageContext&ctx,const Light&light,Token&out){
 }
 bool Validate(const WXL_VkStageContext&ctx,const Snapshot&map,const Contribution&delta,uint32_t mode,float bias,Parameters&out,const char**reason){
     auto fail=[&](const char*r){if(reason)*reason=r;return false;};
-    if(ctx.structSize<sizeof ctx||ctx.point!=WXL_VK_POINT_AFTER_OPAQUE_WORLD||!ctx.cmd||!ctx.colorView||ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM||ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL||mode<1||mode>3)return fail("receiver: incompatible stage/colour/mode");
+    if(ctx.structSize<sizeof ctx||ctx.point!=WXL_VK_POINT_AFTER_OPAQUE_WORLD||!ctx.cmd||!ctx.colorView||(ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM&&ctx.colorFormat!=VK_FORMAT_R16G16B16A16_SFLOAT)||ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL||mode<1||mode>3)return fail("receiver: incompatible stage/colour/mode");
     if(!ctx.depthView||!ReadLayout(ctx.depthLayout)||(ctx.depthFormat!=VK_FORMAT_D32_SFLOAT&&ctx.depthFormat!=VK_FORMAT_D16_UNORM&&ctx.depthFormat!=VK_FORMAT_D24_UNORM_S8_UINT&&ctx.depthFormat!=VK_FORMAT_D32_SFLOAT_S8_UINT))return fail("receiver: readable world depth required");
     if(!map.view||!ReadLayout(map.layout)||(map.format!=VK_FORMAT_D32_SFLOAT&&map.format!=VK_FORMAT_D16_UNORM)||(map.faceSize!=128&&map.faceSize!=256&&map.faceSize!=512)||map.serial!=ctx.serial||map.key!=map.light.key)return fail("receiver: current shadow atlas required");
     if(!delta.view||delta.view==ctx.colorView||delta.view==ctx.depthView||delta.view==map.view||delta.contract!=kPackedSunLampV3||delta.format!=VK_FORMAT_R32G32B32A32_UINT||!ReadLayout(delta.layout)||delta.layout==VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)return fail("receiver: signed isolated material delta required");

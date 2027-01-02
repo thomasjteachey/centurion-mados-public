@@ -71,6 +71,9 @@ namespace wxlvk::vk::context::detail
         std::vector<const char*> extensions;
         extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
         extensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+        // Centurion: the HDR colour spaces of a surface are only named with this one.
+        if (HasExtension(available, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))
+            extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
         wxlvk::host::ExtendInstance(available, extensions);   // WXL_HOST only: the interop capabilities
         // Claude GPU0 (mesure) : WXL_VK_LABELS=1 au lancement = VK_EXT_debug_utils, pour que Nsight et VulkanProfiler
         // lisent les noms des zones de hdGpuZones. Sans la variable, rien ne change.

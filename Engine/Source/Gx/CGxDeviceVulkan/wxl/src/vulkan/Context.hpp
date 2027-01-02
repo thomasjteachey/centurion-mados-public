@@ -126,6 +126,7 @@ namespace wxlvk::vk::context
         uint32_t         presentFamily;
         VkSwapchainKHR   swapchain;
         VkFormat         format;
+        VkColorSpaceKHR  colorSpace;       ///< what the swapchain's numbers mean: sRGB, or one of the HDR ones
         VkExtent2D       extent;
         uint32_t         imageCount;
         VkImageUsageFlags swapchainUsage;  ///< what the images were created for; gates a blit
@@ -145,6 +146,10 @@ namespace wxlvk::vk::context
      *                           separately, since it comes and goes with every resize
      */
     const Handles* Get();
+
+    /// Centurion: the swapchain that stands shows an HDR picture (GxHdr). The back buffer is then 16-bit float, 1 the
+    /// interface's white, and the present pass alone may write the swapchain.
+    bool HdrOutput();
 
     /**
      * Bumped on every swapchain create and every swapchain destroy.

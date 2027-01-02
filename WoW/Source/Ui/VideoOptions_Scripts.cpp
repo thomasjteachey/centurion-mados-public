@@ -13,6 +13,7 @@
 #include "Engine/Source/Gx/CGxFormat.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/GxGraphicsProfile.h"
+#include "Engine/Source/Gx/GxHdr.h"
 #include "Engine/Source/Gx/GxMonitor.h"
 #include "Engine/Source/Gx/Types.h"
 #include "Engine/Source/Os/System.h"
@@ -634,10 +635,21 @@ static int32_t Script_SetResolutionListMonitor(lua_State* L) {
     return 0;
 }
 
+#ifdef WOWDECOMP_VULKAN
+// GetHDRStatus(): one line on what the picture is now, whether it is HDR, and whether the monitor and card can do it.
+static int32_t Script_GetHDRStatus(lua_State* L) {
+    lua_pushstring(L, GxHdr::StatusText());
+    lua_pushboolean(L, GxHdr::CurrentOutput() != GxHdr::Output::Off);
+    lua_pushboolean(L, GxHdr::CurrentDisplay().supported);
+    return 3;
+}
+#endif
+
 // STATIC: 0x00ACD320
 static FrameScript_Method s_scriptFunctions[] = {
 #ifdef WOWDECOMP_VULKAN
     { "GetMadosVideoRecommendation", &Script_GetMadosVideoRecommendation },
+    { "GetHDRStatus", &Script_GetHDRStatus },
 #endif
     { "GetMonitorCount", &Script_GetMonitorCount },
     { "GetMonitorName", &Script_GetMonitorName },

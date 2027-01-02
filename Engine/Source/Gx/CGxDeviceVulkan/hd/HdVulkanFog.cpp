@@ -84,6 +84,8 @@ bool Prepare(const WXL_VkStageContext& ctx,Parameters& parameters) {
     next.r[7].x=vp.minDepth;next.r[7].y=vp.maxDepth;
     next.viewport={vp.x/float(ctx.extent.width),vp.y/float(ctx.extent.height),float(ctx.extent.width)/vp.width,float(ctx.extent.height)/vp.height};
     next.flags[0]=ctx.swapRB;
+    // Claude HDR: a float world keeps what is brighter than white; the tone mapping after the effects rolls it off.
+    next.flags[1]=ctx.colorFormat==VK_FORMAT_R16G16B16A16_SFLOAT;
     if(next.r[5].w<=0 || next.r[8].x<=0 || next.r[8].y<=0) return false;
     for(const Row& r:next.r) if(!std::isfinite(r.x)||!std::isfinite(r.y)||!std::isfinite(r.z)||!std::isfinite(r.w)) return false;
     if(!std::isfinite(next.extra.x)||!std::isfinite(next.extra.y)) return false;
@@ -186,7 +188,7 @@ bool Effect::Resize(uint32_t w,uint32_t h) {
 bool Effect::Record(const WXL_VkStageContext& ctx,const Parameters& parameters,const ShadowMaps& maps) {
     auto* s=state_;if(!s) return false;
     if(ctx.structSize<sizeof ctx || ctx.point!=Point || !ctx.cmd || !ctx.depthView || !ctx.colorView || !ctx.serial ||
-       ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM || ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL ||
+       (ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM&&ctx.colorFormat!=VK_FORMAT_R16G16B16A16_SFLOAT) || ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL ||
        ctx.frameSlots!=s->device.frameSlots || ctx.frameSlot>=s->device.frameSlots || ctx.extent.width!=s->width || ctx.extent.height!=s->height) {
         s->error="fog frame/extent unavailable";return false;
     }

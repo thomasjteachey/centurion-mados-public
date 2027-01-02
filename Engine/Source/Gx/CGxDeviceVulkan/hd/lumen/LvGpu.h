@@ -24,6 +24,7 @@ public:
  bool Run(Kernel,const Uniforms&,const std::array<Texture,16>&,Target&,Target* second=nullptr,VkExtent2D dispatch={});
  bool Supports(Kernel)const;
  bool Upload(Target&,const void*,size_t);
+ bool MatchFrame(Target&); // Claude HDR: remade in the frame's format when it has another
  bool CopyFrame(Target&);
  bool CopyFrameRegion(Target&,VkRect2D);
  bool Copy(Target& source,Target& dest);

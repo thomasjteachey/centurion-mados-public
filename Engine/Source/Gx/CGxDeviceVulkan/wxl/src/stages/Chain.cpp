@@ -25,6 +25,7 @@
 #include "stages/Gpu.hpp"
 #include "stages/Targets.hpp"
 #include "stages/Timing.hpp"
+#include "vulkan/Hdr.hpp"
 #include "vulkan/Pipelines.hpp"
 
 #include "wxl/Script.hpp"
@@ -172,6 +173,7 @@ namespace
     {
         swapRB = format == VK_FORMAT_B8G8R8A8_UNORM;
         if (format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_R8G8B8A8_UNORM) return true;
+        if (format == wxlvk::vk::hdr::kWorldFormat && wxlvk::vk::hdr::AnyFormat()) return true;   // Centurion
         if (!g.formatLogged)
         {
             g.formatLogged = true;
@@ -211,10 +213,12 @@ namespace
     /// The back buffer into the working image, ready for compute.
     bool CopyIn(Io& io)
     {
-        if (!targets::Get(io.extent, io.cmd, io.serial, io.frame)) return false;
         VkImage back = VK_NULL_HANDLE;
         VkFormat format = VK_FORMAT_UNDEFINED;
         VkExtent2D extent = {};
+        if (!present::BackBufferInfo(format, extent)) return false;
+        const bool wide = format == wxlvk::vk::hdr::kWorldFormat;   // Centurion: the float world's stages work in float
+        if (!targets::Get(io.extent, wide, io.cmd, io.serial, io.frame)) return false;
         if (!present::BackBuffer(io.cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, back, format, extent)) return false;
         // The working image's earlier readers and writers (the previous run) come first.
         gpu::Barrier(io.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,

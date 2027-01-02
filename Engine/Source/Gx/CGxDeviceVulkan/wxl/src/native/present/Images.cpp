@@ -153,7 +153,10 @@ namespace wxlvk::native::present::detail
             DropImageObjects();
         }
         EnsureDepthFormat();
-        s.colourFormat = h.format;
+        // Centurion: an HDR picture is drawn into a 16-bit float back buffer, which the present pass turns into the
+        // swapchain's own numbers (native/present/PresentPass.cpp); without TRANSFER_DST there is never one (Swapchain.cpp).
+        const bool hdr = context::HdrOutput();
+        s.colourFormat = hdr ? wxlvk::vk::hdr::kWorldFormat : h.format;
 
         uint32_t count = 0;
         VkResult r = d.GetSwapchainImagesKHR(s.device, h.swapchain, &count, nullptr);
@@ -218,7 +221,7 @@ namespace wxlvk::native::present::detail
         if (s.ownBack)
         {
             // SAMPLED as well, for the present pass (scale, gamma).
-            if (!MakeRaw(h.format, render,
+            if (!MakeRaw(s.colourFormat, render,
                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                              VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                          s.backImage, s.backView, s.backBlock, "back buffer"))

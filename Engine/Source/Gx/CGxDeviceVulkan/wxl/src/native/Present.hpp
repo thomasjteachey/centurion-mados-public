@@ -522,7 +522,8 @@ namespace wxlvk::native::present
      * @return bool ok : false (nothing changed, the world draws natively) without an own back buffer, a sampled depth,
      *         a frame, or memory, or when `render` is not smaller than or equal to the back buffer
      */
-    bool WorldTargetBegin(VkExtent2D render, bool objectMotion=false);
+    /// Centurion: `upscale` false leaves out what only an upscaler or the test load needs (the 16-bit float world alone).
+    bool WorldTargetBegin(VkExtent2D render, bool objectMotion=false, bool upscale=true);
     bool WorldObjectMotionActive(); // true only inside a supported, initialized world target
     void WorldObjectMotionRefuse(); // optional G-buffer allocation failed: preserve the existing six-attachment path
     bool WorldObjectMotionPass(VkRenderPass pass);
@@ -551,6 +552,10 @@ namespace wxlvk::native::present
      * frame whose upscale could not be recorded, so a frame never loses its world.
      */
     void WorldTargetBlit(const WorldImages& in, bool fromOutput, VkImageLayout outputLayout);
+
+    /// Centurion: with the 16-bit float world, before an upscaler reads `in.colour`: names a copy brought to 0..1 in its
+    /// place, and WorldTargetBlit takes the upscaler's output back out of that range. Nothing with the 8-bit world.
+    void WorldTargetCompress(WorldImages& in);
 
     /// Centurion (self-test harness, Target FPS): after WorldTargetEnd and before WorldTargetBlit, `passes` extra
     /// copies of the world colour, each the size of the world. Leaves the colour TRANSFER_SRC_OPTIMAL.

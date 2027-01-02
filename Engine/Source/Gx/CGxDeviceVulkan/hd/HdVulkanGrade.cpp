@@ -158,7 +158,7 @@ bool Effect::AddLut(int32_t id,const Texels& pixels) {
 }
 bool Effect::Record(const WXL_VkStageContext& ctx,int32_t a,int32_t b,const Parameters& parameters,const LutWeights* completeWeights) {
     auto* s=state_;if(!s)return false;
-    if(ctx.structSize<sizeof ctx || ctx.point!=Point || !ctx.cmd || !ctx.colorView || !ctx.serial || ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM ||
+    if(ctx.structSize<sizeof ctx || ctx.point!=Point || !ctx.cmd || !ctx.colorView || !ctx.serial || (ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM&&ctx.colorFormat!=VK_FORMAT_R16G16B16A16_SFLOAT) ||
        ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL || ctx.frameSlots!=s->device.frameSlots || ctx.frameSlot>=s->device.frameSlots || ctx.extent.width!=s->width || ctx.extent.height!=s->height) {s->error="grade frame/extent unavailable";return false;}
     auto& slot=s->slots[ctx.frameSlot];if(slot.serial==ctx.serial || slot.serial>ctx.completedSerial){s->error="grade slot in flight/duplicate";return false;}
     auto ia=s->luts.find(a),ib=s->luts.find(b);if(ia==s->luts.end()||ib==s->luts.end()){s->error="grade LUT not prepared";return false;}

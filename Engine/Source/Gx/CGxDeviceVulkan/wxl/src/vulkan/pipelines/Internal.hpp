@@ -643,7 +643,7 @@ namespace wxlvk::vk::pipelines::detail
             uint32_t     depth  = 0;
             uint32_t     gbuffer = 0;   ///< the class carries the G-buffer's three attachments: four colour attachments in all
         };
-        PassInfo passInfo[12];
+        PassInfo passInfo[20];
         uint32_t passInfoCount = 0;
         uint64_t keysSavedAt   = 0;   ///< buildCount when pipeline-keys.bin was last written
 
@@ -1001,6 +1001,14 @@ namespace wxlvk::vk::pipelines::detail
         for (uint32_t i = 0; i < s.passInfoCount; ++i)
             if (s.passInfo[i].pass == pass) return s.passInfo[i].gbuffer != 0;
         return false;
+    }
+
+    /// The colour format `pass` was made for (PassCreated said so).
+    inline VkFormat PassColour(VkRenderPass pass)
+    {
+        for (uint32_t i = 0; i < s.passInfoCount; ++i)
+            if (s.passInfo[i].pass == pass) return static_cast<VkFormat>(s.passInfo[i].colour);
+        return VK_FORMAT_UNDEFINED;
     }
 
     /// The ring buffer a slot is writing into now: its own, or the spill it moved to.

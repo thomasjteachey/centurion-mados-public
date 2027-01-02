@@ -210,7 +210,7 @@ bool Effect::Resize(uint32_t w,uint32_t h,bool half){
 }
 bool Effect::Record(const WXL_VkStageContext&ctx,const Settings&settings){
     auto*s=state_;if(!s||!settings.enabled)return false;
-    if(ctx.structSize<sizeof ctx||!ctx.cmd||!ctx.colorView||!ctx.depthView||!ctx.serial||ctx.point!=WXL_VK_POINT_AFTER_OPAQUE_WORLD||ctx.frameSlot>=s->device.frameSlots||ctx.frameSlots!=s->device.frameSlots||ctx.extent.width!=s->width||ctx.extent.height!=s->height||settings.halfResolution!=s->half||ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM||ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL||
+    if(ctx.structSize<sizeof ctx||!ctx.cmd||!ctx.colorView||!ctx.depthView||!ctx.serial||ctx.point!=WXL_VK_POINT_AFTER_OPAQUE_WORLD||ctx.frameSlot>=s->device.frameSlots||ctx.frameSlots!=s->device.frameSlots||ctx.extent.width!=s->width||ctx.extent.height!=s->height||settings.halfResolution!=s->half||(ctx.colorFormat!=VK_FORMAT_R8G8B8A8_UNORM&&ctx.colorFormat!=VK_FORMAT_R16G16B16A16_SFLOAT)||ctx.colorLayout!=VK_IMAGE_LAYOUT_GENERAL||
        (ctx.depthLayout!=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL&&ctx.depthLayout!=VK_IMAGE_LAYOUT_GENERAL&&ctx.depthLayout!=VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)){
         s->error="GTAO inputs/extent/layout not ready";return false;}
     auto&slot=s->slots[ctx.frameSlot];if(ctx.serial<=s->lastSerial||slot.serial>ctx.completedSerial){s->error="GTAO duplicate/backdated/in-flight slot";return false;}

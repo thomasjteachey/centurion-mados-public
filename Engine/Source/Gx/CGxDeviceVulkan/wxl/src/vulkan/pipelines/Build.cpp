@@ -311,7 +311,9 @@ namespace wxlvk::vk::pipelines::detail
         }
         const VkShaderModule vert = worn ? shaders::GetWornPath(vertPath, false) : fromModules ? shaders::GetPath(vertPath)
                                   : shaders::Get(ffVertex ? kFfSemanticVertStem : row->vertSpv);
-        const VkShaderModule frag = worn ? shaders::GetWornPath(fragPath, true) : (fromModules || ffVertex) ? shaders::GetPath(fragPath, extendedTerrain) : shaders::Get(row->fragSpv);
+        // Centurion: on a float target the pixel shader cuts its colour itself (Hdr.hpp).
+        const hdr::Cut cut = hdr::CutFor(PassColour(pass), blend);
+        const VkShaderModule frag = worn ? shaders::GetWornPath(fragPath, true, cut) : (fromModules || ffVertex) ? shaders::GetPath(fragPath, extendedTerrain, cut) : shaders::Get(row->fragSpv, cut);
         if (vert == VK_NULL_HANDLE || frag == VK_NULL_HANDLE)
         {
             why = "a SPIR-V module did not load (see the shaders line above)";

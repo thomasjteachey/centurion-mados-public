@@ -52,7 +52,7 @@ void main() {
         if(length((uv-pc.b.xy)*vec2(pc.b.z,1))<.012)color=vec3(1,0,0);
         color=clamp(color,0.0,1.0);
     }else{
-        vec3 light=clamp(halo+rays,0.0,1.0);color=light+scene*(vec3(1)-light);
+        vec3 light=clamp(halo+rays,0.0,1.0);color=max(light+scene*(vec3(1)-light),scene); // past white (a float world) the glow adds nothing
     }
     imageStore(dst,pixel,vec4(pc.flags.y!=0u?color.bgr:color,original.a));return;
 #endif

@@ -295,6 +295,7 @@ namespace wxlvk::vk::context
         view.presentFamily  = g.presentFamily;
         view.swapchain      = g.swapchain;
         view.format         = g.surfaceFormat.format;
+        view.colorSpace     = g.surfaceFormat.colorSpace;
         view.extent         = g.extent;
         view.imageCount     = g.imageCount;
         view.swapchainUsage = g.usage;
@@ -309,6 +310,12 @@ namespace wxlvk::vk::context
     }
 
     uint32_t SwapchainGeneration() { return g.swapGen; }
+
+    bool HdrOutput()
+    {
+        return g.surfaceFormat.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT
+               || g.surfaceFormat.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+    }
 
 #ifdef WOWDECOMP_FSR
     const FrameGenQueues& FgQueues() { return g.fgQueues; }

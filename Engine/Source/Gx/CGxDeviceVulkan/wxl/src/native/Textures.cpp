@@ -17,6 +17,8 @@
 
 #include "native/Slots.hpp"
 
+#include "Engine/Source/Gx/GxHdr.h"
+
 #include "native/Engine.hpp"
 #include "native/Perf.hpp"
 #include "native/Present.hpp"
@@ -281,7 +283,9 @@ namespace
             r->decode = true;
             ++g_stats.sampledFallback;
         }
-        const VkFormat format = r->decode ? VK_FORMAT_R8G8B8A8_UNORM : info.format;
+        // HD: the glow's copy of a 16-bit float world (Gx/GxHdr.h)
+        const VkFormat format = r->renderTarget && !cube && GxHdr::IsFloatCopy(tex) ? VK_FORMAT_R16G16B16A16_SFLOAT
+                                : r->decode ? VK_FORMAT_R8G8B8A8_UNORM : info.format;
         if (format == VK_FORMAT_UNDEFINED)
         {
             ++g_stats.noImage;

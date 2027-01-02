@@ -19,6 +19,8 @@
 
 
 #include "native/Present.hpp"
+#include "vulkan/Hdr.hpp"
+#include "Engine/Source/Gx/GxHdr.h"
 
 #include "host/Host.hpp"
 #include "common/Settings.hpp"
@@ -115,8 +117,8 @@ namespace wxlvk::native::present::detail
     /// Render passes by (colour, depth) format, framebuffers by attachments, occlusion queries per
     /// frame slot. A session's targets are a handful (7 seen in the world), so the caches are linear
     /// arrays.
-    constexpr uint32_t kMaxPassClasses  = 12;   ///< the G-buffer class doubles the back buffer's
-    static_assert(kMaxPassClasses == 12, "vulkan/pipelines/Internal.hpp mirrors this count in its passInfo[12]: change both");
+    constexpr uint32_t kMaxPassClasses  = 20;   ///< the G-buffer class doubles the back buffer's, the 16-bit float world both
+    static_assert(kMaxPassClasses == 20, "vulkan/pipelines/Internal.hpp mirrors this count in its passInfo[20]: change both");
     constexpr uint32_t kMaxFramebuffers = 128;
     constexpr uint32_t kQueriesPerSlot  = 64;
     constexpr uint32_t kMaxRunsPerSlot  = 64;
@@ -251,6 +253,7 @@ namespace wxlvk::native::present::detail
         bool          active = false;
         uint64_t      serial = 0;          ///< the frame that last began the world set
         VkExtent2D    extent = { 0, 0 };   ///< the render size (swapped with State::extent while active)
+        VkFormat      colourFormat = VK_FORMAT_UNDEFINED;   ///< Centurion: the world colour's (swapped with State::colourFormat)
         VkImage       colour = VK_NULL_HANDLE;
         VkImageView   colourView = VK_NULL_HANDLE;
         memory::Block colourBlock;
@@ -277,7 +280,10 @@ namespace wxlvk::native::present::detail
         WorldImage    objectMotion; // M1: RGBA16F, UV delta xy; z exactly 1 = valid, 0 = camera fallback; w reserved.
         bool          motionReady=false,motionRefused=false;
         WorldImage    motion;      ///< R16G16_SFLOAT, render size: previous UV - current UV
-        WorldImage    output;      ///< R8G8B8A8_UNORM, native size: the upscaler's output, blitted onto the back buffer
+        WorldImage    output;      ///< native size: the upscaler's output, blitted onto the back buffer; R8G8B8A8_UNORM, or 16-bit float with the float world
+        // Centurion, the 16-bit float world (Tone.cpp); empty with the 8-bit one.
+        WorldImage    compressed;  ///< RGBA16F, render size: the world brought to 0..1, what an upscaler reads
+        WorldImage    shown;       ///< native size: the tone mapped world, as the back buffer takes it
         /// The back buffer's world without the interface, for frame generation (WorldTargetHudless): two, since the
         /// SDK reads one at the present while the next frame fills the other. Not part of the world set's size: kept
         /// across render-size changes, destroyed only once the generation's presents are drained.
@@ -292,7 +298,7 @@ namespace wxlvk::native::present::detail
         VkCommandPool         pool   = VK_NULL_HANDLE;
         FrameSlot             slots[kFramesInFlight];
 
-        VkFormat colourFormat = VK_FORMAT_UNDEFINED;   ///< the swapchain's, which the back buffer has
+        VkFormat colourFormat = VK_FORMAT_UNDEFINED;   ///< the back buffer's: the swapchain's, or 16-bit float with an HDR picture (the world's while the world set is swapped in)
         VkFormat depthFormat  = VK_FORMAT_UNDEFINED;
 
         // --- passes and framebuffers -------------------------------------------------------------------
@@ -594,6 +600,14 @@ namespace wxlvk::native::present::detail
     void WorldTargetAbortInternal();
     /// Destroys the world set at once. The caller has waited for the device (DropImageObjects).
     void WorldTargetDestroyNow();
+
+    // Tone.cpp (Centurion): the 16-bit float world onto the screen
+    /// The pass can run on this device (its objects made at the first call). False: the world stays 8-bit.
+    bool ToneReady();
+    enum class Tone { Compress, Show };
+    /// One compute pass from `src` (SHADER_READ_ONLY_OPTIMAL) into `dst` (left GENERAL, written by compute). `expand`:
+    /// the source is a compressed picture. Outside any render pass.
+    bool RecordTone(VkCommandBuffer cmd, Tone what, VkImageView src, bool expand, const WorldImage& dst);
 #endif
 
     // PresentPass.cpp

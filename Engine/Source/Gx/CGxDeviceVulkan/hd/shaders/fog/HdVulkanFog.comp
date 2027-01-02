@@ -155,6 +155,7 @@ vec3 Composite(vec3 sceneRGB, vec4 fogLT) {
     // brightest channel is compressed smoothly toward 1 and the others scaled with it, which keeps the hue.
     vec3 col = max(scene * fogLT.a + fogLT.rgb, 0.0);
     float peak = max(col.r, max(col.g, col.b));
+    if (fog.flags.y != 0u) return pow(col, vec3(1.0 / 2.2)); // a float world: rolled off once, after all effects
     if (peak > 0.7) col *= (0.7 + 0.3 * (1.0 - exp(-(peak - 0.7) / 0.3))) / peak;
     return pow(saturate(col), vec3(1.0 / 2.2));
 }
