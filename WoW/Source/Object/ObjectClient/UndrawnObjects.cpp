@@ -152,7 +152,7 @@ void WhyNot(CGGameObject_C* object, const CGCamera* camera, char* why, size_t si
     if (!model->IsLoaded(0, 0)) {
         const CM2Shared* shared = model->m_shared;
         const CAsyncObject* reading = shared->m_asyncObject;
-        std::snprintf(why, size, "its model is not loaded: %s, model flags %X, file flags %X, %s", shared->m_fileName, model->m_fFlags, shared->m_flags,
+        std::snprintf(why, size, "its model is not loaded: %s, model flags %X, file flags %X, %s", shared->m_fileName, model->m_fFlags, shared->m_flags & 0x7F,
             !reading ? "nothing is being read" : reading->m_isCurrent ? "it is being read" : reading->m_isRead ? "it has been read" : "it waits to be read");
         return;
     }
