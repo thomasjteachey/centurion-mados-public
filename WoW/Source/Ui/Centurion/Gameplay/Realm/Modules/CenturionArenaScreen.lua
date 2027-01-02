@@ -1,7 +1,7 @@
 -- The screen over the Gurubashi Arena: the Context Window, a small bar that says what is on while you are near it (off
 -- until it is turned on in Options > Interface > Display or in Edit Mode, which also moves it; its texts name no place,
 -- because other zones may use it too), and the window where a
--- video or a saved arena match is queued for gold, by those who talk to the goblin beside the arena master. Staff need neither
+-- video or a saved arena match is queued for gold, by those who talk to the goblin beside the arena master. Staff with .gm on need neither
 -- gold nor goblin, and get buttons on the rows to change the order and to take something out. The screen, the player and the talk with the realm are in the client
 -- (WorldClient/ArenaScreen.cpp); a realm without a screen shows none of this.
 
@@ -52,7 +52,7 @@ end
 
 -- ------------------------------------------------------------------ the window
 
--- Without the goblin the window only tells what is on, unless you are staff.
+-- Without the goblin the window only tells what is on, unless you are staff with .gm on.
 local function UpdateTalk()
     local talking = select(5, CenturionArenaScreen_GetState())
     if talking == window.talking then return end
@@ -81,7 +81,7 @@ local function UpdatePrice()
     end
     found.price = Price(found.seconds, count)
     if CenturionArenaScreen_IsStaff() then
-        window.note:SetText(count == 0 and "Nothing in front of it. Free for staff." or format("%d in front of it. Free for staff.", count))
+        window.note:SetText(count == 0 and "Nothing in front of it. Free in GM mode." or format("%d in front of it. Free in GM mode.", count))
         window.queue:Enable()
         return
     end
@@ -453,8 +453,9 @@ local function MakeWindow()
             end
         end
         local _, count = CenturionArenaScreen_GetState()
-        if count ~= self.count then
-            self.count = count
+        local staff = CenturionArenaScreen_IsStaff()
+        if count ~= self.count or staff ~= self.staff then
+            self.count, self.staff = count, staff
             UpdatePrice()
         end
         local longest = CenturionArenaScreen_GetRules()

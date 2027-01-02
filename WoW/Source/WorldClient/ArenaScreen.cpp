@@ -95,7 +95,7 @@ CTexture* s_white;          // what the frame is drawn with
 bool s_videoShows;          // it has a picture of the item that is on
 C3Vector s_talkedAt;
 bool s_talking;             // to the goblin who puts the videos on
-bool s_staff;               // pays nothing, needs no goblin, and may change the queue
+bool s_staff;               // with .gm on: pays nothing, needs no goblin, and may change the queue
 CVar* s_show;
 CVar* s_loudness;
 
