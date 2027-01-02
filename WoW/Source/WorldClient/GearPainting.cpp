@@ -1672,9 +1672,8 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
 }
 
 void RegisterScriptFunctions() {
-    if (!s_showOthers) {
-        s_showOthers = CVar::Register("gearPaintShowOthers", "Show what other players painted on their gear.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
-    }
+    // Anew each time: connecting to a realm deletes the account's settings (CVar::DeleteAccountCVars), and a kept pointer reads freed memory.
+    s_showOthers = CVar::Register("gearPaintShowOthers", "Show what other players painted on their gear.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     for (const auto& one : s_functions) {
         FrameScript_RegisterFunction(one.name, one.function);
     }

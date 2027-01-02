@@ -824,11 +824,10 @@ void Render() {
 }
 
 void RegisterScriptFunctions() {
-    if (!s_show) {
-        s_show = CVar::Register("arenaScreen", "Show the videos on the screen over the Gurubashi Arena.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
-        CVar::Register("contextWindow", "Show the Context Window, which says what is on the big screen nearby.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
-        s_loudness = CVar::Register("arenaScreenVolume", "How loud the screen over the Gurubashi Arena is.", 0x10, "0.5", nullptr, CATEGORY_GAME, false, nullptr, false);
-    }
+    // Anew each time: connecting to a realm deletes the account's settings (CVar::DeleteAccountCVars), and a kept pointer reads freed memory.
+    s_show = CVar::Register("arenaScreen", "Show the videos on the screen over the Gurubashi Arena.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
+    CVar::Register("contextWindow", "Show the Context Window, which says what is on the big screen nearby.", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
+    s_loudness = CVar::Register("arenaScreenVolume", "How loud the screen over the Gurubashi Arena is.", 0x10, "0.5", nullptr, CATEGORY_GAME, false, nullptr, false);
     for (const auto& one : s_functions) {
         FrameScript_RegisterFunction(one.name, one.function);
     }

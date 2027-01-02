@@ -1326,10 +1326,9 @@ void Render() {
 }
 
 void RegisterScriptFunctions() {
-    if (!s_emblem) {
-        s_emblem = CVar::Register("sprayEmblem", "Which emblem your spray shows.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
-        s_showOthers = CVar::Register("sprayShowOthers", "Show the sprays of other players.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
-    }
+    // Anew each time: connecting to a realm deletes the account's settings (CVar::DeleteAccountCVars), and a kept pointer reads freed memory.
+    s_emblem = CVar::Register("sprayEmblem", "Which emblem your spray shows.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
+    s_showOthers = CVar::Register("sprayShowOthers", "Show the sprays of other players.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
     for (const auto& one : s_functions) {
         FrameScript_RegisterFunction(one.name, one.function);
     }
