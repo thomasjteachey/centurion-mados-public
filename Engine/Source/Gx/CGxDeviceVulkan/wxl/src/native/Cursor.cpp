@@ -18,6 +18,7 @@
 
 #include "native/Engine.hpp"
 #include "native/Native.hpp"
+#include "Engine/Source/Gx/GxScaling.h"
 
 #include "wxl/Script.hpp"
 #include "wxl/game/Binding.hpp"
@@ -25,6 +26,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -96,17 +99,54 @@ namespace
             SetCursor(Shown(g_device));
             return TRUE;
         }
+        // Centurion: on a monitor with another scaling the cursor is built again at its size.
+        if (msg == 0x02E0 /* WM_DPICHANGED */ && hwnd == g_hwnd && g_device)
+            At<uint32_t>(g_device, gxdev::kD3dCursorDirty) = 1;
         return CallWindowProcA(g_prevProc, hwnd, msg, wp, lp);
+    }
+
+    /// Centurion: the engine's 32 x 32 image at the monitor's scaling (GxScaling.h), smoothly, without the colour of
+    /// transparent pixels bleeding into the edge.
+    void Resize(const uint32_t* from, uint32_t* to, int side)
+    {
+        if (side == kCursorSide)
+        {
+            std::memcpy(to, from, kCursorSide * kCursorSide * sizeof(uint32_t));
+            return;
+        }
+        const float step = static_cast<float>(kCursorSide) / side;
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x)
+            {
+                const float sx = (x + 0.5f) * step - 0.5f, sy = (y + 0.5f) * step - 0.5f;
+                const int   x0 = static_cast<int>(std::floor(sx)), y0 = static_cast<int>(std::floor(sy));
+                float alpha = 0.0f, colour[3] = {};
+                for (int k = 0; k < 4; ++k)
+                {
+                    const int px = x0 + (k & 1), py = y0 + (k >> 1);
+                    if (px < 0 || py < 0 || px >= kCursorSide || py >= kCursorSide) continue;
+                    const uint32_t p = from[py * kCursorSide + px];
+                    const float    a = (1.0f - std::fabs(sx - px)) * (1.0f - std::fabs(sy - py)) * (p >> 24);
+                    alpha += a;
+                    for (int c = 0; c < 3; ++c) colour[c] += a * ((p >> (8 * c)) & 0xFF);
+                }
+                uint32_t out = static_cast<uint32_t>(alpha + 0.5f) << 24;
+                if (alpha > 0.0f)
+                    for (int c = 0; c < 3; ++c) out |= static_cast<uint32_t>(colour[c] / alpha + 0.5f) << (8 * c);
+                to[y * side + x] = out;
+            }
     }
 
     /// A 32-bit alpha cursor from the 32 x 32 ARGB block at +0x2960 (rows of 0x80 bytes, as D3D's
     /// slot 4 copies them) with the hotspot at +0x2958 / +0x295C.
     HCURSOR Build(void* device)
     {
+        const int side = std::clamp(MulDiv(kCursorSide, GxScaling::Dpi(At<HWND>(device, gxdev::kWindow)), 96),
+                                    kCursorSide, 4 * kCursorSide);
         BITMAPV5HEADER bi = {};
         bi.bV5Size        = sizeof bi;
-        bi.bV5Width       = kCursorSide;
-        bi.bV5Height      = -kCursorSide;   // top-down, as the engine's rows
+        bi.bV5Width       = side;
+        bi.bV5Height      = -side;   // top-down, as the engine's rows
         bi.bV5Planes      = 1;
         bi.bV5BitCount    = 32;
         bi.bV5Compression = BI_BITFIELDS;
@@ -124,15 +164,15 @@ namespace
             if (colour) DeleteObject(colour);
             return nullptr;
         }
-        std::memcpy(bits, static_cast<const uint8_t*>(device) + gxdev::kCursorImage,
-                    kCursorSide * kCursorSide * sizeof(uint32_t));
+        Resize(reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(device) + gxdev::kCursorImage),
+               static_cast<uint32_t*>(bits), side);
         // The mask is ignored for a cursor whose colour bitmap carries alpha, but must exist.
-        HBITMAP mask = CreateBitmap(kCursorSide, kCursorSide, 1, 1, nullptr);
+        HBITMAP mask = CreateBitmap(side, side, 1, 1, nullptr);
 
         ICONINFO ii = {};
         ii.fIcon    = FALSE;
-        ii.xHotspot = At<uint32_t>(device, gxdev::kCursorHotspotX);
-        ii.yHotspot = At<uint32_t>(device, gxdev::kCursorHotspotY);
+        ii.xHotspot = At<uint32_t>(device, gxdev::kCursorHotspotX) * side / kCursorSide;
+        ii.yHotspot = At<uint32_t>(device, gxdev::kCursorHotspotY) * side / kCursorSide;
         ii.hbmMask  = mask;
         ii.hbmColor = colour;
         HCURSOR cursor = reinterpret_cast<HCURSOR>(CreateIconIndirect(&ii));

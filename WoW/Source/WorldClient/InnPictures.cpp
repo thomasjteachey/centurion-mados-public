@@ -1155,9 +1155,8 @@ void Render() {
 }
 
 void RegisterScriptFunctions() {
-    if (!s_show) {
-        s_show = CVar::Register("innPictures", "Show the painted pictures of players on the walls of inns.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
-    }
+    // Anew each time: connecting to a realm deletes the account's settings (CVar::DeleteAccountCVars), and a kept pointer reads freed memory.
+    s_show = CVar::Register("innPictures", "Show the painted pictures of players on the walls of inns.", 0x10, "1", nullptr, CATEGORY_GAME, false, nullptr, false);
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     for (const auto& one : s_functions) {
         FrameScript_RegisterFunction(one.name, one.function);

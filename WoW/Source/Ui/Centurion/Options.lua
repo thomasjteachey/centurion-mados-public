@@ -872,7 +872,8 @@ do
     local section = O.Section(graphics, "interface", "Interface")
     section:CVarCheck("CenturionHDFontsCheck", "centurionHDFonts", "HD fonts")
     section:CVarCheck("CenturionIconSnapCheck", "centurionIconSnap", "Sharp icons in text")
-    section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits (restart required)")
+    section:CVarCheck("CenturionHDPortraitsCheck", "centurionHDPortraits", "HD portraits")
+    section:Note("Takes effect after a restart.", 1, 24) -- in the label it ran into the Filters box
 
     -- SillyGraphics.cpp
     section = O.Section(graphics, "silly", "Filters")

@@ -21,6 +21,10 @@ namespace CharacterFightMap {
 
     bool Running();
 
+    // Connecting to a realm has deleted the account's settings. Made ready behind the login screen, the map is there
+    // already, and its camera goes on reading them.
+    void OptionsDeleted();
+
     // For CMap::Load: this map must not hold up the screen until it has been read.
     bool Streams();
 

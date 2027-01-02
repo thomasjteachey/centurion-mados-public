@@ -1295,14 +1295,12 @@ int32_t OsInputGet(OSINPUT* id, int32_t* param0, int32_t* param1, int32_t* param
     if (s_windowSize && !IsIconic(static_cast<HWND>(OsGuiGetWindow(0)))) {
         s_windowSize = 0;
 
-        RECT windowRect;
-        GetWindowRect(static_cast<HWND>(OsGuiGetWindow(0)), &windowRect);
+        // Centurion: asked, not worked out from the frame, which is wider on a scaled monitor (GxScaling.h).
+        RECT client = {};
+        GetClientRect(static_cast<HWND>(OsGuiGetWindow(0)), &client);
 
-        RECT adjust = { 0, 0, 0, 0 };
-        AdjustWindowRectEx(&adjust, GetWindowLongA(static_cast<HWND>(OsGuiGetWindow(0)), GWL_STYLE), FALSE, 0);
-
-        int32_t width = (windowRect.right - adjust.right) - (windowRect.left - adjust.left);
-        int32_t height = (windowRect.bottom - adjust.bottom) - (windowRect.top - adjust.top);
+        int32_t width = client.right;
+        int32_t height = client.bottom;
 
         if (width != s_defaultWindowRect.right || height != s_defaultWindowRect.bottom) {
             s_defaultWindowRect.left = 0;
