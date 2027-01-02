@@ -80,6 +80,8 @@ class CM2Shared {
     M2ClothRig* m_clothRig = nullptr;
     std::vector<void*> m_clothBuffers;
 
+    // Claude UNDRAWN: out of the cache: who asks for this file next gets it from the disk, this one goes with its last model.
+    void Forget();
     static void LoadFailedCallback(void* param);
     static void LoadSucceededCallback(void* param);
     static void LowPrioritySequenceFailedCallback(void* param);

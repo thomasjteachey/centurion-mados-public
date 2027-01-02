@@ -86,6 +86,20 @@ uint32_t CM2Shared::AddRef() {
     return ++this->m_refCount;
 }
 
+// Claude UNDRAWN: as CM2Cache::ClearSharedHash, for one file. Only while a model has it: then it is not in the free list.
+void CM2Shared::Forget() {
+    if (this->m_previous) {
+        *this->m_previous = this->m_next;
+    }
+
+    if (this->m_next) {
+        this->m_next->m_previous = this->m_previous;
+    }
+
+    this->m_previous = nullptr;
+    this->m_next = nullptr;
+}
+
 // VERIFY: 306d8f75 manual
 // OFFSET: 0x008359C0
 int32_t CM2Shared::CallbackWhenLoaded(CM2Model* model) {

@@ -77,6 +77,7 @@
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
+#include "WoW/Source/Object/ObjectClient/UndrawnObjects.h"
 #include "WoW/Source/Object/ObjectClient/UnitBattleWear.h"
 #include "WoW/Source/Object/ObjectClient/UnitBloodSpray.h"
 #include "WoW/Source/Object/ObjectClient/LootRoll.h"
@@ -911,6 +912,7 @@ static int32_t LoadNewWorld(const void* data, void* param) {
     VictoryPodium::Leave(); // Centurion: victory podium
     KillCam::Leave(); // Claude KILLCAM
     PlayOfTheGame::Leave(); // Claude POTG
+    UndrawnObjects::Leave(); // Claude UNDRAWN
     ClientServices::Connection()->CharacterSetInGame(0);
     MovementDestroy();
     EventUnregister(EVENT_ID_IDLE, MovementIdleMoveUnits);
@@ -1594,6 +1596,7 @@ void ClientDestroyGame(int32_t charSelect, int32_t resumeGlue, int32_t worldLogi
     VictoryPodium::Leave(); // Centurion: victory podium
     KillCam::Leave(); // Claude KILLCAM
     PlayOfTheGame::Leave(); // Claude POTG
+    UndrawnObjects::Leave(); // Claude UNDRAWN
     UnitBattleWear::Leave(); // Claude WEAR
     UnitBloodSpray::Leave(); // Claude SPRAY
     ArenaScreen::Leave(); // Arena screen: the browser goes too

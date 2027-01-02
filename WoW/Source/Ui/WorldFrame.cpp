@@ -1,6 +1,7 @@
 #include "WorldFrame.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
+#include "WoW/Source/Object/ObjectClient/UndrawnObjects.h"
 #ifdef WOWDECOMP_FSR
 #include "Engine/Source/Gx/CGxDeviceVulkan/hd/fsr/HdFsrPass.h"
 #endif
@@ -2254,6 +2255,7 @@ void CGWorldFrame::OnWorldUpdate() {
     VictoryPodium::Frame(); // Centurion: victory podium, before the camera moves
     KillCam::Frame(); // Claude KILLCAM: before the camera moves
     PlayOfTheGame::Frame(); // Claude POTG: the same
+    UndrawnObjects::Frame(); // Claude UNDRAWN
     this->UpdateSpectatorFollow(player);
     CGObject_C* target = ClntObjMgrObjectPtr(this->m_camera->m_targetGUID, TYPEMASK_OBJECT, __FILE__, __LINE__);
 

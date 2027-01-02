@@ -178,6 +178,11 @@ void TextureSetCacheSize(int32_t size);
 void TextureSetFilterMode(EGxTexFilter filter);
 void TextureSetMaxAnisotropy(uint32_t maxAnisotropy);
 void TextureSetReadAhead(uint32_t bytes);
+// Claude UNDRAWN: how far a picture has come, and how full the queue is, in words.
+void TextureDescribe(CTexture* texture, char* text, uint32_t size);
+void TextureDescribeQueue(char* text, uint32_t size);
+// Claude UNDRAWN: a picture that waits for room gets its turn at once, and one that nothing reads any more is read here.
+void TextureLoadNow(CTexture* texture);
 void TextureSetTextureSubstitutions(const char* from, const char* to);
 void TextureSetUserData(CTexture* texture, GxTexUserFunc userFunc, void* userArg);
 int32_t TextureUnloadBlob(const char* fileName);

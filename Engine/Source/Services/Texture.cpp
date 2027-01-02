@@ -1939,6 +1939,50 @@ void AsyncTextureSuccessCallback(CTexture* texture) {
     texture->m_asyncObject = nullptr;
 }
 
+// Claude UNDRAWN
+void TextureDescribe(CTexture* texture, char* text, uint32_t size) {
+    const CAsyncObject* object = texture->m_asyncObject;
+    SStrPrintf(text, size, "%s, flags %X, %s, %u bytes", texture->m_filename, texture->m_flags,
+        !object ? "nothing is being read" : !object->m_buffer ? "it waits for room" : object->m_isCurrent ? "it is being read" : object->m_isRead ? "it has been read"
+            : "it waits to be read", object ? object->m_size : 0);
+}
+
+void TextureDescribeQueue(char* text, uint32_t size) {
+    SStrPrintf(text, size, "pictures: %u of %u bytes on their way, %d wait for room, files are %sbeing read", s_asyncLoadBufferUsed, s_readAhead, AsyncTextureStatus(),
+        AsyncFileReadIsReading() ? "" : "not ");
+}
+
+void TextureLoadNow(CTexture* texture) {
+    if (texture->m_asyncObject) {
+        if (!texture->m_asyncObject->m_buffer) {
+            AsyncTextureProcess(texture->m_asyncObject, 1);
+        }
+
+        return;
+    }
+
+    if (texture->m_gxTex || texture->m_atlas) {
+        return;
+    }
+
+    // As in TextureRefreshAssetPacks.
+    char path[260];
+    const uint32_t length = SStrCopy(path, texture->m_filename, sizeof(path));
+    void* data = nullptr;
+    uint32_t bytes = 0;
+
+    if (length + 4 >= sizeof(path)) {
+        return;
+    }
+
+    SStrCopy(path + length, ".blp", sizeof(path) - length);
+
+    if (SFile::LoadFile(path, &data, &bytes, 0, nullptr)) {
+        PumpBlpTextureAsync(texture, data);
+        SFile::Unload(data);
+    }
+}
+
 // VERIFY: f4bfd60d manual
 // OFFSET: 0x004B7F10
 int32_t AsyncTextureStatus() {

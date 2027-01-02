@@ -11,6 +11,7 @@
 #include "WoW/Source/Object/ObjectClient/UnitSilly.h"
 #include "WoW/Source/Object/ObjectClient/KillCam.h"
 #include "WoW/Source/Object/ObjectClient/PlayOfTheGame.h"
+#include "WoW/Source/Object/ObjectClient/UndrawnObjects.h"
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
@@ -1782,6 +1783,7 @@ void CGGameUI::InitializeFrameXML() {
     UnitSilly::RegisterScripts(); // Claude SILLY
     KillCam::RegisterScripts(); // Claude KILLCAM
     PlayOfTheGame::RegisterScripts(); // Claude POTG
+    UndrawnObjects::RegisterScripts(); // Claude UNDRAWN
     UnitBattleWear::RegisterScripts(); // Claude WEAR
     UnitBloodSpray::RegisterScripts(); // Claude SPRAY
     UnitCrunch::RegisterScripts(); // Claude CRUNCH
