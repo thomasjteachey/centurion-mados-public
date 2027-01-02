@@ -24,14 +24,20 @@ namespace CharacterFightMap {
     // For CMap::Load: this map must not hold up the screen until it has been read.
     bool Streams();
 
-    // The map round the point has been read.
+    // The map round the point has been read, or as much of it as is worth waiting for.
     bool Ready();
 
     // How many frames of it have been drawn since it was opened.
     int32_t Frames();
 
-    // It is still being read after longer than anybody should look at a black picture.
+    // It has been read for longer than anybody should look at a loading picture.
     bool TooLong();
+
+    // Something is being read.
+    bool Reads();
+
+    // For the self-test: as if pictures were being read all the time (1), or the ground as well (2). 0 ends it.
+    void Pretend(int32_t what);
 
     void Look(const C3Vector& from, const C3Vector& at, float fov);
 

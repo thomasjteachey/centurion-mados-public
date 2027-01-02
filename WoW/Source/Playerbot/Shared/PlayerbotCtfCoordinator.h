@@ -38,9 +38,9 @@ namespace playerbot
 // the next in line takes over the moment the runner dies. Only the runner
 // crosses the map for the enemy flag. Everyone else takes a flag only when
 // already standing near it, returns their own dropped flag, and otherwise
-// escorts the runner, holds the flag room, or fights. A carrier that is a worse
-// runner and meets the runner with no enemy in sight drops the flag at the
-// runner's feet.
+// escorts the runner, holds the flag room, or fights. A carrier that meets a
+// better runner drops the flag at its feet once no enemy is close enough to get
+// there first, and one about to die hands it to whoever beside it will live.
 //
 // The plan is kept per team per battleground instance and rebuilt lazily from
 // the bots' own decision ticks. All bots of one instance tick on that map's
@@ -70,6 +70,7 @@ struct CtfBotOrders
 
     bool enemyFlagPickable = false;  // on its stand or lying on the ground
     bool ownFlagAtBase = false;
+    bool ownFlagTaken = false;       // an enemy is carrying it
     Position ownFlagStand;
     Position enemyFlagStand;
 
@@ -79,9 +80,26 @@ struct CtfBotOrders
     bool pickupIsOpportunistic = false;  // allowed only because the bot is near it
     bool pickupNearby = false;           // close enough to click now
 
-    // Carrying, our flag is away, and the bot is already in its own flag room:
-    // it can stand and fight there instead of guarding a run it cannot finish.
+    // Carrying, our flag is away, and the bot is already where it waits for it,
+    // its own flag room or the roof: it can stand and fight there instead of
+    // guarding a run it cannot finish. Not while it leads somebody round.
     bool carrierHolding = false;
+
+    // One of the one or two bots a team leaves to fight in the field while the
+    // rest are after the enemy carrier.
+    bool staysToFight = false;
+
+    // Posted where the enemy carrier comes by next if the rest chase it round
+    // its base.
+    bool trapping = false;
+    Position trapPost;
+
+    // A power-up worth the few steps to it, and this bot's to take.
+    bool powerUp = false;
+    Position powerUpSpot;
+
+    // The runner, close to the enemy base: the escorts are nearly here.
+    bool waitForEscorts = false;
 
     bool handoffGive = false;
     bool handoffReceive = false;
@@ -97,14 +115,14 @@ public:
     // Gulch or Twin Peaks match.
     static bool GetOrders(Player const* bot, CtfBotOrders& orders);
 
-    // True for the runner a flag was just dropped for. That flag is kept for
-    // the runner for a few seconds (GetOrders offers it to nobody else), and
-    // the runner picks it up without the usual dropped-flag hesitation.
+    // True for the bot a flag was just dropped for. That flag is kept for it
+    // for a few seconds (GetOrders offers it to nobody else), and it picks it
+    // up without the usual dropped-flag hesitation.
     static bool IsHandoffReceiverFor(Player const* bot, ObjectGuid const& flagGuid);
 
-    // The giving carrier calls this once it stands next to the runner. The flag
-    // goes down through the battleground's own drop event and is reserved for
-    // the runner. True when the flag was dropped.
+    // The giving carrier calls this once it stands next to its receiver. The
+    // flag goes down through the battleground's own drop event and is reserved
+    // for the receiver. True when the flag was dropped.
     static bool DropFlagForHandoff(Player* giver);
 
     // One line per team, for .playerbot pvp ctf.

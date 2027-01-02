@@ -43,6 +43,7 @@ public:
         to.stancesNot = from.m_shapeshiftExclude[0];
         to.targets = from.m_targets;
         to.targetCreatureType = from.m_targetCreatureType;
+        to.facing = from.m_facingCasterFlags;
         to.casterAuraState = from.m_casterAuraState;
         to.targetAuraState = from.m_targetAuraState;
         to.casterAuraStateNot = from.m_excludeCasterAuraState;
@@ -223,4 +224,14 @@ bool CharacterFightBots::IsBlow(int32_t spellID) {
 
 bool CharacterFightBots::IsShot(int32_t spellID) {
     return DefenseOf(spellID) == 3;
+}
+
+bool CharacterFightBots::IsForward(int32_t spellID) {
+    SpellRec spell;
+    return spellID > 0 && g_spellDB.GetRecord(spellID, &spell) && (spell.m_facingCasterFlags & 1);
+}
+
+bool CharacterFightBots::IsBackstab(int32_t spellID) {
+    SpellRec spell;
+    return spellID > 0 && g_spellDB.GetRecord(spellID, &spell) && spell.m_name && !SStrCmp(spell.m_name, "Backstab", STORM_MAX_STR);
 }

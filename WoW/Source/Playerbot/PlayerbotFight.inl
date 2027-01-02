@@ -11,8 +11,48 @@ constexpr uint32 SLICE = 50;
 constexpr uint32 THINK = 250;
 constexpr uint32 COMBAT = 5500;
 constexpr float RAGE = 10.0f;               // kept in tenths
+constexpr float RUNS = 7.0f;                // yards a second
+
+// A jump to turn round in, as in the server's PlayerbotJumpTurn.cpp: milliseconds.
+constexpr uint32 JUMP_LASTS = 825;
+constexpr uint32 JUMP_TURNS = 90;           // it leaves the ground first
+constexpr uint32 JUMP_HOLDS = 130;          // after the cast it still looks there
+constexpr uint32 JUMP_GIVES_UP = 450;
+constexpr uint32 ROOM_WAIT = 1000;          // for a stretch to jump along, then it stops instead
+constexpr uint32 ROOM_MEMORY = 3000;
+
+// The server's hunters (DriveHunterKiteLoop in PlayerbotPvpLifecycleActions.cpp).
+constexpr uint32 DRIVE = 100;
+constexpr float PLANT_LEAD = 0.55f;         // seconds before the next Auto Shot it stops for it
+constexpr uint32 PLANT_MOST = 2200;
+constexpr uint32 MONGOOSE_BITE = 81285;
+
+struct Turn {                               // in the air to cast at somebody it runs from
+    uint32 spell = 0;
+    ObjectGuid target;
+    uint32 began = 0;
+    uint32 cast = 0;                        // when it has
+};
+
+struct Pending {                            // a spell it has to stop or turn round for
+    uint32 spell = 0;
+    ObjectGuid target;
+    uint32 until = 0;
+};
 
 struct Fighter {
+    Turn turn;
+    Pending pending;
+    int32 aim = -1;                         // whom it turns to
+    uint32 aimUntil = 0;
+    float room = 0.0f;                      // how far its way goes straight on
+    uint32 waitsForRoom = 0;                // until when, and until when it has done so lately
+    uint32 waitedForRoom = 0;
+    uint32 drive = 0;                       // a hunter: when it next looks where to stand
+    uint32 driven = 0;                      // until when nothing else says where to
+    uint32 planted = 0;                     // until when it stands still for its shot
+    uint32 fled = 0;                        // since when it has been running away
+    uint32 cornered = 0;                    // until when there is nowhere to run
     std::unique_ptr<Totem> totems[MAX_SUMMON_SLOT];
     uint32 totemUntil[MAX_SUMMON_SLOT] = {};
     uint32 totemNext[MAX_SUMMON_SLOT] = {};
@@ -413,8 +453,22 @@ void Reward(Unit* unit, float dealt) {
     }
 }
 
+void StopTurn(Unit* unit) {
+    if (SlotOf(unit) < 0) {
+        return;
+    }
+
+    Of(unit).turn = Turn();
+    Of(unit).pending = Pending();
+
+    if (Player* player = unit->ToPlayer()) {
+        player->jumps = false;
+    }
+}
+
 void Fall(Unit* victim, Unit* killer) {
     victim->health = 0;
+    StopTurn(victim);
     StopCasts(victim);
     StopCast(victim, CURRENT_AUTOREPEAT_SPELL, false);
     StopCast(victim, CURRENT_MELEE_SPELL, false);
@@ -854,7 +908,9 @@ void Dispel(Player* caster, Unit* target, uint32 mask, int32 count) {
 
     for (int32 i = 0; i < std::max(1, count) && !list.empty(); i++) {
         const size_t which = urand(0, uint32(list.size() - 1));
-        EndAura(list[which].GetAura());
+        Aura* aura = list[which].GetAura();
+        EndAura(aura);
+        DispelMemory::Note(target, aura->caster, aura->GetId());
         list.erase(list.begin() + which);
     }
 
@@ -865,6 +921,7 @@ void LeapTo(Player* who, Unit const* other, SpellInfo const* spell, float const 
     const float way = who->GetExactDist(Position(to[0], to[1], to[2]));
     const float seconds = speed > 0.0f ? way / speed : 0.0f;
     s_events.push_back({PlayerbotFight::KIND_LEAP, SlotOf(who), SlotOf(other), int32(spell->Id), way, seconds, {to[0], to[1], to[2]}});
+    StopTurn(who);
     who->m_positionX = to[0];
     who->m_positionY = to[1];
     who->m_positionZ = to[2];
@@ -1491,7 +1548,138 @@ void Go(Player* self, SpellInfo const* spell, Unit* target) {
     Spend(self, spell);
 }
 
-char const* Cast(Player* self, SpellInfo const* spell, Unit* target) {
+// --- turning round ---
+
+// Of running.
+float SpeedOf(Unit const* unit) { return std::max(0.2f, 1.0f + (unit->MostOf(SPELL_AURA_MOD_INCREASE_SPEED) + unit->LeastOf(SPELL_AURA_MOD_DECREASE_SPEED)) * 0.01f); }
+
+void AimAt(Player* self, Unit const* target, uint32 time) {
+    Of(self).aim = SlotOf(target);
+    Of(self).aimUntil = s_now + time;
+}
+
+// How far a cone in front of the caster reaches, 0 for any other spell.
+float ConeReach(SpellInfo const* spell) {
+    float reach = 0.0f;
+
+    for (SpellEffectInfo const& effect : spell->_effects) {
+        for (Targets kind : {effect.TargetA.target, effect.TargetB.target}) {
+            if (effect.Radius > 0.0f && (kind == TARGET_UNIT_CONE_ENEMY_24 || kind == TARGET_UNIT_CONE_ENEMY_54 || kind == TARGET_UNIT_CONE_ENEMY_104)) {
+                reach = reach > 0.0f ? std::min(reach, effect.Radius) : effect.Radius;
+            }
+        }
+    }
+
+    return reach;
+}
+
+// Marks, curses and most of what hurts over time go out whichever way the caster looks.
+bool NeedsTargetInFront(SpellInfo const* spell) {
+    return (spell->FacingCasterFlags & 1) || spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE || ConeReach(spell) > 0.0f
+        || (spell->SpellFamilyName == SPELLFAMILY_PALADIN && ((spell->SpellFamilyFlags[0] & 0x00200000) || (spell->SpellFamilyFlags[1] & 0x00010000)));     // Holy Shock
+}
+
+// Whether it can jump, turn to somebody behind it, cast and run on.
+playerbot::JumpTurn::Outcome CheckJump(Player const* self, Unit const* target, PvpClassSpellContext const* context, SpellInfo const* spell) {
+    using playerbot::JumpTurn::Outcome;
+
+    if (!self || !target || !spell || !self->IsAlive() || !NeedsTargetInFront(spell) || spell->CastTime > 0 || spell->IsChanneled() || spell->IsAutoRepeatRangedSpell() || spell->IsNextMeleeSwingSpell()) {
+        return Outcome::NotApplicable;
+    }
+
+    const float cone = ConeReach(spell);
+
+    // A kick does not wait.
+    if (cone <= 0.0f && (spell->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || (context && playerbot::PvpCore::IsInterruptPressDecision(self, *context)))) {
+        return Outcome::NotApplicable;
+    }
+
+    for (SpellEffects effect : {SPELL_EFFECT_LEAP, SPELL_EFFECT_JUMP, SPELL_EFFECT_JUMP_DEST, SPELL_EFFECT_LEAP_BACK, SPELL_EFFECT_CHARGE, SPELL_EFFECT_CHARGE_DEST}) {
+        if (spell->HasEffect(effect)) {
+            return Outcome::NotApplicable;
+        }
+    }
+
+    Fighter const& mine = Of(self);
+
+    if (mine.turn.spell) {
+        return Outcome::NoRoom;
+    }
+
+    if (!self->walks || self->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING)) {
+        return Outcome::NotApplicable;
+    }
+
+    const float speed = RUNS * SpeedOf(self);
+    const float flight = speed * JUMP_LASTS * 0.001f;
+
+    // On the realm the blows of who runs away go out backwards. Here they are to be seen.
+    if (spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE) {
+        const float way = self->GetExactDist2d(target) + (target->walks ? 0.0f : speed * 0.25f);
+        return way > self->GetMeleeRange(target) - 0.2f ? Outcome::NotApplicable : mine.room < flight ? Outcome::NoRoom : Outcome::Started;
+    }
+
+    if (mine.room < flight) {
+        return Outcome::NoRoom;
+    }
+
+    // It casts about a third of the way through.
+    const float x = self->m_positionX + std::cos(self->m_orientation) * flight * 0.35f;
+    const float y = self->m_positionY + std::sin(self->m_orientation) * flight * 0.35f;
+    const float way = target->GetExactDist2d(x, y);
+    const float most = cone > 0.0f ? cone + target->reach : playerbot::PvpCore::SpellMaxRange(self, spell);
+    const float least = Nearest(const_cast<Player*>(self), const_cast<Unit*>(target), spell);
+    return way > most - 1.5f || (least > 0.0f && way < least + 0.5f) ? Outcome::NoRoom : Outcome::Started;
+}
+
+// Nothing leaves anybody's back: a spell that needs its target in front is cast in a jump by who runs away from it, and
+// otherwise it stops and turns (PlayerbotPvpClassActions.cpp). Null if it looks there already.
+char const* Faces(Player* self, SpellInfo const* spell, Unit* target, PvpClassSpellContext const* context) {
+    using playerbot::JumpTurn::Outcome;
+    Fighter& mine = Of(self);
+
+    if (!target || target->team == self->team || SlotOf(target) < 0 || !NeedsTargetInFront(spell) || self->HasInArc(playerbot::JumpTurn::FacingArc(spell), target)) {
+        return nullptr;
+    }
+
+    if (mine.turn.spell) {
+        return "facing";
+    }
+
+    if (self->walks) {
+        switch (CheckJump(self, target, context, spell)) {
+            case Outcome::Started:
+                mine.turn.spell = spell->Id;
+                mine.turn.target = target->GetGUID();
+                mine.turn.began = s_now;
+                self->jumps = true;
+                Tell(PlayerbotFight::KIND_JUMP, self, target, spell->Id, 0.0f, JUMP_LASTS * 0.001f);
+                return "turns";
+            case Outcome::NoRoom:
+                // The way straightens out soon, as a rule.
+                if (mine.waitedForRoom <= s_now) {
+                    mine.waitsForRoom = s_now + ROOM_WAIT;
+                    mine.waitedForRoom = s_now + ROOM_MEMORY;
+                }
+
+                if (mine.waitsForRoom > s_now) {
+                    return "room";
+                }
+                break;
+            default:
+                // It would be out of reach before it has turned round.
+                if (spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE) {
+                    return "back";
+                }
+                break;
+        }
+    }
+
+    AimAt(self, target, 700);
+    return "facing";
+}
+
+char const* Cast(Player* self, SpellInfo const* spell, Unit* target, PvpClassSpellContext const* context = nullptr) {
     // Out of a form that is in the way, but only when the spell could go at once.
     if (self->shapeForm && (self->GetClass() == CLASS_DRUID || self->GetClass() == CLASS_SHAMAN) && spell->Id != 82419 && !self->history.HasCooldown(spell->Id) && !self->history.HasGlobalCooldown(spell)
         && !self->IsNonMeleeSpellCast(false, false, true) && !self->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) && !spell->HasAura(SPELL_AURA_MOD_SHAPESHIFT)
@@ -1530,12 +1718,28 @@ char const* Cast(Player* self, SpellInfo const* spell, Unit* target) {
 
     const int32 time = int32(self->ModSpellCastTime(spell, int32(spell->CalcCastTime())));
     const bool still = time > 0 || (spell->IsChanneled() && !spell->IsMoveAllowedChannel());
+    char const* why = still && Of(self).turn.spell ? "jumping" : still && self->walks ? "walking" : Faces(self, spell, target, context);
 
-    if (still && self->walks) {
-        Of(self).order = {PlayerbotFight::WISH_STAND, -1, 0.0f};
-        Of(self).orderUntil = s_now + 600;
-        Of(self).think = s_now + SLICE;
-        return "walking";
+    if (why && !strcmp(why, "turns")) {
+        return nullptr;
+    }
+
+    if (why && (!strcmp(why, "walking") || (!strcmp(why, "facing") && !Of(self).turn.spell))) {
+        Pending& pending = Of(self).pending;
+
+        if (pending.spell != spell->Id) {
+            pending.spell = spell->Id;
+            pending.target = target ? target->GetGUID() : self->GetGUID();
+            pending.until = s_now + 900;
+        }
+
+        if (target && target != self) {
+            AimAt(self, target, 700);
+        }
+    }
+
+    if (why) {
+        return why;
     }
 
     if (spell->StartRecoveryTime) {
@@ -1559,6 +1763,56 @@ char const* Cast(Player* self, SpellInfo const* spell, Unit* target) {
 
     Tell(PlayerbotFight::KIND_CAST, self, target != self ? target : nullptr, spell->Id, 0.0f, time * 0.001f);
     return nullptr;
+}
+
+// It stands still and has turned round, or it has given that up.
+void TickPending(Player* self) {
+    Fighter& mine = Of(self);
+
+    if (!mine.pending.spell || self->walks) {
+        mine.pending = mine.pending.until > s_now ? mine.pending : Pending();
+        return;
+    }
+
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(mine.pending.spell);
+    Unit* target = UnitOf(mine.pending.target);
+    char const* why = target && mine.pending.until > s_now ? Cast(self, spell, target) : "too late";
+
+    if (!why || strcmp(why, "facing")) {
+        mine.pending = Pending();
+    }
+}
+
+// In the air: it casts as soon as it looks there.
+void TickTurn(Player* self) {
+    Fighter& mine = Of(self);
+    Turn& turn = mine.turn;
+
+    if (!turn.spell) {
+        return;
+    }
+
+    const uint32 since = s_now - turn.began;
+
+    if (since >= JUMP_LASTS || self->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING)) {
+        turn = Turn();
+        self->jumps = false;
+        return;
+    }
+
+    if (turn.cast || since < JUMP_TURNS) {
+        return;
+    }
+
+    Unit* target = UnitOf(turn.target);
+
+    if (!target || !target->IsAlive() || since >= JUMP_GIVES_UP) {
+        turn.cast = s_now;
+    } else if (self->HasInArc(0.6f, target)) {
+        turn.cast = s_now;
+        char const* why = Cast(self, sSpellMgr->GetSpellInfo(turn.spell), target);
+        mine.thought += why ? std::string(", in the air refused: ") + why : std::string(", in the air done");
+    }
 }
 
 // --- one slice of time ---
@@ -1737,10 +1991,16 @@ void TickSwings(Player* self) {
     }
 
     mine.shot = std::max(0.0f, mine.shot - seconds);
+
+    // Half a second of every shot is aiming, and that one does standing still (Unit::_UpdateAutoRepeatSpell).
+    if (self->walks && mine.shotKind != PlayerbotFight::SHOT_NONE) {
+        mine.shot = std::max(mine.shot, 0.5f * PaceOf(self, 2) / std::max(0.1f, mine.pace[2]));
+    }
+
     const bool able = !mine.busy && !self->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING) && !self->HasUnitFlag(UNIT_FLAG_PACIFIED);
     Unit* victim = self->GetVictim();
 
-    if (able && victim && self->IsValidAttackTarget(victim) && !self->HasStealthAura() && !self->IsNonMeleeSpellCast(false, false, true) && self->IsWithinMeleeRange(victim)
+    if (able && victim && self->IsValidAttackTarget(victim) && !self->HasStealthAura() && !self->IsNonMeleeSpellCast(false, false, true) && self->IsWithinMeleeRange(victim) && self->HasInArc(2.0f * float(M_PI) / 3.0f, victim)
         && !victim->HasBreakableByDamageCrowdControlAura() && self->IsWithinLOSInMap(victim)) {
         const bool pair = mine.weapon[1] > 0.0f && !self->shapeForm;
 
@@ -1799,7 +2059,7 @@ void TickSwings(Player* self) {
     SpellInfo const* spell = repeat->m_spellInfo;
 
     if (able && !self->walks && mine.shot <= 0.0f && mine.shotKind != PlayerbotFight::SHOT_NONE && !self->IsNonMeleeSpellCast(false, false, true) && way >= Nearest(self, target, spell) && way <= spell->GetMaxRange() + 3.0f
-        && self->IsWithinLOSInMap(target) && !target->HasBreakableByDamageCrowdControlAura()) {
+        && self->IsWithinLOSInMap(target) && self->HasInArc(float(M_PI), target) && !target->HasBreakableByDamageCrowdControlAura()) {
         const float flight = way / (spell->Speed > 0.0f ? spell->Speed : 40.0f);
         mine.shot = mine.shotKind == PlayerbotFight::SHOT_WAND ? 1.6f : PaceOf(self, 2);
         Tell(PlayerbotFight::KIND_SHOOT, self, target, spell->Id, 0.0f, flight);
@@ -1950,11 +2210,154 @@ Unit* Closest(Player* self) {
     return best;
 }
 
+// Where a hunter stands, which on the realm is not for its spells to say either (DriveHunterKiteLoop): as far off as it
+// shoots, still for the half second of every Auto Shot and on the move in between, and away from who comes too near. One
+// that has learned Mongoose Bite keeps nearer and goes up to who is stung for it.
+bool DriveHunter(Player* self) {
+    Fighter& mine = Of(self);
+    Unit* prey = UnitOf(self->target);
+    prey = prey && self->IsValidAttackTarget(prey) ? prey : self->GetVictim();
+    playerbot::HunterAutoShotRangeInfo range;
+
+    if (!prey || !self->IsValidAttackTarget(prey) || !playerbot::PvpCore::GetHunterAutoShotRange(self, prey, range)) {
+        mine.planted = 0;
+        return false;
+    }
+
+    // What needs it to stand still, or has it in the air, comes first.
+    if (mine.turn.spell || mine.pending.spell || self->IsNonMeleeSpellCast(false, false, true)) {
+        return true;
+    }
+
+    const float way = range.exactDistance;
+    const float most = range.maxRange - range.movingAllowance;
+    const float least = range.minRange + playerbot::PLAYERBOT_HUNTER_AUTOSHOT_MIN_SAFETY_MARGIN;
+    const bool bites = self->HasSpell(MONGOOSE_BITE);
+    const float ideal = bites ? std::max(10.0f, least + 1.0f) : std::max(least + 1.0f, most - 5.0f);
+    const bool goesIn = bites && !self->history.HasCooldown(MONGOOSE_BITE) && std::any_of(prey->auras.begin(), prey->auras.end(), [&](std::unique_ptr<Aura> const& aura) {
+        const uint32 first = aura->info->GetFirstRankSpell()->Id;
+        return !aura->ended && aura->caster == self->GetGUID() && (first == 1978 || first == 3034 || first == 3043);
+    });
+    const float wanted = goesIn ? 3.0f : ideal;
+    const bool sees = self->IsWithinLOSInMap(prey);
+    const float haste = PaceOf(self, 2) / std::max(0.1f, mine.pace[2]);
+    const float speed = prey->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED) || !prey->walks ? 0.0f : RUNS * SpeedOf(prey);
+    const float leaves = std::max(0.0f, speed * std::cos(prey->m_orientation - self->GetAbsoluteAngle(prey)));
+    const bool escapes = leaves > 0.0f && way + leaves * (0.5f * haste + 0.1f) > most;
+    const bool tooNear = way <= least;
+
+    auto stand = [&]() {
+        Wish(self, PlayerbotFight::WISH_STAND, nullptr, 0.0f, 3 * DRIVE);
+        AimAt(self, prey, 3 * DRIVE);
+        mine.fled = 0;
+        return true;
+    };
+
+    auto flee = [&](float to) {
+        // There is nowhere to.
+        if (mine.cornered > s_now) {
+            return false;
+        }
+
+        if (!mine.fled || self->walks) {
+            mine.fled = s_now;
+        } else if (s_now - mine.fled > 600) {
+            mine.fled = 0;
+            mine.cornered = s_now + 1500;
+            return false;
+        }
+
+        Wish(self, PlayerbotFight::WISH_FLEE, prey, to - 2.0f, 3 * DRIVE);
+        return true;
+    };
+
+    auto keep = [&]() {
+        // After somebody on the run it runs until well inside, in one go.
+        if (!goesIn && leaves > 2.0f) {
+            if (escapes || way > (self->walks ? std::max(least + 3.0f, ideal - 10.0f) : ideal + 2.0f)) {
+                Wish(self, PlayerbotFight::WISH_REACH, prey, std::max(least + 1.0f, ideal - 15.0f), 3 * DRIVE);
+                mine.fled = 0;
+                return true;
+            }
+
+            return stand();
+        }
+
+        if (std::fabs(way - wanted) <= 2.0f) {
+            return stand();
+        }
+
+        if (way > wanted) {
+            Wish(self, PlayerbotFight::WISH_REACH, prey, wanted, 3 * DRIVE);
+            mine.fled = 0;
+            return true;
+        }
+
+        return goesIn || flee(wanted) ? true : stand();
+    };
+
+    if (playerbot::PvpCore::HasBreakableCrowdControlFor(self, prey)) {
+        mine.planted = 0;
+        StopCast(self, CURRENT_AUTOREPEAT_SPELL, false);
+        return way < least + 6.0f && flee(std::max(least + 8.0f, 17.0f)) ? true : stand();
+    }
+
+    if (goesIn && self->IsWithinMeleeRange(prey)) {
+        mine.planted = 0;
+        self->victim = prey->GetGUID();
+        stand();
+        Cast(self, sSpellMgr->GetSpellInfo(MONGOOSE_BITE), prey);
+        return true;
+    }
+
+    if (!sees) {
+        mine.planted = 0;
+        Wish(self, PlayerbotFight::WISH_REACH, prey, std::max(2.0f, self->GetDistance(prey) - 6.0f), 5 * DRIVE);
+        return true;
+    }
+
+    if (tooNear && !goesIn) {
+        mine.planted = 0;
+        return flee(std::max(least + 6.0f, 15.0f)) ? true : stand();
+    }
+
+    mine.planted = goesIn || mine.planted <= s_now ? 0 : mine.planted;
+
+    if (mine.planted) {
+        if (mine.shot <= PLANT_LEAD) {
+            return stand();
+        }
+
+        // It has shot.
+        mine.planted = 0;
+        return keep();
+    }
+
+    // No stopping in front of somebody who gets here before the next shot has left.
+    if (!goesIn && speed > 0.0f && prey->HasInArc(float(M_PI) / 2.0f, self)) {
+        const uint8 kind = prey->GetClass();
+        Item const* arms = prey->ToPlayer() ? prey->ToPlayer()->GetWeaponForAttack(BASE_ATTACK, true) : nullptr;
+        const bool fists = kind == CLASS_WARRIOR || kind == CLASS_ROGUE || ((kind == CLASS_SHAMAN || kind == CLASS_PALADIN) && arms && arms->GetTemplate()->InventoryType == INVTYPE_2HWEAPON);
+        const float time = std::max(0.5f * haste, prey->victim == self->GetGUID() ? mine.shot : 0.0f) + 0.1f;
+
+        if (fists && way - speed * time <= least && flee(std::max(least + 6.0f, 15.0f))) {
+            return true;
+        }
+    }
+
+    if (!goesIn && way <= most && !escapes && mine.shot <= PLANT_LEAD) {
+        mine.planted = s_now + PLANT_MOST;
+        return stand();
+    }
+
+    return keep();
+}
+
 void Think(Player* self) {
     Fighter& mine = Of(self);
     mine.think = s_now + THINK + urand(0, 60);
 
-    if (mine.busy) {
+    if (mine.busy || mine.pending.spell || (mine.turn.spell && !mine.turn.cast)) {
         return;
     }
 
@@ -1971,6 +2374,8 @@ void Think(Player* self) {
 
     const bool intends = context.spellId != 0;
     bool moves = false;
+    const PlayerbotFight::Order before = mine.order;
+    const uint32 beforeUntil = mine.orderUntil;
 
     switch (context.movementDirective) {
         case Directive::ReachMeleeRange:
@@ -2031,7 +2436,7 @@ void Think(Player* self) {
         }
 
         if (spell && (target || context.targetMode == TargetMode::Self)) {
-            char const* why = Cast(self, spell, target);
+            char const* why = Cast(self, spell, target, &context);
             mine.thought += why ? std::string(" refused: ") + why : std::string(" done");
             acted = acted || !why;
             self->status = !why ? "cast_executed spell=" + std::to_string(context.spellId) : !strcmp(why, "sight") ? "cast_failed_no_los" : std::string("cast_failed_") + why;
@@ -2073,6 +2478,12 @@ void Think(Player* self) {
             }
         }
     }
+
+    // A hunter goes where DriveHunter has it go.
+    if (mine.driven > s_now) {
+        mine.order = before;
+        mine.orderUntil = beforeUntil;
+    }
 }
 
 void Slice() {
@@ -2104,6 +2515,16 @@ void Slice() {
 
         if (self->IsAlive()) {
             TickTotems(self);
+        }
+
+        if (self->IsAlive()) {
+            TickTurn(self);
+            TickPending(self);
+        }
+
+        if (self->IsAlive() && self->GetClass() == CLASS_HUNTER && s_fighters[i].drive <= s_now && !s_fighters[i].busy && !self->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING)) {
+            s_fighters[i].drive = s_now + DRIVE;
+            s_fighters[i].driven = DriveHunter(self) ? s_now + 3 * DRIVE : 0;
         }
 
         if (self->IsAlive() && s_fighters[i].think <= s_now) {
@@ -2169,6 +2590,37 @@ Creature* ObjectAccessor::GetCreature(WorldObject const&, ObjectGuid const& guid
     }
 
     return s_fighters[(value - 3000) / MAX_SUMMON_SLOT].totems[(value - 3000) % MAX_SUMMON_SLOT].get();
+}
+
+namespace playerbot::JumpTurn {
+
+// A cone is a quarter of a circle; a little less for who is on the move.
+float FacingArc(SpellInfo const* spell) { return spell && ConeReach(spell) > 0.0f ? 80.0f * float(M_PI) / 180.0f : float(M_PI); }
+bool IsActive(Player const* player) { return player && Of(player).turn.spell; }
+bool IsCastPending(Player const* player) { return IsActive(player) && !Of(player).turn.cast; }
+bool IsSeenInFront(Player const* player, Unit const* target, SpellInfo const* spell) { return player->HasInArc(FacingArc(spell), target); }
+bool HasRoom(Player const* player, Unit const* target, PvpClassSpellContext const& context, SpellInfo const* spell) { return CheckJump(player, target, &context, spell) == Outcome::Started; }
+
+bool MustWaitToTurn(Player const* player, Unit const* target, PvpClassSpellContext const& context, SpellInfo const* spell) {
+    return player->walks && !IsSeenInFront(player, target, spell) && CheckJump(player, target, &context, spell) == Outcome::NoRoom;
+}
+
+}
+
+namespace DispelMemory {
+
+Ledger s_ledger;
+
+void Note(Unit const* recipient, ObjectGuid caster, uint32 spell) {
+    if (recipient && SlotOf(recipient) >= 0) {
+        s_ledger.Note(recipient->GetGUID().GetRawValue(), caster.GetRawValue(), spell, s_now);
+    }
+}
+
+std::vector<Removal> Recent(Unit const* recipient, Milliseconds window) {
+    return recipient ? s_ledger.Recent(recipient->GetGUID().GetRawValue(), uint64(window.count()), s_now) : std::vector<Removal>();
+}
+
 }
 
 namespace Bridge {
@@ -2253,7 +2705,7 @@ void Learn(Player& self, int const* spells, int count) {
     }
 }
 
-void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, PlayerbotFight::Arms arms, PlayerbotFight::Shot shot, float radius, const std::vector<int32_t>& talents) {
+void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t tree, PlayerbotFight::Arms arms, PlayerbotFight::Shot shot, float radius, const std::vector<int32_t>& talents, PlayerbotFight::Blade blade) {
     if (slot < 0 || slot >= PlayerbotFight::MOST) {
         return;
     }
@@ -2331,7 +2783,7 @@ void Join(int32_t slot, int32_t team, int32_t classID, int32_t raceID, int32_t t
     self.powerMost[POWER_RAGE] = 1000;
 
     const bool pair = arms == PlayerbotFight::ARMS_PAIR;
-    const bool dagger = classID == CLASS_ROGUE && mine.tree != 1;
+    const bool dagger = blade == PlayerbotFight::BLADE_GUESS ? classID == CLASS_ROGUE && mine.tree != 1 : blade == PlayerbotFight::BLADE_DAGGER;
     auto hold = [&](int32 hand, uint32 kind, uint32 type, uint32 place, float damage, float pace) {
         self.holds[hand] = true;
         self.hands[hand].proto.ItemId = 1 + hand;
@@ -2420,13 +2872,14 @@ void Leave(int32_t slot) {
     Roster();
 }
 
-void Place(int32_t slot, float x, float y, float z, float facing, bool runs) {
+void Place(int32_t slot, float x, float y, float z, float facing, bool runs, float room) {
     if (Player* self = At(slot)) {
         self->m_positionX = x;
         self->m_positionY = y;
         self->m_positionZ = z;
         self->m_orientation = Position::NormalizeOrientation(facing);
         self->walks = runs;
+        s_fighters[slot].room = runs ? room : 0.0f;
 
         if (self->pet) {
             static_cast<Position&>(*self->pet) = *self;
@@ -2523,7 +2976,7 @@ PlayerbotFight::Order Wants(int32_t slot) {
         return {PlayerbotFight::WISH_STRAY, -1, 0.0f};
     }
 
-    if (self->GetCurrentSpell(CURRENT_GENERIC_SPELL) || (self->GetCurrentSpell(CURRENT_CHANNELED_SPELL) && !self->spells[CURRENT_CHANNELED_SPELL].m_spellInfo->IsMoveAllowedChannel())) {
+    if (s_fighters[slot].pending.spell || self->GetCurrentSpell(CURRENT_GENERIC_SPELL) || (self->GetCurrentSpell(CURRENT_CHANNELED_SPELL) && !self->spells[CURRENT_CHANNELED_SPELL].m_spellInfo->IsMoveAllowedChannel())) {
         return {PlayerbotFight::WISH_STAND, -1, 0.0f};
     }
 
@@ -2534,6 +2987,7 @@ PlayerbotFight::State Look(int32_t slot) {
     PlayerbotFight::State state = {};
     Player* self = At(slot);
     state.enemy = -1;
+    state.aim = -1;
 
     if (!self) {
         return state;
@@ -2545,7 +2999,17 @@ PlayerbotFight::State Look(int32_t slot) {
     state.enemy = SlotOf(enemy);
     state.form = int32(self->shapeForm);
     state.owlkin = self->shapeForm == FORM_MOONKIN && self->HasAura(81514);
-    state.speed = std::max(0.2f, 1.0f + (self->MostOf(SPELL_AURA_MOD_INCREASE_SPEED) + self->LeastOf(SPELL_AURA_MOD_DECREASE_SPEED)) * 0.01f);
+    state.speed = SpeedOf(self);
+    Fighter const& mine = s_fighters[slot];
+    state.turns = mine.turn.spell != 0;
+    state.waits = mine.pending.spell != 0 || (mine.orderUntil > s_now && mine.order.wish == PlayerbotFight::WISH_STAND);
+
+    if (state.turns) {
+        state.aim = s_now - mine.turn.began >= JUMP_TURNS && (!mine.turn.cast || s_now < mine.turn.cast + JUMP_HOLDS) ? SlotOf(UnitOf(mine.turn.target)) : -1;
+    } else if (mine.aimUntil > s_now) {
+        state.aim = mine.aim;
+    }
+
     state.stands = self->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED);
     state.changed = self->IsPolymorphed();
     state.helpless = self->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED);

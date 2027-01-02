@@ -384,6 +384,32 @@ void CharacterFightLooks::Draw(Body& body, const CHARACTER_INFO& info, bool mele
     body.hold = hold;
 }
 
+// The list says only what a weapon looks like and which hand it is for: it is what most of the items are that look like it.
+bool CharacterFightLooks::HoldsDagger(const CHARACTER_INFO& info, int32_t slot) {
+    constexpr int32_t WEAPONS = 2;
+    constexpr int32_t DAGGER = 15;
+    const int32_t display = info.m_inventoryItemDisplayID[slot];
+    const int32_t type = info.m_inventoryItemType[slot];
+    int32_t daggers[2] = {};
+    int32_t others[2] = {};
+
+    if (!display || !IsWeapon(type) || type == INVTYPE_2HWEAPON) {
+        return false;
+    }
+
+    for (int32_t i = 0; i < g_itemDB.m_numRecords; i++) {
+        const ItemRec* item = g_itemDB.GetRecordByIndex(i);
+
+        if (item && item->m_displayInfoID == display && item->m_classID == WEAPONS) {
+            const bool same = item->m_inventoryType == type;
+            (item->m_subclassID == DAGGER ? daggers : others)[same]++;
+        }
+    }
+
+    const bool same = daggers[1] || others[1];
+    return daggers[same] > others[same];
+}
+
 void CharacterFightLooks::Equip(CM2Model* model, const CHARACTER_INFO& info) {
     Arm(model, info, false);
 }

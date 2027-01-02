@@ -18,6 +18,12 @@ namespace CharacterFightBots {
     // Whether a spell is a blow with what one has in one's hands, or a shot.
     bool IsBlow(int32_t spellID);
     bool IsShot(int32_t spellID);
+
+    // Whether whom it is cast at has to be in front.
+    bool IsForward(int32_t spellID);
+
+    // For the self-test.
+    bool IsBackstab(int32_t spellID);
 }
 
 #endif

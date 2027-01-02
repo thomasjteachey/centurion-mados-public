@@ -9,6 +9,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
+#include "Engine/Source/Os/OsFile.h"
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Texture.h"
@@ -44,6 +45,10 @@ constexpr float TIME_OF_DAY = 0.44f;
 // Files come in waves (a building names its groups, they name their pictures), and only what is looked at is asked for: it is
 // all there when the camera has turned round once (CharacterFight's LOOK_STEP) without anything being read.
 constexpr int32_t QUIET = 7;
+// A busy disk can take very long, and then the picture of the place is not to stand still for it: after SETTLES only what one
+// walks on is waited for, and after ENOUGH nothing any more. Logs\\CharacterFight.log says what was missing.
+constexpr uint32_t SETTLES = 3000;
+constexpr uint32_t ENOUGH = 12000;
 constexpr uint32_t PATIENCE = 20000;
 constexpr uint32_t HURRY = 24;              // milliseconds of every frame
 constexpr uint32_t READ_AHEAD = 0x2000000;  // pictures on their way, in bytes
@@ -57,6 +62,11 @@ bool s_behind;
 bool s_turn;
 uint32_t s_waited;           // milliseconds spent reading, without the time nothing was drawn (a minimized window)
 int32_t s_quiet;            // frames since something was being read
+int32_t s_solid;            // frames since anything else than pictures was
+int32_t s_mapID;
+int32_t s_pretends;
+bool s_noted;
+HSLOG s_log;
 int32_t s_frames;           // drawn since the map was opened
 uint32_t s_drawn;           // when the last frame was drawn
 C44Matrix s_viewProjection;
@@ -74,6 +84,38 @@ void FarClip() {
     // Both, or the world would think the player has just raised it and show a loading screen.
     World::s_farClip = std::min(World::s_farClip, FAR_CLIP);
     World::s_prevFarClip = World::s_farClip;
+}
+
+void Note(const char* what, const char* names) {
+    if (!s_log) {
+        OsCreateDirectory("Logs", 0);
+        SLogCreate("Logs\\CharacterFight.log", 0, &s_log);
+    }
+
+    const MapRec* map = g_mapDB.GetRecord(s_mapID);
+    char text[1400];
+    SStrPrintf(text, sizeof(text), "%s %s after %.1f s and %d frames, still to be read: %s", map && map->m_directory ? map->m_directory : "?", what, s_waited * 0.001f, s_frames, names);
+    SLogWrite(s_log, "%s", text);
+    SLogFlush(s_log);
+}
+
+void SeeWhetherReady() {
+    s_quiet = CharacterFightMap::Reads() ? 0 : s_quiet + 1;
+    s_ready = s_quiet > QUIET;
+
+    if (s_ready || s_waited < SETTLES) {
+        return;
+    }
+
+    char names[1200];
+    const bool needed = AsyncFileReadNames(names, sizeof(names)) || s_pretends == 2;
+    s_solid = needed ? 0 : s_solid + 1;
+    s_ready = s_solid > QUIET || s_waited > ENOUGH;
+
+    if (s_ready || !s_noted) {
+        Note(s_ready ? "shown" : "waits", names);
+        s_noted = true;
+    }
 }
 
 void Draw() {
@@ -130,8 +172,7 @@ void Draw() {
     s_frames++;
 
     if (!s_ready) {
-        s_quiet = AsyncFileReadIsReading() ? 0 : s_quiet + 1;
-        s_ready = s_quiet > QUIET;
+        SeeWhetherReady();
     }
 }
 
@@ -189,6 +230,9 @@ bool CharacterFightMap::Start(int32_t mapID, const C3Vector& at) {
 
     s_waited = 0;
     s_quiet = 0;
+    s_solid = 0;
+    s_mapID = mapID;
+    s_noted = false;
     s_frames = 0;
     s_drawn = OsGetAsyncTimeMs();
     s_ready = false;
@@ -239,7 +283,15 @@ int32_t CharacterFightMap::Frames() {
 }
 
 bool CharacterFightMap::TooLong() {
-    return !s_ready && s_waited > PATIENCE;
+    return s_waited > PATIENCE;
+}
+
+bool CharacterFightMap::Reads() {
+    return s_pretends || AsyncFileReadIsReading();
+}
+
+void CharacterFightMap::Pretend(int32_t what) {
+    s_pretends = what;
 }
 
 void CharacterFightMap::Look(const C3Vector& from, const C3Vector& at, float fov) {

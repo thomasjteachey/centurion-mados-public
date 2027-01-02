@@ -17,10 +17,12 @@ root = pathlib.Path(__file__).resolve().parents[2] / "WoW/Source/Playerbot"
 
 PVP = "src/server/scripts/Playerbot/Pvp/"
 FILES = [PVP + "Playerbot" + n for n in ("PvpCore.cpp", "PvpCore.h", "CtfCoordinator.h", "Forever.h", "ForeverSelectors.inl", "NodeCoordinator.h",
-                                         "ObjectiveCoordinator.h", "PvpClassActions.h", "RandomBotParticipation.h", "SharedStateGuard.h")]
+                                         "ObjectiveCoordinator.h", "PvpClassActions.h", "RandomBotParticipation.h", "SharedStateGuard.h", "DefensiveForm.h", "JumpTurn.h",
+                                         "JumpTurnMath.h", "TravelRoutes.h")]
 FILES += ["src/server/scripts/Playerbot/Pve/PlayerbotPveManager.h", "src/server/shared/SharedDefines.h", "src/server/shared/DataStores/DBCEnums.h",
           "src/server/game/Entities/Unit/UnitDefines.h", "src/server/game/Spells/Auras/SpellAuraDefines.h", "src/server/game/Entities/Item/ItemDefines.h",
-          "src/server/game/Entities/Pet/PetDefines.h", "src/common/Define.h", "src/common/CompilerDefs.h", "src/common/Utilities/EnumFlag.h"]
+          "src/server/game/Entities/Pet/PetDefines.h", "src/common/Define.h", "src/common/CompilerDefs.h", "src/common/Utilities/EnumFlag.h",
+          "src/server/game/Miscellaneous/DispelMemory.h"]
 ENUMS = ["CurrentSpellTypes", "UnitState", "WeaponAttackType", "TypeID", "InventorySlots", "EquipmentSlots", "InventoryPackSlots", "PlayerFlags", "PlayerSpellState",
          "DuelState", "EnchantmentSlot", "InventoryType", "ItemClass", "ItemSubclassWeapon", "ItemSubclassArmor", "ItemSpelltriggerType", "BattlegroundStatus",
          "SpellInterruptFlags", "SpellChannelInterruptFlags", "SpellAuraInterruptFlags", "CreatureFlagsExtra", "ProcFlags"]

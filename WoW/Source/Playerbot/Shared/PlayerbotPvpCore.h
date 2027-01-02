@@ -21,6 +21,7 @@
 #include "Common.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
+#include <vector>
 
 class Player;
 class GameObject;
@@ -57,6 +58,9 @@ struct PvpCoreConfig
     uint32 interruptCommitWindowMs = 350;
     uint32 interruptOffTargetExtraMs = 500;
     uint32 interruptOffTargetNoticePct = 50;
+    // How often a running bot jumps and turns in the air to fire an instant at
+    // something behind it (PlayerbotJumpTurn.cpp). 0 never.
+    uint32 jumpTurnPct = 100;
 };
 
 enum class BattlegroundState : uint8
@@ -74,6 +78,9 @@ struct HunterAutoShotRangeInfo
     float meleeRange = 0.0f;
     float minRange = 0.0f;
     float maxRange = 0.0f;
+    // The part of maxRange that is only there while both are running. It is
+    // gone the moment the hunter stops, and it has to stop to shoot.
+    float movingAllowance = 0.0f;
 };
 
 struct PvpValues
@@ -122,6 +129,7 @@ struct PvpValues
     bool ctfTeamCarrierActive = false;
     float ctfTeamCarrierDistance = 0.0f;
     bool ctfCarrierHolding = false;
+    bool ctfPowerUp = false;
     bool ctfHandoffGive = false;
     bool ctfHandoffReceive = false;
 };
@@ -186,6 +194,8 @@ struct BattlegroundTacticalContext
     FlagCarrierDirective flagCarrierDirective = FlagCarrierDirective::None;
     bool nearbyEnemyActive = false;
     uint8 ctfRole = 0;
+    // Out of mana: the bot breaks off to drink (PvpCore::UpdateDrinkRetreat).
+    bool drinkRetreat = false;
 };
 
 enum class QueueOperationType : uint8
@@ -331,6 +341,11 @@ public:
     static bool HasBreakableCrowdControlFor(Player const* observer, Unit const* target);
     // Dispels on human allies and enhancement Purge neither wait on nor start the shared bot cooldown.
     static bool IsDispelThrottleExempt(Player const* player, uint32 spellId, PvpClassSpellContext::TargetMode mode, Unit const* target);
+    // The bot's own curse, sting, mark or buff was dispelled off this target a
+    // moment ago: putting it straight back only trades global cooldowns with
+    // the dispeller. Never true of a spell that does something besides the
+    // aura, of crowd control, or of healing, absorbs and seals.
+    static bool IsRecastHeldAfterDispel(Player const* player, uint32 spellId, Unit const* target);
     // True when this decision is the interrupt (or stun/silence/incapacitate)
     // the reaction model released this tick, at the caster it released it for.
     // The battleground fast tick delivers it at once instead of waiting for the
@@ -345,6 +360,11 @@ public:
     // its talents: a priest outside Shadow, a holy paladin, a restoration
     // shaman, a restoration druid out of cat and bear form.
     static bool IsHealerSpec(Player const* player);
+    // A restoration shaman running as a Ghost Wolf or a restoration druid
+    // taking a beating as a bear, and the melee attacker it is about (nullptr
+    // when nobody free to hit it is left). See PlayerbotDefensiveForm.h.
+    static bool IsInDefensiveHealerForm(Player const* player);
+    static Unit* GetDefensiveFormThreat(Player const* player);
     // The teammate a healing bot in a battleground or arena keeps inside its
     // heals' reach - the most hurt one, else the nearest one in a fight - or
     // nullptr when it has nobody to look after, or a battleground job (a flag,
@@ -355,6 +375,20 @@ public:
     // nullptr. One answer for the lifecycle, which walks the healer there, and
     // the class executor, which keeps its spells' own movement out of the way.
     static Player* GetHealerWardToApproach(Player const* healer);
+    // A caster or healer out of mana in a battleground or arena leaves the
+    // fight to drink: away from everybody while it is in combat, and down on
+    // the spot the moment combat drops. While this is true the lifecycle owns
+    // the bot's movement (TryRetreatToDrink) and the class layer picks nothing
+    // but the drink. Starts, renews and ends the retreat, so it is asked with
+    // the values of the tick.
+    static bool UpdateDrinkRetreat(Player const* player, PvpValues const& values);
+    // What UpdateDrinkRetreat last answered.
+    static bool IsRetreatingToDrink(Player const* player);
+    // Nowhere to run to: fight on, and do not try again for this long.
+    static void AbandonDrinkRetreat(Player const* player, uint32 retryMs);
+    // Everybody the retreat keeps away from: enemy players it can see, and
+    // whatever is in combat with it.
+    static std::vector<Unit const*> CollectDrinkRetreatThreats(Player const* player);
     static bool IsMovementPreventedByRoot(Player const* player);
     // The spell a stealthed rogue opens with (Ambush, Garrote or Cheap Shot),
     // or 0 when it knows neither. One answer for the class selector and the

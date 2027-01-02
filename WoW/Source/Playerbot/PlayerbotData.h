@@ -13,6 +13,7 @@ struct Spell {
     uint32_t attributes[8];
     uint32_t stances, stancesNot;
     int32_t targets, targetCreatureType;
+    uint32_t facing;                        // 1: the target has to be in front
     int32_t casterAuraState, targetAuraState, casterAuraStateNot, targetAuraStateNot;
     int32_t casterAuraSpell, targetAuraSpell, excludeCasterAuraSpell, excludeTargetAuraSpell;
     int32_t castTime;                       // milliseconds
