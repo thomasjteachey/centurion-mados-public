@@ -103,6 +103,7 @@
 #include "WoW/Source/WorldClient/MapWeather.h"
 #include "WoW/Source/WorldClient/SillyGraphics.h"
 #include "WoW/Source/WorldClient/ArenaScreen.h"
+#include "WoW/Source/WorldClient/InnPictures.h"
 #include "WoW/Source/WorldClient/Sprays.h"
 #include "WoW/Source/WorldClient/World.h"
 #include <algorithm>
@@ -1951,6 +1952,7 @@ void CGWorldFrame::OnWorldRender() {
         HD::GIRenderOpaque(); // HD: hdGI (one colour bounce on the opaque world, before water and transparent models)
     }
     ArenaScreen::Render(); // Arena screen: the video over the Gurubashi Arena; it shines by itself, so after the light passes
+    InnPictures::Render(); // The painted pictures of players in the inns
 
 #ifdef WOWDECOMP_VULKAN
     const auto* outline = CVar::Lookup("centurionOutline");
@@ -2393,6 +2395,7 @@ void CGWorldFrame::RenderWorld(void* param) {
     GxXformView(view);
 
     ArenaScreen::Prepare(); // Arena screen: a live fight is a picture of its own, before this one
+    InnPictures::Prepare(); // A picture for the wall of an inn is taken of a stage of its own, too
     worldFrame->OnWorldUpdate();
     PlayerNameUpdateWorldText();
     worldFrame->OnWorldRender();

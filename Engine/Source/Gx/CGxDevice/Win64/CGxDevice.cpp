@@ -10,6 +10,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxDeviceD3d/CGxDeviceD3d.h"
 #include "Engine/Source/Gx/CGxDeviceD3d9Ex/CGxDeviceD3d9Ex.h"
+#include "Engine/Source/Gx/GxMonitor.h"
 
 // STATIC: 0x00AD8CE8
 static D3DMULTISAMPLE_TYPE s_d3dMultisampleTypes[9] = { D3DMULTISAMPLE_NONE, D3DMULTISAMPLE_2_SAMPLES, D3DMULTISAMPLE_4_SAMPLES, D3DMULTISAMPLE_6_SAMPLES, D3DMULTISAMPLE_8_SAMPLES, D3DMULTISAMPLE_10_SAMPLES, D3DMULTISAMPLE_12_SAMPLES, D3DMULTISAMPLE_14_SAMPLES, D3DMULTISAMPLE_16_SAMPLES };
@@ -58,15 +59,14 @@ int32_t CGxDevice::AdapterFormats(EGxApi api, TSGrowableArray<CGxFormat>& format
 
 // OFFSET: 0x00684D70
 int32_t CGxDevice::AdjustWindowRectToWorkArea(float aspectRatio, C2iVector* adjust, tagRECT* rect) {
-    POINT origin = { 0, 0 };
-    HMONITOR monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    // Centurion: the monitor the player chose (gxMonitor), not always the primary one.
+    GxMonitor::Info monitor;
 
-    MONITORINFO info;
-    info.cbSize = sizeof(info);
-
-    if (!GetMonitorInfoA(monitor, &info)) {
+    if (!GxMonitor::Get(GxMonitor::SELECTED, monitor)) {
         return 0;
     }
+
+    struct { GxMonitor::Area rcWork; } info = { monitor.work };
 
     int32_t height = rect->bottom - rect->top;
     int32_t width = rect->right - rect->left;
@@ -259,53 +259,9 @@ int32_t CGxDevice::DeviceAdapterInfer(uint16_t& deviceID) {
     return result;
 }
 
-// OFFSET: 0x00689E80
-static int CGxMonitorModeSort(const void* a, const void* b) {
-    const CGxMonitorMode* modeA = static_cast<const CGxMonitorMode*>(a);
-    const CGxMonitorMode* modeB = static_cast<const CGxMonitorMode*>(b);
-
-    return modeA->m_size.x * modeA->m_size.y - modeB->m_size.x * modeB->m_size.y;
-}
-
-// OFFSET: 0x00689EA0
-static int32_t FindDisplayDevice(PDISPLAY_DEVICEA device, uint32_t flag) {
-    DWORD i = 0;
-    device->cb = sizeof(DISPLAY_DEVICEA);
-
-    if (!EnumDisplayDevicesA(nullptr, 0, device, 0)) {
-        return 0;
-    }
-
-    while ((flag & device->StateFlags) != flag) {
-        if (!EnumDisplayDevicesA(nullptr, ++i, device, 0)) {
-            return 0;
-        }
-    }
-
-    return 1;
-}
-
 // OFFSET: 0x00689F20
 int32_t CGxDevice::AdapterDesktopMode(CGxMonitorMode& mode) {
-    DISPLAY_DEVICEA device;
-
-    if (!FindDisplayDevice(&device, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE)) {
-        return 0;
-    }
-
-    DEVMODEA devMode;
-    devMode.dmSize = sizeof(devMode);
-
-    if (!EnumDisplaySettingsA(device.DeviceName, ENUM_CURRENT_SETTINGS, &devMode)) {
-        return 0;
-    }
-
-    mode.m_size.x = devMode.dmPelsWidth;
-    mode.m_size.y = devMode.dmPelsHeight;
-    mode.m_refreshRate = devMode.dmDisplayFrequency;
-    mode.m_bpp = devMode.dmBitsPerPel;
-
-    return 1;
+    return GxMonitor::DesktopMode(GxMonitor::SELECTED, mode); // Centurion: gxMonitor
 }
 
 // OFFSET: 0x0068A170
@@ -568,30 +524,7 @@ int32_t CGxDevice::D3d9ExAdapterFormats(TSGrowableArray<CGxFormat>& formats) {
 
 // OFFSET: 0x0068A4C0
 int32_t CGxDevice::AdapterMonitorModes(TSGrowableArray<CGxMonitorMode>& modes) {
-    modes.SetCount(0);
-
-    DISPLAY_DEVICEA device;
-
-    if (!FindDisplayDevice(&device, DISPLAY_DEVICE_PRIMARY_DEVICE)) {
-        return 0;
-    }
-
-    DEVMODEA devMode;
-    devMode.dmSize = sizeof(devMode);
-
-    for (DWORD i = 0; EnumDisplaySettingsA(device.DeviceName, i, &devMode); i++) {
-        if (devMode.dmPelsWidth >= 640 && devMode.dmPelsHeight >= 480 && devMode.dmBitsPerPel >= 16) {
-            CGxMonitorMode* mode = modes.New();
-            mode->m_size.x = devMode.dmPelsWidth;
-            mode->m_size.y = devMode.dmPelsHeight;
-            mode->m_bpp = devMode.dmBitsPerPel;
-            mode->m_refreshRate = devMode.dmDisplayFrequency;
-        }
-    }
-
-    qsort(modes.Ptr(), modes.Count(), sizeof(CGxMonitorMode), CGxMonitorModeSort);
-
-    return modes.Count() != 0;
+    return GxMonitor::Modes(GxMonitor::SELECTED, modes); // Centurion: gxMonitor
 }
 
 #endif

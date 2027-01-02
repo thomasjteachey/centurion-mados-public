@@ -278,6 +278,15 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
             luts.Scale(1.0f - nearLights[i].weight);
             AddLight(luts, nearLights[i].light, time, storm, nearLights[i].weight);
         }
+
+        // Centurion: a light the server put over the zone's (SMSG_OVERRIDE_LIGHT) is graded as where it comes from.
+        const LightRec* overrides[8];
+        float weights[8];
+        const int32_t overrideCount = DayNight::GetLightOverrides(overrides, weights, 8);
+        for (int32_t i = 0; i < overrideCount; i++) {
+            luts.Scale(1.0f - weights[i]);
+            AddLight(luts, overrides[i], time, storm, weights[i]);
+        }
     }
 
     // Our draw changed D3D state behind the client's back: make it send everything again.

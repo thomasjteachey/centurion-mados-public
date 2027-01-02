@@ -279,6 +279,9 @@ namespace DayNight {
     void UpdateStars();
     void AddLightOverride(int32_t lightId, int32_t overrideId, uint32_t duration);
     void RemoveLightOverride(int32_t lightId, uint32_t duration);
+    // Centurion: the server's light overrides that count where the camera is, and how much of the scene each one is
+    // (0..1), in the order they are blended. For what picks lights by itself: the fog and the grading.
+    int32_t GetLightOverrides(const LightRec** lights, float* weights, int32_t max);
     void RenderSky(CPortalView* view);
 }
 

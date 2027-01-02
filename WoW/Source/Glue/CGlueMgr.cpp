@@ -2,6 +2,7 @@
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
+#include "WoW/Source/Ui/CenturionMonitorOption.h"
 #include "WoW/Source/Object/ObjectClient/BodyShape.h"
 #include <cmath>
 #include <cstdarg>
@@ -785,6 +786,7 @@ void CGlueMgr::Resume() {
             CenturionGraphicsProfile::EnsureCVars();
             BodyShape::RegisterCVars(); // Claude SOFT: the character screens show it too
             FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
+            FrameScript_Execute(CenturionClient::MonitorOptionScript, "CenturionMonitorOption", nullptr);
             FrameScript_Execute(CenturionClient::GraphicsOptionsScript, "CenturionGraphicsOptions", nullptr);
             FrameScript_SignalEvent(GLUE_EVENT_FRAMES_LOADED, nullptr);
             CGlueMgr::InitializeFFX();

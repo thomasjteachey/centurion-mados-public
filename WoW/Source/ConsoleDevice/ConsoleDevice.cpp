@@ -249,6 +249,21 @@ void ConsoleDeviceDestroy() {
     GxLogClose();
 }
 
+// Centurion (gxMonitor): what the chosen monitor can show and what its desktop runs at, read at the start and again
+// before every gxRestart, when it may be another monitor.
+void ConsoleDeviceReadMonitor() {
+    GxAdapterMonitorModes(s_gxMonitorModes);
+
+    CGxMonitorMode desktop;
+
+    if (GxAdapterDesktopMode(desktop)) {
+        s_desktopFormat.m_size.x = desktop.m_size.x;
+        s_desktopFormat.m_size.y = desktop.m_size.y;
+        s_desktopFormat.m_colorFormat = desktop.m_bpp > 16 ? CGxFormat::Fmt_ArgbX888 : CGxFormat::Fmt_Rgb565;
+        s_desktopFormat.m_refreshRate = desktop.m_refreshRate;
+    }
+}
+
 // VERIFY: 9ae0e177 manual
 // OFFSET: 0x00769E10
 void ValidateFormatMonitor(CGxFormat& format) {
@@ -331,6 +346,7 @@ void ConsoleDeviceDefaults(OPTION_PAGE page) {
 
     if (page == OPTION_PAGE_0) {
         s_requestedFormat = *s_defaults.m_format;
+        SetGxMonitorCVar(0); // Centurion: back to the primary monitor
         SetGxCVars(s_requestedFormat);
         CCGxRestart(nullptr, nullptr);
     }
@@ -402,19 +418,14 @@ void ConsoleDeviceInitialize(const char* title, bool unused_a2, bool unused_a3) 
 #endif
     ConsoleCommandRegister("gxRestart", CCGxRestart, CATEGORY_GRAPHICS, nullptr);
 
-    GxAdapterMonitorModes(s_gxMonitorModes);
+    ConsoleDeviceReadMonitor();
     ValidateFormatMonitor(s_fallbackFormat);
 
     CGxMonitorMode desktop;
     desktop.m_size.x = 0;
     desktop.m_size.y = 0;
 
-    if (GxAdapterDesktopMode(desktop)) {
-        s_desktopFormat.m_size.x = desktop.m_size.x;
-        s_desktopFormat.m_size.y = desktop.m_size.y;
-        s_desktopFormat.m_colorFormat = desktop.m_bpp > 16 ? CGxFormat::Fmt_ArgbX888 : CGxFormat::Fmt_Rgb565;
-        s_desktopFormat.m_refreshRate = desktop.m_refreshRate;
-    }
+    GxAdapterDesktopMode(desktop);
 
     GxLog("ConsoleDeviceInitialize(): hwDetect = %d, hwChanged = %d", s_hwDetect, s_hwChanged);
 

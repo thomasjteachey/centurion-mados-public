@@ -14,6 +14,7 @@
 #include "WoW/Source/CenturionVideoOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsOptions.h"
 #include "WoW/Source/Ui/CenturionGraphicsProfile.h"
+#include "WoW/Source/Ui/CenturionMonitorOption.h"
 #include "WoW/Source/Ui/MatchEnd.h"
 #include "WarsongGhost.h"
 #include "GameUI.h"
@@ -1883,6 +1884,7 @@ void CGGameUI::InitializeFrameXML() {
     FrameScript_Execute(CenturionClient::TutorialsScript, "CenturionTutorials", nullptr);
     CenturionGraphicsProfile::EnsureCVars();
     FrameScript_Execute(CenturionClient::VideoOptionsScript, "CenturionVideoOptions", nullptr);
+    FrameScript_Execute(CenturionClient::MonitorOptionScript, "CenturionMonitorOption", nullptr);
     FrameScript_Execute(CenturionClient::GraphicsOptionsScript, "CenturionGraphicsOptions", nullptr);
 
     for (const auto& script : CenturionClient::GameplayScripts) {

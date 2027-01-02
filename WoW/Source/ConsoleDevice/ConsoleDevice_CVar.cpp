@@ -9,6 +9,7 @@
 #include "Engine/Source/Gx/CGxFormat.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/GxDynamicScale.h"
+#include "Engine/Source/Gx/GxMonitor.h"
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/Client.h"
@@ -90,6 +91,9 @@ CVar* s_cvGxWindow;
 
 // STATIC: 0x00CABBB4
 static CVar* s_cvWindowResizeLock;
+
+// Centurion (WoW Forever parity): the monitor the game plays on.
+static CVar* s_cvGxMonitor;
 
 // VERIFY: b2a180e4 auto
 // OFFSET: 0x00769240
@@ -203,6 +207,22 @@ static bool CVGxVSyncCallback(CVar* var, const char* oldValue, const char* value
 static bool CVGxWindowCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
     s_requestedFormat.m_window = SStrToInt(value) != 0;
     ConsoleWrite("set pending gxRestart", DEFAULT_COLOR);
+    return true;
+}
+
+// Centurion (WoW Forever parity): see GxMonitor.h for the numbers. Latched like gxWindow: the window moves at the
+// next gxRestart, but the resolutions and refresh rates offered are the new monitor's at once.
+static bool CVGxMonitorCallback(CVar* var, const char* oldValue, const char* value, void* arg) {
+    int32_t monitor = SStrToInt(value);
+
+    if (monitor < 0 || monitor > static_cast<int32_t>(GxMonitor::MAX_MONITORS)) {
+        ConsoleWrite("gxMonitor must be 0 (the primary monitor) or the number of a monitor", DEFAULT_COLOR);
+        return false;
+    }
+
+    GxMonitor::Select(monitor);
+    ConsoleWrite("set pending gxRestart", DEFAULT_COLOR);
+
     return true;
 }
 
@@ -361,6 +381,7 @@ static bool CVGxWindowResizeLockCallback(CVar* var, const char* oldValue, const 
 bool UpdateGxCVars() {
     s_cvGxColorBits->Update();
     s_cvGxDepthBits->Update();
+    s_cvGxMonitor->Update();
     s_cvGxWindow->Update();
     s_cvGxResolution->Update();
     s_cvGxRefresh->Update();
@@ -373,6 +394,13 @@ bool UpdateGxCVars() {
     s_cvGxMultisample->Update();
     s_cvGxMultisampleQuality->Update();
     return s_cvGxFixLag->Update();
+}
+
+// Takes effect with the next SetGxCVars / UpdateGxCVars.
+void SetGxMonitorCVar(int32_t monitor) {
+    char value[16];
+    SStrPrintf(value, sizeof(value), "%d", monitor);
+    s_cvGxMonitor->Set(value, true, false, false, true);
 }
 
 // VERIFY: 716d764e auto
@@ -585,6 +613,8 @@ void RegisterGxCVars() {
     char value[260];
 
     s_cvWidescreen = CVar::Register("widescreen", "Allow widescreen support", 0, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
+    // Before the resolution and the refresh rate: both are checked against this monitor.
+    s_cvGxMonitor = CVar::Register("gxMonitor", "monitor to play on (0 = the primary one)", 3, "0", CVGxMonitorCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvGxWindow = CVar::Register("gxWindow", "toggle fullscreen/window", 3, window ? "1" : "0", CVGxWindowCallback, CATEGORY_GRAPHICS, false, nullptr, false);
     s_cvGxMaximize = CVar::Register("gxMaximize", "maximize game window", 3, window ? "1" : "0", CVGxMaximizeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
 
