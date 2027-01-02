@@ -11,6 +11,7 @@
 #include <utility>
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/Model2/M2Cache.h"
+#include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Model2/M2Scene.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Services/Texture.h"
@@ -141,9 +142,17 @@ int32_t RefreshWorldObject(WOWGUID guid, void* context) {
                 unit->RefreshGraphicsPackModels();
             }
         }
-        if (refresh.effects) {
-            for (auto* effect = object->m_effectList; effect; effect = effect->m_next) {
+        if (refresh.effects && object->m_effectList) {
+            // An effect whose unit is still loading goes to the destroyed list instead of onto the new model.
+            if (object->m_worldModel) {
+                object->m_worldModel->WaitForLoad(nullptr);
+            }
+            // Attaching can still move an effect to another list, so its own m_next may not be used afterwards:
+            // it led into the destroyed list, where two effects kept changing places for ever.
+            for (auto* effect = object->m_effectList; effect; ) {
+                auto* next = effect->m_next;
                 effect->RefreshPackModel();
+                effect = next;
             }
         }
         object->UpdateWorldObject(1);

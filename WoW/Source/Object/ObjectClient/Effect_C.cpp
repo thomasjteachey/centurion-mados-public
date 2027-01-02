@@ -1751,13 +1751,16 @@ void CEffect::AddMountTransition(uint32_t spellId, const SpellVisualKitRec* kit,
 }
 
 void CEffect::RefreshOrphanedPackModels() {
-    for (auto* effect = s_orphanedEffects; effect; effect = effect->m_next) {
+    for (auto* effect = s_orphanedEffects; effect; ) {
+        auto* next = effect->m_next; // it may go to the destroyed list
         effect->RefreshPackModel();
+        effect = next;
     }
 }
 
 void CEffect::RefreshPackModel() {
-    if (!m_model || !m_effectNameRec || !m_spellId || m_mountTransition) {
+    // 0x100: on the destroyed list, it only fades out.
+    if (!m_model || !m_effectNameRec || !m_spellId || m_mountTransition || (m_flags & 0x100)) {
         return;
     }
 
