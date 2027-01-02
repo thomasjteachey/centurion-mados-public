@@ -191,9 +191,9 @@ void WhyNot(CGGameObject_C* object, const CGCamera* camera, char* why, size_t si
         return;
     }
 
-    // Spawn and Despawn are played once. Their ends may show nothing at all.
+    // Spawn and Despawn are played once. Their ends may show nothing at all. Out of view an animation stands still.
     if (const auto* animated = dynamic_cast<const CGGameObject_C_TypeAnimated*>(object->m_typeData)) {
-        if ((animated->m_animState == 0 || animated->m_animState == 12) && static_cast<int32_t>(FrameTime::s_curTimeMs - animated->m_nextAnimTime) > 0) {
+        if (!entity->m_culled && (animated->m_animState == 0 || animated->m_animState == 12) && static_cast<int32_t>(FrameTime::s_curTimeMs - animated->m_nextAnimTime) > 0) {
             std::snprintf(why, size, "it stays at the end of its animation %s", CGGameObject_C_TypeAnimated::s_animStateNames[animated->m_animState]);
             return;
         }
@@ -224,20 +224,31 @@ void WhyNot(CGGameObject_C* object, const CGCamera* camera, char* why, size_t si
         entity->QueryInterior() ? "a building" : "the open", entity->m_sphere.r);
 }
 
-// Everything between the object and the screen once more: pictures, model file, model, place in the map, animation.
+// The pictures that its model waits for, at once. False if it waits for none.
+bool LoadPictures(CGGameObject_C* object) {
+    CM2Model* model = object->m_worldModel;
+    bool waits = false;
+
+    if (!model || !model->IsLoaded(0, 0)) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < model->m_shared->m_data->m_textures.m_count; i++) {
+        if (model->m_textures[i] && !TextureGetGxTex(model->m_textures[i], 0, nullptr)) {
+            TextureLoadNow(model->m_textures[i]);
+            waits = true;
+        }
+    }
+
+    return waits;
+}
+
+// Everything between the object and the screen once more: model file, model, place in the map, animation.
 void Reload(CGGameObject_C* object) {
     const WOWGUID guid = object->m_obj->m_guid;
     CM2Model* old = object->m_worldModel;
 
     if (old) {
-        if (old->IsLoaded(0, 0)) {
-            for (uint32_t i = 0; i < old->m_shared->m_data->m_textures.m_count; i++) {
-                if (old->m_textures[i]) {
-                    TextureLoadNow(old->m_textures[i]);
-                }
-            }
-        }
-
         // The next one to ask for this file gets it from the disk.
         old->m_shared->Forget();
         old->SetSequenceCallback(nullptr, 0);
@@ -276,8 +287,6 @@ void Reload(CGGameObject_C* object) {
     if (auto* animated = dynamic_cast<CGGameObject_C_TypeAnimated*>(object->m_typeData)) {
         animated->ResetAnimState();
     }
-
-    s_reloads++;
 }
 
 void Look(uint64_t guid, const CGCamera* camera, uint32_t now) {
@@ -302,20 +311,12 @@ void Look(uint64_t guid, const CGCamera* camera, uint32_t now) {
 
     if (!why[0]) {
         // Only what has been looked at says that it is well: out of reach nothing was asked.
-        if (seen.since && object->m_worldObject && !object->m_worldObject->m_culled) {
-            if (seen.reloads) {
-                Log("  drawn: %u %llX, %.1f s after the reload", seen.entry, static_cast<unsigned long long>(guid), (now - seen.reloaded) * 0.001f);
-            }
-
-            seen.since = 0;
+        if (seen.reloads && object->m_worldObject && !object->m_worldObject->m_culled) {
+            Log("  drawn: %u %llX, %.1f s after the reload", seen.entry, static_cast<unsigned long long>(guid), (now - seen.reloaded) * 0.001f);
             seen.reloads = 0;
         }
 
-        // A reload may have been for nothing if it was never seen again; waiting for a first one begins anew.
-        if (!seen.reloads) {
-            seen.since = 0;
-        }
-
+        seen.since = 0;
         return;
     }
 
@@ -342,6 +343,14 @@ void Look(uint64_t guid, const CGCamera* camera, uint32_t now) {
 
     if (++seen.reloads > kMostReloads) {
         Log("  given up after %d reloads", kMostReloads);
+        return;
+    }
+
+    s_reloads++;
+
+    // A new model lets go of the old one's pictures: those that only wait for their turn are read for the model that is there.
+    if ((seen.reloads & 1) && LoadPictures(object)) {
+        Log("  its pictures are read at once");
         return;
     }
 

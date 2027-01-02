@@ -1948,7 +1948,7 @@ void TextureDescribe(CTexture* texture, char* text, uint32_t size) {
 }
 
 void TextureDescribeQueue(char* text, uint32_t size) {
-    SStrPrintf(text, size, "pictures: %u of %u bytes on their way, %d wait for room, files are %sbeing read", s_asyncLoadBufferUsed, s_readAhead, AsyncTextureStatus(),
+    SStrPrintf(text, size, "pictures: %d of %u bytes on their way, %d wait for room, files are %sbeing read", s_asyncLoadBufferUsed, s_readAhead, AsyncTextureStatus(),
         AsyncFileReadIsReading() ? "" : "not ");
 }
 
