@@ -119,7 +119,7 @@ local function Remove(row)
 end
 
 StaticPopupDialogs["CENTURION_ARENA_SCREEN_REMOVE"] = {
-    text = "Take \"%s\" from %s out of the queue? The gold is not given back.",
+    text = "Take \"%s\" from %s out of the queue? They get back what they paid.",
     button1 = YES, button2 = NO,
     OnAccept = function(self) CenturionArenaScreen_Remove(self.data) end,
     timeout = 0, whileDead = 1, hideOnEscape = 1,
