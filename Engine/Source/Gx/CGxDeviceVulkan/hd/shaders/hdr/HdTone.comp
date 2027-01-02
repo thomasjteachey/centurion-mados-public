@@ -2,9 +2,8 @@
 // Centurion: the 16-bit float world onto the screen (wxl/src/native/present/Tone.cpp).
 //
 // The world's numbers are the engine's own: gamma encoded, white is 1, and light that added up past white goes on
-// above it. Three curves, all of them on the brightest channel with the other two scaled along, so a colour keeps its
-// hue instead of bleaching as its channels hit the top one after the other:
-//   Compress / Expand  an exact pair, 0..1 for the upscalers (their histories and sharpening want a bounded picture);
+// above it. Three curves:
+//   Compress / Expand  an exact pair on the brightest channel, the other two scaled along, 0..1 for the upscalers (their histories and sharpening want a bounded picture);
 //   Sdr                the roll-off of the fog effect, which had been doing this alone: nothing below 0.7 (linear)
 //                      changes, white lands on 0.89;
 //   Hdr                linear light in units of the interface's white, rolled off only toward the monitor's peak.
@@ -28,14 +27,15 @@ vec3 Expand(vec3 c){
     float t=(min(m,0.985)-Knee)/(1.0-Knee);return c*((Knee+(1.0-Knee)*t/(1.0-t))/m);
 }
 float Roll(float x,float knee,float peak){return x<=knee?x:knee+(peak-knee)*(1.0-exp(-(x-knee)/(peak-knee)));}
-vec3 Sdr(vec3 c){
-    float m=Top(c);if(m<=0.85)return c;
-    float light=pow(m,2.2);return c*(pow(Roll(light,0.7,1.0),1.0/2.2)/m);
+// Linear light, rolled off. All of it on the brightest channel keeps the hue but flattens a glowing sky into one colour;
+// each channel on its own is how the 8-bit world looked: brighter light drifts to yellow and white. Mostly the second.
+const float Drift=0.7;
+vec3 RollOff(vec3 light,float knee,float peak){
+    float m=Top(light);if(m<=knee)return light;
+    return mix(light*(Roll(m,knee,peak)/m),vec3(Roll(light.r,knee,peak),Roll(light.g,knee,peak),Roll(light.b,knee,peak)),Drift);
 }
-vec3 Hdr(vec3 c){
-    float m=Top(c);if(m<=0.0)return vec3(0);
-    float light=pow(m,2.2)*pc.level.x;return c*(pow(Roll(light,pc.level.y*0.6,pc.level.y),1.0/2.2)/m);
-}
+vec3 Sdr(vec3 c){return Top(c)<=0.85?c:pow(RollOff(pow(c,vec3(2.2)),0.7,1.0),vec3(1.0/2.2));}
+vec3 Hdr(vec3 c){return pow(RollOff(pow(c,vec3(2.2))*pc.level.x,pc.level.y*0.6,pc.level.y),vec3(1.0/2.2));}
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy),size=imageSize(target);
     if(any(greaterThanEqual(pixel,size)))return;
