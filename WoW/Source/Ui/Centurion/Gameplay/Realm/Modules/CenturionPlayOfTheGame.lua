@@ -118,9 +118,12 @@ local function Button(name, text, x, onClick)
 	return button;
 end
 
--- Straight to the final scores, whether or not the client is done with loading what is behind them.
-local function Skip()
-	CenturionPlayOfTheGame("stop");
+-- Straight to the final scores, whether or not the client is done with loading what is behind them. `why` is for the realm's log.
+-- The interface goes and comes by CenturionShowInterface, here and in CenturionVictoryPodium.lua: UIParent:Hide() is refused while
+-- the player is in combat, as they are when a match ends in the middle of a fight, if an addon has touched anything we use. It then
+-- stayed up, and that looked like Escape: no play.
+local function Skip(why)
+	CenturionPlayOfTheGame("stop", why);
 	skipped = true;
 	card:Hide();
 	caption:Hide();
@@ -128,7 +131,7 @@ local function Skip()
 	frame.scores:Hide();
 	frame.leave:Hide();
 	frame:SetFrameStrata("BACKGROUND");
-	UIParent:Show();
+	CenturionShowInterface(true);
 	if ( CenturionPlayOfTheGame("state") == "playing" ) then
 		SetUIVisibility(false);     -- Escape has brought back the nameplates too: whose they are is not over yet
 	end
@@ -161,9 +164,9 @@ local function Build()
 	hint:SetPoint("BOTTOM", frame, "BOTTOM", 0, 24);
 	hint:SetText("Drag to look around, scroll to zoom");
 
-	frame.scores = Button("CenturionPlayOfTheGameSkip", "Show Scoreboard", -92, Skip);
+	frame.scores = Button("CenturionPlayOfTheGameSkip", "Show Scoreboard", -92, function() Skip("scores"); end);
 	frame.leave = Button("CenturionPlayOfTheGameLeave", LEAVE_BATTLEGROUND or "Leave Battleground", 92, function()
-		Skip();
+		Skip("leave");
 		LeaveBattlefield();
 	end);
 end
@@ -193,7 +196,7 @@ local function Begin()
 	frame:EnableMouse(true);            -- the world behind it is not the one the player is in
 	hint:Show();
 	phase, skipped, leaving = "card", nil, nil;
-	UIParent:Hide();
+	CenturionShowInterface(false);
 	SetUIVisibility(false);
 	frame:Show();
 end
@@ -232,7 +235,7 @@ end
 local function PutBack()
 	if ( frame and frame:IsShown() ) then
 		frame:Hide();
-		UIParent:Show();
+		CenturionShowInterface(true);
 		SetUIVisibility(true);
 	end
 	leaving = nil;
@@ -258,7 +261,7 @@ watcher:SetScript("OnUpdate", function(self, elapsed)
 		if ( not frame or not frame:IsShown() or leaving ) then
 			Begin();
 		elseif ( not skipped and UIParent:IsShown() ) then
-			Skip();         -- Escape or Alt-Z brought it back: that is what they are for
+			Skip("interface");      -- Escape or Alt-Z brought it back: that is what they are for
 		end
 		if ( frame and frame:IsShown() ) then
 			Paint(dark, moved);

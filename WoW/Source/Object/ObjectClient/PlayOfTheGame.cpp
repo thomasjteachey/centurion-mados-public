@@ -8,6 +8,8 @@
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/ConsoleBase/Types.h"
+#include "Engine/Source/Frame/CSimpleFrame.h"
+#include "Engine/Source/Frame/CSimpleTop.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Services/AsyncFile.h"
@@ -25,7 +27,9 @@
 #include "WoW/Source/Object/Unit.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/UIUtil/Camera.h"
+#include "WoW/Source/Ui/BattlefieldInfo.h"
 #include "WoW/Source/Ui/ChatFrame.h"
+#include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/Types.h"
 #include "WoW/Source/Ui/VictoryPodium.h"
 #include "WoW/Source/Ui/WorldFrame.h"
@@ -96,6 +100,9 @@ const char* s_why = "";                     // self-test harness: why the last o
 uint32_t s_arrived, s_loadedAfter, s_missing;
 bool s_deaf;                                // ... the pieces of the next clips never come
 
+bool s_told = true;                         // the realm knows how it ended (Tell)
+bool s_forced;                              // the interface could only be put away by force: an addon has had its hands in it, in combat
+
 bool Enabled() {
     return s_playOfTheGame && s_playOfTheGame->m_intValue != 0;
 }
@@ -104,23 +111,45 @@ CGUnit_C* Unit(uint64_t guid) {
     return static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(WOWGUID{guid}, TYPEMASK_UNIT, __FILE__, __LINE__));
 }
 
-// The realm sends plays to those who want them.
-void Say(int32_t wanted) {
+// To the realm, the way our interface does it: a whisper to oneself that it keeps.
+bool Whisper(const char* text) {
     const char* name = ClientServices::GetCharacterName();
 
     if (!name || !*name) {
-        return;
+        return false;
     }
 
-    s_said = wanted;
     CDataStore msg;
     msg.Put(static_cast<uint32_t>(CMSG_MESSAGECHAT));
     msg.Put(static_cast<uint32_t>(CHAT_MSG_WHISPER));
     msg.Put(static_cast<uint32_t>(0xFFFFFFFF));
     msg.PutString(name);
-    msg.PutString(wanted ? "CCGAMEREQ\tPLAY:1" : "CCGAMEREQ\tPLAY:0");
+    msg.PutString(text);
     msg.Finalize();
     ClientServices::Send2(&msg);
+    return true;
+}
+
+// The realm sends plays to those who want them.
+void Say(int32_t wanted) {
+    if (Whisper(wanted ? "CCGAMEREQ\tPLAY:1" : "CCGAMEREQ\tPLAY:0")) {
+        s_said = wanted;
+    }
+}
+
+// How it went, once for each time there was a card: for how long the play was seen (ms), how long after the card the clip was
+// whole (ms, -1: it is not), whether the interface was put away by force, and why it ended. It is for the realm's log, where
+// "I did not see it" can be looked up.
+void Tell(const char* why) {
+    if (s_told) {
+        return;
+    }
+
+    s_told = true;
+    const uint32_t seen = s_state == State::Playing ? FrameTime::s_curTimeMs - s_since : 0;
+    char text[128];
+    std::snprintf(text, sizeof(text), "CCGAMEREQ\tPLAYEND:%u:%d:%d:%s", seen, s_whole ? static_cast<int32_t>(s_arrived) : -1, s_forced ? 1 : 0, why);
+    Whisper(text);
 }
 
 // All of it is here.
@@ -185,6 +214,7 @@ void End(const char* why) {
         return;
     }
 
+    Tell(why);
     Strike();
     s_why = why;
     s_state = State::Idle;
@@ -207,6 +237,7 @@ bool Kept() {
 
 // To black first; what is behind it by then is already the real world.
 void Close(const char* why, bool dark) {
+    Tell(why);
     s_why = why;
 
     if (!s_onStage) {
@@ -239,6 +270,7 @@ int32_t OnMessage(void*, NETMESSAGE, uint32_t, CDataStore* msg) {
             s_pieces = PlayOfTheGamePieces(serial);
             s_whole = false;
             s_waiting = true;
+            s_forced = false;
             s_why = "waiting";
         }
 
@@ -267,6 +299,7 @@ int32_t OnMessage(void*, NETMESSAGE, uint32_t, CDataStore* msg) {
 void Begin(uint32_t now) {
     KillCam::Stop();                        // one picture of the past at a time
     s_waiting = false;
+    s_told = false;
     s_why = "playing";
     s_state = State::Card;
     s_since = now - (s_again ? kFadeMs : 0);
@@ -320,18 +353,29 @@ bool HasPlayer(const WOWGUID& guid) {
 // has moved the camera, and whether there is one to be seen again.
 // CenturionPlayOfTheGame("play"): the star's name and class, whether it is a bot, then the reason, its number, the name
 // of whom it was about and what is carried in this match (BattlegroundPlayScore.h, BattlegroundPlayClip.h).
-// CenturionPlayOfTheGame("stop"): straight to the scoreboard.
+// CenturionPlayOfTheGame("stop", why): straight to the scoreboard. Why, for the realm's log: "scores", "leave" (the two buttons) or
+// "interface" (it is back: Escape, Alt-Z).
 // CenturionPlayOfTheGame("replay"): once more from the card on, if there is one. Then as "state".
 int32_t Script_PlayOfTheGame(lua_State* L) {
     const char* command = lua_tolstring(L, 1, nullptr);
 
     if (command && !strcmp(command, "stop")) {
         if (s_waiting || s_state == State::Card || s_state == State::Playing) {
-            Close("stopped", s_state == State::Card);
+            const char* asked = lua_tolstring(L, 2, nullptr);
+            const char* why = "stopped";
+
+            for (const auto& [word, reason] : { std::pair{"scores", "stopped for the scores"}, std::pair{"leave", "stopped to leave"}, std::pair{"interface", "the interface came back"} }) {
+                if (asked && !strcmp(asked, word)) {
+                    why = reason;
+                }
+            }
+
+            Close(why, s_state == State::Card);
         }
     } else if (command && !strcmp(command, "replay")) {
         if (Kept()) {
             s_waiting = s_again = true;
+            s_forced = false;
         }
     } else if (command && !strcmp(command, "play")) {
         if (s_state == State::Idle && !s_waiting) {
@@ -355,11 +399,41 @@ int32_t Script_PlayOfTheGame(lua_State* L) {
     return 4;
 }
 
+// CenturionShowInterface(shown): UIParent goes away or comes back, for the Play of the Game and the victory podium. Not by its own
+// Hide(): it has the action bars in it, so that is refused in combat to code an addon has had its hands in, and as the match ends the
+// player is still in combat. Away only once a match is decided: nobody else gets round that rule with it. Back at any time.
+int32_t Script_ShowInterface(lua_State* L) {
+    CSimpleFrame* interface_ = CGGameUI::m_UISimpleParent;
+    const bool shown = lua_toboolean(L, 1) != 0;
+    const bool showing = s_waiting || s_state != State::Idle;
+
+    if (!interface_ || (!shown && !showing && !CGBattlefieldInfo::m_mapDone)) {
+        return 0;
+    }
+
+    if (!shown && showing && interface_->m_isShown && !interface_->ProtectedFunctionsAllowed()) {
+        s_forced = true;
+    }
+
+    const char* taint = lua_tainted;
+    lua_tainted = nullptr;
+
+    if (shown) {
+        interface_->Show();
+    } else {
+        interface_->Hide();
+    }
+
+    lua_tainted = taint;
+    return 0;
+}
+
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
 // Self-test harness. MadosQAPlayOfTheGame(): why it ended or how it goes, the clip's clock, from, to, its size, its
 // packets, how many were handled, its stand-ins, how many of them are here, how long the land took to load (ms), how
 // many were missing when the picture began, then the camera's, the star's and the target's place, what the realm was
-// told, how long after the card the clip was whole (ms), and whether the player has turned the camera.
+// told, how long after the card the clip was whole (ms), whether the player has turned the camera, and whether the interface
+// was put away by force.
 // MadosQAPlayOfTheGame("late"): from now on it never is; ("in time"): it is again. ("turn", x, y): the mouse moved that far
 // with a button held.
 int32_t Script_QaPlayOfTheGame(lua_State* L) {
@@ -395,7 +469,8 @@ int32_t Script_QaPlayOfTheGame(lua_State* L) {
     lua_pushnumber(L, s_said);
     lua_pushnumber(L, s_arrived);
     lua_pushboolean(L, s_own);
-    return 23;
+    lua_pushboolean(L, s_forced);
+    return 24;
 }
 #endif
 
@@ -409,6 +484,7 @@ void PlayOfTheGame::RegisterCVars() {
 
 void PlayOfTheGame::RegisterScripts() {
     FrameScript_RegisterFunction("CenturionPlayOfTheGame", &Script_PlayOfTheGame);
+    FrameScript_RegisterFunction("CenturionShowInterface", &Script_ShowInterface);
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
     FrameScript_RegisterFunction("MadosQAPlayOfTheGame", &Script_QaPlayOfTheGame);
 #endif
@@ -417,6 +493,7 @@ void PlayOfTheGame::RegisterScripts() {
 
 void PlayOfTheGame::Leave() {
     GiveCameraBack();
+    s_told = true;                          // not on the way out
     Forget("left the world");
     s_map = -1;
     s_said = -1;
@@ -427,6 +504,7 @@ void PlayOfTheGame::Frame() {
     const int32_t map = World::QueryMapId();
 
     if (!ClntObjMgrGetActivePlayerObj()) {
+        s_told = true;
         Forget("no player");
         return;
     }
