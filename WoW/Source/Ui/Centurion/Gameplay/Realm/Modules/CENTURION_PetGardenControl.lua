@@ -123,6 +123,7 @@ local function Draw()
 			row.name:SetText(pet.name)
 			if picked then row.name:SetTextColor(0.5, 1, 0.5) else row.name:SetTextColor(1, 1, 1) end
 			local kind = pet.kind ~= pet.name and pet.kind or ""
+			row.name:SetWidth(kind == "" and pet.stage == 0 and 232 or 122)
 			row.state:SetText(pet.stage > 0 and ("|cffffd100%s|r %s"):format(STAGES[pet.stage], kind) or kind)
 			row:Show()
 		else
