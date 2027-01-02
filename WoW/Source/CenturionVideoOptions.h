@@ -310,7 +310,16 @@ status:SetWidth(380)
 status:SetJustifyH("LEFT")
 
 local before, rows = {}, {}
-local function Show() for _, row in ipairs(rows) do row:Refresh() end end
+-- No HDR on this monitor (or card): the HDR rows read Off and are greyed out, whatever is saved for another monitor.
+local possible
+local function Possible()
+    local _, on, can = GetHDRStatus()
+    return (on or can) and true or false
+end
+local function Show()
+    possible = Possible()
+    for _, row in ipairs(rows) do row:Refresh() end
+end
 local function AddRow(row, label, key, spec, tip)
     local name = "VideoOptionsHDRPanel"..key
     local slider = CreateFrame("Slider", name, hdr, "OptionsSliderTemplate")
@@ -339,6 +348,16 @@ local function AddRow(row, label, key, spec, tip)
     function slider:Refresh()
         local raw, pos = Read(key), 1
         if not raw then self:Disable() value:SetText("N/A") return end
+        local usable = possible or not spec.hdr
+        if usable then self:Enable() else self:Disable() end
+        self:SetAlpha(usable and 1 or .5)
+        if not usable then
+            self.loading = true
+            self:SetValue(0)
+            self.loading = nil
+            value:SetText(key == "hdHDR" and "Off" or "N/A")
+            return
+        end
         for i, candidate in ipairs(spec.values) do
             if math.abs(candidate - raw) < math.abs(spec.values[pos] - raw) then pos = i end
         end
@@ -354,16 +373,16 @@ local function Steps(first, from, to, step)
     return out
 end
 AddRow(0, "HDR picture", "hdHDR",
-    {values = {0, 1}, text = function(v) return v == 0 and "Off" or "On" end},
+    {hdr = true, values = {0, 1}, text = function(v) return v == 0 and "Off" or "On" end},
     "On: used whenever Windows runs this monitor in HDR. Any other monitor keeps the normal picture.")
 AddRow(1, "Interface brightness", "hdHDRInterface",
-    {values = Steps(0, 80, 500, 10), text = function(v) return v == 0 and "As Windows" or v.." nits" end},
+    {hdr = true, values = Steps(0, 80, 500, 10), text = function(v) return v == 0 and "As Windows" or v.." nits" end},
     "How bright the white of text, buttons and windows is in HDR. As Windows follows the SDR brightness in the Windows HDR settings.")
 AddRow(2, "World brightness", "hdHDRWorldBrightness",
-    {values = {.5, .6, .7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2}, text = function(v) return math.floor(v * 100 + .5).."%" end},
+    {hdr = true, values = {.5, .6, .7, .8, .9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2}, text = function(v) return math.floor(v * 100 + .5).."%" end},
     "How bright the world is next to the interface in HDR.")
 AddRow(3, "Brightest light", "hdHDRPeak",
-    {values = Steps(0, 300, 2000, 100), text = function(v) return v == 0 and "As the monitor" or v.." nits" end},
+    {hdr = true, values = Steps(0, 300, 2000, 100), text = function(v) return v == 0 and "As the monitor" or v.." nits" end},
     "The brightest the sun and spells get in HDR. As the monitor uses what the monitor reports.")
 AddRow(4, "High precision world", "hdHDRWorld",
     {values = {0, 1}, text = function(v) return v == 0 and "Off" or "On" end},
@@ -371,7 +390,7 @@ AddRow(4, "High precision world", "hdHDRWorld",
 local wait = 0
 hdr:SetScript("OnUpdate", function(self, elapsed)
     wait = wait - elapsed
-    if wait <= 0 then wait = .5 status:SetText((GetHDRStatus())) end
+    if wait <= 0 then wait = .5 status:SetText((GetHDRStatus())) if Possible() ~= possible then Show() end end
 end)
 hdr:SetScript("OnShow", function() wait = 0 end)
 hdr.refresh = Show
