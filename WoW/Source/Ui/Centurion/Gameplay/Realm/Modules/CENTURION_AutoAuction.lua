@@ -38,11 +38,13 @@
 local ADDON_NAME    = "CENTURION_AutoAuction"
 local MAX_MONEY     = 2147483646        -- the server's own ceiling on a price
 local PAGE_SIZE     = 50                -- auction results per query page
-local TICK          = 0.15              -- seconds between state machine steps
+local TICK          = 0.05              -- seconds between steps, and so between two posts
+local MAX_IN_FLIGHT = 10                -- posts sent and not yet seen to land
 local POST_TIMEOUT  = 4.0               -- seconds to wait for a post to land
+local OVERTAKEN     = 0.3               -- seconds a post may lag behind one sent after it
+local SETTLE_TIME   = 1.5               -- quiet seconds after which every deposit has been taken
 local QUERY_TIMEOUT = 10.0              -- seconds to wait for a search to answer
 local MAX_FAILURES  = 3                 -- consecutive failures before giving up
-local MAX_ATTEMPTS  = 3                 -- tries at one item before leaving it alone
 
 -- Equipment is anything with an equip slot, which is exactly what separates a
 -- green sword from a green recipe - except for containers, which have one and
@@ -117,19 +119,25 @@ local playerName
 local atAH          = false             -- between AUCTION_HOUSE_SHOW and _CLOSED
 
 -- Run state -----------------------------------------------------------------
+-- Posting and searching run side by side, and neither waits for the other: the
+-- next lot goes out while the last ones are still on their way, and with the
+-- undercut flag on the next price is looked up in the meantime.
 local running       = false
-local state         = "idle"
+local stopping      = nil               -- why the run is ending, while the last posts land
 local timer         = 0
-local deadline      = 0
 local filterText    = nil
 local posted        = 0
 local skipped       = 0
 local failures      = 0
 local failedIds     = {}                -- item ids that would not post this run
-local attempts      = {}                -- [itemId] = tries since its last success
 local priceCache    = {}                -- [itemId] = cheapest rival per item, 0 = none
-local current       = nil               -- the lot being worked on
-local queryItemId   = nil
+local inFlight      = {}                -- lots sent and not seen to land yet, oldest first
+local lastLanded    = 0                 -- when a post last landed or was refused
+local owed          = 0                 -- deposits sent that the purse does not show yet
+local lastMoney     = 0
+local shortOf       = false             -- the purse may not cover the next deposit
+local queryItemId   = nil               -- the item being searched for, nil = no search
+local queryDeadline = 0
 local queryName     = nil
 local queryPage     = 0
 local queryBest     = nil
@@ -320,9 +328,23 @@ local function IsUnsellable(bag, slot)
     return false
 end
 
--- The next lot worth posting, scanned fresh each time: posting shifts items
--- around the bags, so a list built up front goes stale immediately.
-local function NextCandidate()
+local function IsInFlight(bag, slot)
+    for _, lot in ipairs(inFlight) do
+        if lot.bag == bag and lot.slot == slot then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- The next lot worth posting, scanned fresh each time: the bags change under a
+-- run, so a list built up front goes stale immediately. A lot already sent sits
+-- in its slot until the server answers, and is passed over until then.
+--
+-- priced = true finds a lot whose price is known, false one still to look up,
+-- nil either.
+local function NextCandidate(priced)
     for bag = 0, NUM_BAG_SLOTS do
         local slots = GetContainerNumSlots(bag) or 0
 
@@ -331,12 +353,13 @@ local function NextCandidate()
             local link = GetContainerItemLink(bag, slot)
             local id   = ItemIdFromLink(link)
 
-            if link and id and not locked then
+            if link and id and not locked and not IsInFlight(bag, slot) then
                 local name, _, quality, _, _, _, _, _, equipSlot = GetItemInfo(link)
 
                 local eligible = name ~= nil
                     and not db.skip[id]
                     and not failedIds[id]
+                    and (priced == nil or priced == (priceCache[id] ~= nil))
 
                 if eligible and filterText then
                     eligible = string.find(string.lower(name), filterText, 1, true) ~= nil
@@ -362,8 +385,10 @@ local function NextCandidate()
                 end
 
                 if eligible then
+                    -- The link spells the name out in full, "of the Monkey"
+                    -- and all, which is what the market lists it under.
                     return { bag = bag, slot = slot, link = link, id = id,
-                             name = name, count = count or 1 }
+                             name = string.match(link, "%[(.-)%]") or name, count = count or 1 }
                 end
             end
         end
@@ -448,25 +473,14 @@ local function SendQuery()
     return true
 end
 
-local function StartQuery(itemId, name)
-    queryItemId  = itemId
-    queryName    = name
-    queryPage    = 0
-    queryBest    = nil
-    queryWaiting = false
-
-    state    = "query"
-    deadline = GetTime() + QUERY_TIMEOUT
-end
-
 local function FinishQuery()
     priceCache[queryItemId] = queryBest or 0
+    queryItemId  = nil
     queryWaiting = false
-    state = "post"
 end
 
 local function OnAuctionListUpdate()
-    if state ~= "query" or not queryWaiting then
+    if not queryItemId or not queryWaiting then
         return
     end
 
@@ -495,8 +509,35 @@ local function OnAuctionListUpdate()
 
     if ((queryPage + 1) * PAGE_SIZE) < total and (queryPage + 1) < db.maxPages then
         queryPage = queryPage + 1
-        deadline = GetTime() + QUERY_TIMEOUT
+        queryDeadline = GetTime() + QUERY_TIMEOUT
     else
+        FinishQuery()
+    end
+end
+
+-- Keeps one search going for as long as something has no price yet. One answer
+-- does for every lot of that item in this run.
+local function StepQuery()
+    if not queryItemId then
+        local lot = NextCandidate(false)
+        if not lot then
+            return
+        end
+
+        queryItemId   = lot.id
+        queryName     = lot.name
+        queryPage     = 0
+        queryBest     = nil
+        queryWaiting  = false
+        queryDeadline = GetTime() + QUERY_TIMEOUT
+    end
+
+    if not queryWaiting and SendQuery() then
+        queryDeadline = GetTime() + QUERY_TIMEOUT
+    elseif GetTime() > queryDeadline then
+        -- The search never answered, or could never be sent. Fall back to the
+        -- deposit multiple rather than stalling the whole run on one item.
+        queryBest = nil
         FinishQuery()
     end
 end
@@ -572,11 +613,11 @@ local function UpdateRule()
     end
 end
 
-local function StopRun(reason)
-    running    = false
-    state      = "idle"
-    current    = nil
-    filterText = nil
+local function FinishRun(reason)
+    running     = false
+    stopping    = nil
+    queryItemId = nil
+    filterText  = nil
 
     if sellButton then
         sellButton:SetText("Sell Bags")
@@ -593,6 +634,16 @@ local function StopRun(reason)
           (skipped > 0 and (", skipped " .. skipped .. " item" .. (skipped == 1 and "" or "s")) or "") .. ".")
 end
 
+-- The last posts are already with the server, so the run ends once they have
+-- landed: counting before that would report fewer auctions than went up.
+local function StopRun(reason)
+    if #inFlight == 0 then
+        FinishRun(reason)
+    elseif not stopping then
+        stopping = reason
+    end
+end
+
 local function ClearSellSlot()
     if GetAuctionSellItemInfo() then
         ClickAuctionSellItemButton()
@@ -600,204 +651,219 @@ local function ClearSellSlot()
     end
 end
 
-local function PlaceCurrent()
+-- Puts a lot in the sell slot. Everything here happens in the client, so the
+-- slot can be read straight away; an item it will not take (damaged, charges
+-- used, a bag with something in it) leaves the slot empty.
+local function PlaceLot(lot)
     ClearSellSlot()
     ClearCursor()
-    PickupContainerItem(current.bag, current.slot)
+    PickupContainerItem(lot.bag, lot.slot)
 
-    if GetCursorInfo() ~= "item" then
-        ClearCursor()
-        return false
+    if GetCursorInfo() == "item" then
+        ClickAuctionSellItemButton()
     end
-
-    ClickAuctionSellItemButton()
     ClearCursor()
 
-    return true
+    return GetAuctionSellItemInfo() ~= nil
 end
 
-local function PostCurrent()
-    local slotName, _, slotCount = GetAuctionSellItemInfo()
-    if not slotName then
+local function AnnouncePosted(lot)
+    if not db.verbose then
+        return
+    end
+
+    local how
+    if lot.undercut then
+        how = "undercutting " .. FormatMoney(lot.rival) .. " each"
+    else
+        how = NumText(db.buyoutMult) .. "x deposit"
+    end
+
+    Print(lot.link .. " x" .. lot.posted .. " at " .. FormatMoney(lot.buyout) ..
+          " |cff888888(bid " .. FormatMoney(lot.bid) .. ", " .. how .. ")|r")
+end
+
+local function ShowProgress()
+    local text = "Posted " .. posted
+    if skipped > 0 then
+        text = text .. ", skipped " .. skipped
+    end
+    if queryItemId then
+        text = text .. " - checking prices"
+    end
+
+    UpdateStatus(text)
+end
+
+-- Which of the lots on their way have landed, and which never will.
+--
+-- An empty sell slot is NOT proof the auction was created: it empties the
+-- moment the post is sent, and a refused lot simply stays in the bag. What
+-- proves a post is the ITEM BEING GONE from its slot. Checked by id rather than
+-- by "is anything there", so a slot something else has since fallen into cannot
+-- read as a refusal.
+--
+-- The server answers in the order it was asked, so a lot still in its slot after
+-- a later one has gone was refused, and there is no need to wait out the clock.
+local function SettlePosts()
+    local now = GetTime()
+    local overtaken = false
+
+    for index = #inFlight, 1, -1 do
+        local lot = inFlight[index]
+
+        if ItemIdFromLink(GetContainerItemLink(lot.bag, lot.slot)) ~= lot.id then
+            lot.landed = true
+            overtaken = true
+        elseif overtaken and not lot.overtakenAt then
+            lot.overtakenAt = now
+        end
+    end
+
+    local waiting = {}
+    for _, lot in ipairs(inFlight) do
+        if lot.landed then
+            posted     = posted + 1
+            failures   = 0
+            lastLanded = now
+            AnnouncePosted(lot)
+        elseif now > lot.deadline or (lot.overtakenAt and now - lot.overtakenAt > OVERTAKEN) then
+            MarkSkipped(lot.id)
+            failures   = failures + 1
+            lastLanded = now
+            owed       = math.max(0, owed - lot.deposit)
+        else
+            table.insert(waiting, lot)
+        end
+    end
+    inFlight = waiting
+end
+
+-- Deposits are taken a moment after the posts, several at once, so the purse
+-- alone says too much while a run is going. What has been sent and not yet
+-- taken is held against it.
+local function SpendableMoney()
+    local money = GetMoney()
+    if money < lastMoney then
+        owed = math.max(0, owed - (lastMoney - money))
+    end
+    lastMoney = money
+
+    return money - owed
+end
+
+-- Sends the next lot. False once there is nothing left to send.
+local function StepPost()
+    if #inFlight >= MAX_IN_FLIGHT then
+        return true
+    end
+
+    -- Short of gold: everything sent has to be charged before that is certain.
+    if shortOf then
+        if #inFlight > 0 or GetTime() - lastLanded <= SETTLE_TIME then
+            return true
+        end
+
+        shortOf = false
+        owed    = 0
+    end
+
+    -- Undercutting needs to know what the item is already going for first.
+    local priced
+    if db.undercut then
+        priced = true
+    end
+
+    local lot = NextCandidate(priced)
+    if not lot then
         return false
     end
 
-    slotCount = slotCount or current.count or 1
+    if not PlaceLot(lot) then
+        MarkSkipped(lot.id)
+        return true
+    end
 
+    local _, _, slotCount = GetAuctionSellItemInfo()
     local deposit = CalculateAuctionDeposit(db.duration) or 0
+
+    -- Stop before the purse is empty, not after.
+    --
+    -- The deposit is charged per lot, so a long run spends money the whole way
+    -- down and the last few posts are the ones that cannot be paid for. Ending
+    -- the run here is the honest answer: the alternative is to keep trying, be
+    -- refused, and skip item after item for a reason that has nothing to do
+    -- with the items.
+    if deposit > 0 and SpendableMoney() < deposit then
+        ClearSellSlot()
+
+        if GetMoney() < deposit then
+            StopRun("Out of gold for the deposit (" .. FormatMoney(deposit) .. " needed)")
+        else
+            shortOf = true
+        end
+        return true
+    end
+
     if deposit == 0 and not warnedDeposit then
         warnedDeposit = true
         Print("|cffff8800This realm charges no deposit|r, so prices fall back to the " ..
               FormatMoney(db.minDeposit) .. " floor (/aa mindeposit). Undercutting is unaffected.")
     end
 
-    local buyout, bid, undercut = ComputePrices(deposit, slotCount, current.id)
+    slotCount = slotCount or lot.count
+    lot.buyout, lot.bid, lot.undercut = ComputePrices(deposit, slotCount, lot.id)
+    lot.rival    = priceCache[lot.id] or 0
+    lot.posted   = slotCount
+    lot.deposit  = deposit
+    lot.deadline = GetTime() + POST_TIMEOUT
 
-    StartAuction(bid, buyout, db.duration, slotCount, 1)
+    StartAuction(lot.bid, lot.buyout, db.duration, slotCount, 1)
 
-    current.buyout   = buyout
-    current.bid      = bid
-    current.undercut = undercut
-    current.posted   = slotCount
+    -- Sending empties the slot. Still full means the client would not send it.
+    if GetAuctionSellItemInfo() then
+        ClearSellSlot()
+        MarkSkipped(lot.id)
+        return true
+    end
 
+    owed = owed + deposit
+    table.insert(inFlight, lot)
     return true
 end
 
-local function AnnouncePosted()
-    if not db.verbose then
+local function Step()
+    SettlePosts()
+
+    if stopping then
+        if #inFlight == 0 then
+            FinishRun(stopping)
+        end
         return
     end
 
-    local how
-    if current.undercut then
-        local rival = priceCache[current.id] or 0
-        how = "undercutting " .. FormatMoney(rival) .. " each"
+    if failures >= MAX_FAILURES then
+        StopRun("Stopped: " .. failures .. " listings in a row were refused")
+        return
+    end
+
+    if db.undercut then
+        StepQuery()
     else
-        how = NumText(db.buyoutMult) .. "x deposit"
+        queryItemId = nil
     end
 
-    Print(current.link .. " x" .. current.posted .. " at " .. FormatMoney(current.buyout) ..
-          " |cff888888(bid " .. FormatMoney(current.bid) .. ", " .. how .. ")|r")
-end
-
-local function Step()
-    if state == "next" then
-        current = NextCandidate()
-
-        if not current then
-            StopRun(nil)
-            return
-        end
-
-        -- A lot the server quietly refuses comes straight back to the bag, where
-        -- the next scan finds it again. Counting tries is what stops that being
-        -- a loop; a successful post clears the count, so five stacks of the same
-        -- cloth still all go up.
-        attempts[current.id] = (attempts[current.id] or 0) + 1
-        if attempts[current.id] > MAX_ATTEMPTS then
-            MarkSkipped(current.id)
-            state = "next"
-            return
-        end
-
-        UpdateStatus("Listing " .. (current.name or "?"))
-
-        if not PlaceCurrent() then
-            MarkSkipped(current.id)
-            state = "next"
-            return
-        end
-
-        state    = "placed"
-        deadline = GetTime() + POST_TIMEOUT
-
-    elseif state == "placed" then
-        local slotName = GetAuctionSellItemInfo()
-
-        if not slotName then
-            if GetTime() > deadline then
-                MarkSkipped(current.id)
-                state = "next"
-            end
-            return
-        end
-
-        -- Undercutting needs to know what the item is already going for, and one
-        -- search answers for every stack of it in this run.
-        if db.undercut and priceCache[current.id] == nil then
-            UpdateStatus("Checking the market for " .. (current.name or "?"))
-            StartQuery(current.id, slotName)
-        else
-            state = "post"
-        end
-
-    elseif state == "query" then
-        if queryWaiting then
-            if GetTime() > deadline then
-                -- The search never answered. Fall back to the deposit multiple
-                -- rather than stalling the whole run on one item.
-                queryBest = nil
-                FinishQuery()
-            end
-            return
-        end
-
-        if not SendQuery() then
-            if GetTime() > deadline then
-                queryBest = nil
-                FinishQuery()
-            end
-            return
-        end
-
-        deadline = GetTime() + QUERY_TIMEOUT
-
-    elseif state == "post" then
-        -- Stop before the purse is empty, not after.
-        --
-        -- The deposit is charged per lot, so a long run spends money the whole
-        -- way down and the last few posts are the ones that cannot be paid for.
-        -- Ending the run here is the honest answer: the alternative is to keep
-        -- trying, be refused, and skip item after item for a reason that has
-        -- nothing to do with the items.
-        local needed = CalculateAuctionDeposit(db.duration) or 0
-        if needed > 0 and GetMoney() < needed then
-            ClearSellSlot()
-            StopRun("Out of gold for the deposit (" .. FormatMoney(needed) .. " needed)")
-            return
-        end
-
-        if not PostCurrent() then
-            MarkSkipped(current.id)
-            state = "next"
-            return
-        end
-
-        state    = "posting"
-        deadline = GetTime() + POST_TIMEOUT
-
-    elseif state == "posting" then
-        -- An empty sell slot is NOT proof the auction was created.
-        --
-        -- It reads that way, and that was the bug: the slot is equally empty
-        -- when the server REFUSED the lot and handed the item straight back to
-        -- the bag. The refusal that matters is "you cannot afford the deposit",
-        -- which is exactly the state a run ends up in after it has spent the
-        -- purse posting - so the addon announced a post that never happened,
-        -- reset this item's attempt count because it thought it had succeeded,
-        -- rescanned the bags, found the very same item, and did it again. That
-        -- is the wall of identical "posted" lines for an item that never
-        -- reached the auction house, and it never stopped because a success
-        -- always clears the counter that exists to stop it.
-        --
-        -- What actually proves a post is the ITEM BEING GONE. Checked by id
-        -- rather than by "is anything there", so a stack that was split, or a
-        -- slot something else has since fallen into, cannot read as success.
-        local goneFromBag = ItemIdFromLink(GetContainerItemLink(current.bag, current.slot)) ~= current.id
-
-        if not GetAuctionSellItemInfo() and goneFromBag then
-            posted   = posted + 1
-            failures = 0
-            attempts[current.id] = 0
-            AnnouncePosted()
-            UpdateStatus("Posted " .. posted .. (skipped > 0 and (", skipped " .. skipped) or ""))
-            state = "next"
-            return
-        end
-
-        if GetTime() > deadline then
-            ClearSellSlot()
-            MarkSkipped(current.id)
-            failures = failures + 1
-
-            if failures >= MAX_FAILURES then
-                StopRun("Stopped: " .. failures .. " listings in a row were refused")
-                return
-            end
-
-            state = "next"
-        end
+    local more = StepPost()
+    if not running or stopping then
+        return
     end
+
+    if not more and not queryItemId and #inFlight == 0 and not NextCandidate(nil) then
+        StopRun(nil)
+        return
+    end
+
+    ShowProgress()
 end
 
 local function StartRun(filter)
@@ -823,12 +889,18 @@ local function StartRun(filter)
     skipped    = 0
     failures   = 0
     failedIds  = {}
-    attempts   = {}
     priceCache = {}
-    current    = nil
+    inFlight   = {}
+    lastLanded = 0
+    owed       = 0
+    lastMoney  = GetMoney()
+    shortOf    = false
     running    = true
-    state      = "next"
+    stopping   = nil
     timer      = 0
+
+    queryItemId  = nil
+    queryWaiting = false
 
     if sellButton then
         sellButton:SetText("Stop")
@@ -1443,11 +1515,6 @@ frame:SetScript("OnUpdate", function(self, elapsed)
         return
     end
     timer = 0
-
-    if not AtAuctionHouse() then
-        StopRun("Auction house closed")
-        return
-    end
 
     Step()
 end)
