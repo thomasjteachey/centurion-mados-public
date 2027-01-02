@@ -297,7 +297,7 @@ bool Refresh(uint32_t previous, uint32_t requested) {
         (tables.Apply(previous, requested), ...);
     }, VariantTables());
     if (changed & Models) {
-        ApplyRealmPlayerModels(requested);
+        ApplyRealmModels(requested);
     }
     if (changed & HD_Players) {
         CCharacterComponent::RefreshSectionLookup();

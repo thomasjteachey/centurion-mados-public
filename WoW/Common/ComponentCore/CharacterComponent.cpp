@@ -1295,7 +1295,7 @@ void CCharacterComponent::CreateRequestHA() {
 }
 
 // The original and the HD mesh of a race lay their textures out differently, and a realm can draw both
-// at once (CenturionGraphicsPacks::ApplyRealmPlayerModels). Pick the set that fits the mesh.
+// at once (CenturionGraphicsPacks::ApplyRealmModels). Pick the set that fits the mesh.
 static const char* SectionTexture(const CharSectionsRec& section, int32_t index, const CM2Model* model) {
     const char* hd = section.m_hdTexture[index];
     if (!hd) {
