@@ -1,7 +1,8 @@
 -- The screen over the Gurubashi Arena: the Context Window, a small bar that says what is on while you are near it (off
 -- until it is turned on in Options > Interface > Display or in Edit Mode, which also moves it; its texts name no place,
 -- because other zones may use it too), and the window where a
--- video or a saved arena match is queued for gold, by those who talk to the goblin beside the arena master. The screen, the player and the talk with the realm are in the client
+-- video or a saved arena match is queued for gold, by those who talk to the goblin beside the arena master. Staff need neither
+-- gold nor goblin, and get buttons on the rows to change the order and to take something out. The screen, the player and the talk with the realm are in the client
 -- (WorldClient/ArenaScreen.cpp); a realm without a screen shows none of this.
 
 local ROWS, ROW = 8, 18
@@ -51,7 +52,7 @@ end
 
 -- ------------------------------------------------------------------ the window
 
--- Without the goblin the window only tells what is on.
+-- Without the goblin the window only tells what is on, unless you are staff.
 local function UpdateTalk()
     local talking = select(5, CenturionArenaScreen_GetState())
     if talking == window.talking then return end
@@ -79,6 +80,11 @@ local function UpdatePrice()
         return
     end
     found.price = Price(found.seconds, count)
+    if CenturionArenaScreen_IsStaff() then
+        window.note:SetText(count == 0 and "Nothing in front of it. Free for staff." or format("%d in front of it. Free for staff.", count))
+        window.queue:Enable()
+        return
+    end
     window.note:SetText(count == 0 and "Nothing in front of it. Costs:" or format("%d in front of it. Costs:", count))
     MoneyFrame_Update(window.cost:GetName(), found.price)
     window.cost:Show()
@@ -103,10 +109,83 @@ local function MatchTooltip(row)
     GameTooltip:Show()
 end
 
+local function Remove(row)
+    if row.mine then
+        CenturionArenaScreen_Remove(row.id)
+    else
+        local popup = StaticPopup_Show("CENTURION_ARENA_SCREEN_REMOVE", row.title, row.from)
+        if popup then popup.data = row.id end
+    end
+end
+
+StaticPopupDialogs["CENTURION_ARENA_SCREEN_REMOVE"] = {
+    text = "Take \"%s\" from %s out of the queue? The gold is not given back.",
+    button1 = YES, button2 = NO,
+    OnAccept = function(self) CenturionArenaScreen_Remove(self.data) end,
+    timeout = 0, whileDead = 1, hideOnEscape = 1,
+}
+
+-- The buttons of staff on a row of the queue.
+local STAFF = {
+    { "Interface\\Buttons\\UI-ScrollBar-ScrollUpButton", "Earlier", "Shift-click: show it now.",
+        function(row) CenturionArenaScreen_Move(row.id, IsShiftKeyDown() and 1 or row.n - 1) end },
+    { "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton", "Later", "Shift-click: to the end.",
+        function(row) CenturionArenaScreen_Move(row.id, IsShiftKeyDown() and 1000 or row.n + 1) end },
+    { "Interface\\Buttons\\UI-Panel-MinimizeButton", "Take it out", nil, Remove },
+}
+
+local function MakeStaffButtons(row)
+    row.staff = {}
+    for i, about in ipairs(STAFF) do
+        local art, name, more, act = unpack(about)
+        local button = CreateFrame("Button", nil, row)
+        button:SetWidth(18)
+        button:SetHeight(i < 3 and 16 or 18)
+        button:SetPoint("LEFT", 286 + (i - 1) * 17, 0)
+        for state, set in pairs({ Up = "SetNormalTexture", Down = "SetPushedTexture", Disabled = "SetDisabledTexture" }) do
+            button[set](button, art .. "-" .. state)
+        end
+        button:SetHighlightTexture(art .. "-Highlight", "ADD")
+        if i < 3 then                               -- the arrows have a wide empty border
+            for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+                button[get](button):SetTexCoord(0.2, 0.8, 0.25, 0.75)
+            end
+        end
+        button:SetScript("OnClick", function()
+            PlaySound("igMainMenuOptionCheckBoxOn")
+            act(row)
+        end)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(name, 1, 1, 1)
+            if more then GameTooltip:AddLine(more) end
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        button:Hide()
+        row.staff[i] = button
+    end
+end
+
+-- The names make room for the buttons.
+local function LayOut(row)
+    local staff = not window.replays and CenturionArenaScreen_IsStaff()
+    local names = window.replays and 284 or staff and 196 or 240
+    if row.names == names then return end
+    row.names = names
+    row.name:SetWidth(names)
+    row.who:SetWidth((staff and 282 or 336) - names)
+    row.who:SetPoint("LEFT", names + 6, 0)
+    for _, button in ipairs(row.staff) do
+        if staff then button:Show() else button:Hide() end
+    end
+end
+
 local function UpdateMatches()
     FauxScrollFrame_Update(window.scroll, #matches, ROWS, ROW)
     local offset = FauxScrollFrame_GetOffset(window.scroll)
     for i, row in ipairs(window.rows) do
+        LayOut(row)
         local match = matches[offset + i]
         row.match = match
         if match then
@@ -132,8 +211,12 @@ local function UpdateList()
     local offset = FauxScrollFrame_GetOffset(window.scroll)
     for i, row in ipairs(window.rows) do
         local n = offset + i
-        local seconds, title, who, mine = CenturionArenaScreen_GetItem(n)
+        local seconds, title, who, mine, _, id = CenturionArenaScreen_GetItem(n)
+        LayOut(row)
         if seconds then
+            row.n, row.id, row.title, row.from, row.mine = n, id, title, who, mine
+            if n > 1 then row.staff[1]:Enable() else row.staff[1]:Disable() end
+            if n < count then row.staff[2]:Enable() else row.staff[2]:Disable() end
             row.name:SetText(format("%d. %s", n, title))
             row.who:SetText(who)
             row.length:SetText(n == 1 and elapsed > 0 and Clock(seconds - elapsed) or Clock(seconds))
@@ -188,12 +271,6 @@ local function Choose(replays)
             window.address:Show()
             window.address:SetFocus()
         end
-    end
-    local names = window.replays and 284 or 240
-    for _, row in ipairs(window.rows) do
-        row.name:SetWidth(names)
-        row.who:SetWidth(336 - names)
-        row.who:SetPoint("LEFT", names + 6, 0)
     end
     FauxScrollFrame_SetOffset(window.scroll, 0)
     CenturionArenaScreenFrameScrollScrollBar:SetValue(0)
@@ -316,7 +393,8 @@ local function MakeWindow()
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row.name = Text(row, "GameFontHighlightSmall", "LEFT", 240, "LEFT", 0, 0)
         row.who = Text(row, "GameFontNormalSmall", "LEFT", 96, "LEFT", 246, 0)
-        row.length = Text(row, "GameFontHighlightSmall", "RIGHT", 38, "RIGHT", 0, 0)
+        row.length = Text(row, "GameFontHighlightSmall", "RIGHT", 42, "RIGHT", 0, 0)
+        MakeStaffButtons(row)
         window.rows[i] = row
     end
     window.empty = window:CreateFontString(nil, "ARTWORK", "GameFontDisable")
@@ -380,7 +458,7 @@ local function MakeWindow()
             UpdatePrice()
         end
         local longest = CenturionArenaScreen_GetRules()
-        self.pick:SetText(longest > 0 and format("Pick one below. Of a longer match, the last %d minutes are shown.", longest / 60) or "")
+        self.pick:SetText(CenturionArenaScreen_IsStaff() and "Pick one below. The whole match is shown." or longest > 0 and format("Pick one below. Of a longer match, the last %d minutes are shown.", longest / 60) or "")
         UpdateList()
     end)
 end
@@ -542,7 +620,8 @@ events:SetScript("OnEvent", function(_, event, prefix, message, channel, sender)
     local paid, inFront = message:match("^SCREEN:OK:(%d+):(%d+)$")
     if paid then
         PlaySound("LOOTWINDOWCOINSOUND")
-        DEFAULT_CHAT_FRAME:AddMessage(format("Your %s is in the queue for %s, %s.", found and found.replay and "replay" or "video", GetCoinTextureString(tonumber(paid)),
+        DEFAULT_CHAT_FRAME:AddMessage(format("Your %s is in the queue%s, %s.", found and found.replay and "replay" or "video",
+            paid == "0" and "" or " for " .. GetCoinTextureString(tonumber(paid)),
             inFront == "0" and "and starts now" or format("behind %d", inFront)), 1, 0.82, 0)
         found = nil
         if window then

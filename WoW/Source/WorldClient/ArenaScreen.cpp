@@ -95,6 +95,7 @@ CTexture* s_white;          // what the frame is drawn with
 bool s_videoShows;          // it has a picture of the item that is on
 C3Vector s_talkedAt;
 bool s_talking;             // to the goblin who puts the videos on
+bool s_staff;               // pays nothing, needs no goblin, and may change the queue
 CVar* s_show;
 CVar* s_loudness;
 
@@ -517,6 +518,7 @@ void Forget() {
     }
     s_known = false;
     s_talking = false;
+    s_staff = false;
     s_items.clear();
     s_coming.clear();
     s_expected = 0;
@@ -592,7 +594,7 @@ const char* StateName() {
 }
 
 // CenturionArenaScreen_GetState() -> near enough to see it, videos in the queue, seconds the first has been on, what the player does,
-// whether one still stands with the goblin who puts them on, and for tests how loud the game's own music is.
+// whether one may put something on (still stands with the goblin who does it, or is staff), and for tests how loud the game's own music is.
 int32_t Script_GetState(lua_State* L) {
     const CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
     lua_pushboolean(L, s_known && player && DistanceTo(player->GetPosition()) <= s_seenFrom);
@@ -603,7 +605,7 @@ int32_t Script_GetState(lua_State* L) {
         const C3Vector away = player ? player->GetPosition() - s_talkedAt : C3Vector();
         s_talking = player && away.x * away.x + away.y * away.y + away.z * away.z < kTalk * kTalk;
     }
-    lua_pushboolean(L, s_talking);
+    lua_pushboolean(L, s_talking || s_staff);
     lua_pushnumber(L, SI2::GetChannelGroupVolume(1));
     return 6;
 }
@@ -642,7 +644,26 @@ int32_t Script_GetRules(lua_State* L) {
     return 5;
 }
 
-// CenturionArenaScreen_GetItem(n) -> seconds, title, who asked for it, whether that was you, whether it is a saved arena match.
+// CenturionArenaScreen_IsStaff() -> whether the realm lets this player change the queue.
+int32_t Script_IsStaff(lua_State* L) {
+    lua_pushboolean(L, s_staff);
+    return 1;
+}
+
+// CenturionArenaScreen_Move(id, place from 1), CenturionArenaScreen_Remove(id): for staff. The realm answers with the new queue.
+int32_t Script_Move(lua_State* L) {
+    const uint32_t id = static_cast<uint32_t>(std::clamp(luaL_checknumber(L, 1), 0.0, 4294967295.0));
+    const uint32_t place = static_cast<uint32_t>(std::clamp(luaL_checknumber(L, 2), 1.0, 1000.0));
+    Send("MOVE:" + std::to_string(id) + ":" + std::to_string(place));
+    return 0;
+}
+
+int32_t Script_Remove(lua_State* L) {
+    Send("REMOVE:" + std::to_string(static_cast<uint32_t>(std::clamp(luaL_checknumber(L, 1), 0.0, 4294967295.0))));
+    return 0;
+}
+
+// CenturionArenaScreen_GetItem(n) -> seconds, title, who asked for it, whether that was you, whether it is a saved arena match, its id.
 int32_t Script_GetItem(lua_State* L) {
     const size_t n = static_cast<size_t>(luaL_checknumber(L, 1));
     if (n < 1 || n > s_items.size()) {
@@ -654,7 +675,8 @@ int32_t Script_GetItem(lua_State* L) {
     lua_pushstring(L, item.who.c_str());
     lua_pushboolean(L, item.mine);
     lua_pushboolean(L, IsReplay(item.code));
-    return 5;
+    lua_pushnumber(L, item.id);
+    return 6;
 }
 
 // CenturionArenaScreen_Ask(address) -> the video's letters, and looks up its length and title; nil when that is no address of a video.
@@ -723,6 +745,9 @@ const struct {
     { "CenturionArenaScreen_Add", &Script_Add },
     { "CenturionArenaScreen_AskReplays", &Script_AskReplays },
     { "CenturionArenaScreen_AddReplay", &Script_AddReplay },
+    { "CenturionArenaScreen_IsStaff", &Script_IsStaff },
+    { "CenturionArenaScreen_Move", &Script_Move },
+    { "CenturionArenaScreen_Remove", &Script_Remove },
 };
 }
 
@@ -755,6 +780,8 @@ bool OnAddonMessage(const char* prefix, const char* message, WOWGUID sender) {
     } else if (!strncmp(text, "RULES:", 6)) {
         uint32_t* r = s_rules;
         sscanf(text + 6, "%u:%u:%u:%u:%u", &r[0], &r[1], &r[2], &r[3], &r[4]);
+    } else if (!strncmp(text, "STAFF:", 6)) {
+        s_staff = text[6] == '1';
     } else if (!strncmp(text, "LIST:", 5)) {
         List(text + 5);
     } else if (!strncmp(text, "ITEM:", 5)) {

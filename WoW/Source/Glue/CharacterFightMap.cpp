@@ -73,11 +73,10 @@ C44Matrix s_viewProjection;
 C3Vector s_eye;
 
 // The camera reads its options when it is made; the game registers them only on the way into the world, every time anew.
+// So does this: logging out and connecting delete them, and the pointers kept from before lead to freed memory.
 void RegisterCameraOptions() {
-    if (!g_cvAutoInteract) {
-        CameraRegisterCVars();
-        g_cvAutoInteract = CVar::Register("autoInteract", "Toggles auto-move to interact target", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
-    }
+    CameraRegisterCVars();
+    g_cvAutoInteract = CVar::Register("autoInteract", "Toggles auto-move to interact target", 0x10, "0", nullptr, CATEGORY_GAME, false, nullptr, false);
 }
 
 void FarClip() {
@@ -263,6 +262,12 @@ void CharacterFightMap::Stop() {
     if (CGlueMgr::m_glowEffect) {
         FFX::Init();
         FFX::SetEffect(CGlueMgr::m_glowEffect);
+    }
+}
+
+void CharacterFightMap::OptionsDeleted() {
+    if (s_frame) {
+        RegisterCameraOptions();
     }
 }
 

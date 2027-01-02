@@ -22,6 +22,7 @@
 #include "WoW/Source/Game/ValidateName.h"
 #include "WoW/Source/GameClientCommands.h"
 #include "WoW/Source/Glue/CGlueMgr.h"
+#include "WoW/Source/Glue/CharacterFightMap.h"
 #include "WoW/Source/Glue/Types.h"
 #include "WoW/Source/Magic/MagicClient/SpellTable.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
@@ -975,6 +976,7 @@ void ClientServices::LoginServerStatus(LOGIN_STATE state, LOGIN_RESULT result, c
     CGlueMgr::SetCurrentAccount(loginData.m_account);
     InitializeAddOns(loginData.m_account);
     CVar::DeleteAccountCVars();
+    CharacterFightMap::OptionsDeleted(); // Claude FIGHT: its camera needs them back at once
 }
 
 // VERIFY: c43cea73 manual
