@@ -16147,7 +16147,12 @@ bool CGUnit_C::CheckAndReportSpellInhibitFlags(PendingSpellCast* cast, const Spe
                 }
             }
 
-            if (this->IsSpellKnown(learn) || this->IsSpellSuperceded(learn)) {
+            // The item of a companion that is known already: the realm decides, one more may move into the Pet Garden.
+            WOWGUID nobody = { 0 };
+            ItemStats_C* taught = item ? g_itemDBCache.GetRecord(item->m_obj->m_entryID, nobody, nullptr, nullptr, false) : nullptr;
+            bool companion = taught && taught->m_class == 15 && taught->m_subClass == 2;
+
+            if (!companion && (this->IsSpellKnown(learn) || this->IsSpellSuperceded(learn))) {
                 SpellRec known;
 
                 if (g_spellDB.GetRecord(learn, &known)) {

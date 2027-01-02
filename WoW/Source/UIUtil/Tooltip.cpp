@@ -5927,7 +5927,13 @@ static void AddItemRequirementLines(CGTooltip* tooltip, const ItemStats_C* stats
         }
 
         if (learner && (learner->IsSpellKnown(taughtSpell) || learner->IsSpellSuperceded(taughtSpell))) {
-            tooltip->AddLine(FrameScript_GetText("ITEM_SPELL_KNOWN", -1, GENDER_NOT_APPLICABLE), nullptr, redColor, redColor, 0);
+            // A companion that is known already: the item brings another one to the Pet Garden (the realm's pet_garden.cpp).
+            if (stats->m_class == 15 && stats->m_subClass == 2) {
+                const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
+                tooltip->AddLine("You have this one. Use: another one moves into your Pet Garden.", nullptr, greenColor, greenColor, 1);
+            } else {
+                tooltip->AddLine(FrameScript_GetText("ITEM_SPELL_KNOWN", -1, GENDER_NOT_APPLICABLE), nullptr, redColor, redColor, 0);
+            }
         }
     }
 
