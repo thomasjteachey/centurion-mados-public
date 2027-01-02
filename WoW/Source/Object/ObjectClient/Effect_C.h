@@ -34,6 +34,7 @@ class CEffect {
     C44Matrix* TransformPosition(C44Matrix* matrix, CGObject_C* object);
     void PostInitialize();
     void UpdateWorldObject(float elapsed, uint32_t flags);
+    static void StartRefreshedModel(CM2Model* model, void* arg);
     void RefreshPackModel();
     static void RefreshOrphanedPackModels();
     void AddLootEffect(CGUnit_C* unit, void (*callback)(CM2Model* model, uint32_t boneId, uint32_t sequenceId, int32_t interrupted, uint32_t time, uint64_t param));
