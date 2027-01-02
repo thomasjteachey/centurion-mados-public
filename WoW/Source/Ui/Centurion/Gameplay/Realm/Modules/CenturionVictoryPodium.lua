@@ -199,7 +199,7 @@ local function ShowScores()
 	frame:EnableMouse(false);
 	frame:EnableMouseWheel(false);
 	frame:SetFrameStrata("BACKGROUND");
-	UIParent:Show();
+	CenturionShowInterface(true);
 	SetUIVisibility(false);         -- the nameplates and marks of those who are not to be seen; not the interface
 	WorldStateScoreFrame_Update();  -- opens the scores if they are not, and Refresh below follows
 end
@@ -213,7 +213,7 @@ local function PutBack()
 	CenturionPodium_Show(false);
 	PutScoresBack();
 	frame:Hide();
-	UIParent:Show();
+	CenturionShowInterface(true);
 	SetUIVisibility(true);
 end
 
@@ -387,7 +387,7 @@ function Begin(from, unasked)
 	frame:EnableMouse(true);        -- the world behind it is not the one the player is in
 	frame:EnableMouseWheel(true);
 	frame:SetFrameStrata("FULLSCREEN_DIALOG");
-	UIParent:Hide();
+	CenturionShowInterface(false);
 	SetUIVisibility(false);
 	black:SetAlpha(dark);
 	words:SetAlpha(0);

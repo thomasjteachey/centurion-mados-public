@@ -6,7 +6,7 @@
 -- slots, left) and the face buttons (round slots, right), laid out the way
 -- they sit on the controller, plus LB / RB above the outer corners.
 --
--- The slots only show; the DLL presses the bindings itself (RunBinding). A
+-- The slots do not cast; the DLL presses the bindings itself (RunBinding). A
 -- slot bound to an action button (ACTIONBUTTONn, MULTIACTIONBARmBUTTONn)
 -- shows that button's action: icon, cooldown, count, usable / range tint. Any
 -- other command shows an icon for it. The mapping is the gamepadBindings CVar
@@ -26,6 +26,11 @@
 -- (CenturionGamePadMenu_Press) instead of to their bindings: the D-pad
 -- moves a highlight between the window's buttons, A clicks, X right-clicks,
 -- B closes.
+--
+-- Drag and drop: a spell, item, macro, mount or equipment set dropped on a
+-- slot goes into the action button that slot presses, and can be dragged off
+-- again. The slots take the mouse only while something is on the cursor or a
+-- window is open, so they never block clicks on the world during play.
 
 local HUD = CreateFrame("Frame", "CenturionGamePadHUD", UIParent);
 HUD:SetFrameStrata("MEDIUM");
@@ -261,6 +266,10 @@ end
 local function BorderColor(slot)
 	if ( slot.pressed ) then
 		slot.border:SetVertexColor(1, 0.85, 0.3);
+	elseif ( slot.hovered and slot.target ) then
+		slot.border:SetVertexColor(1, 1, 0.4);
+	elseif ( slot.target ) then
+		slot.border:SetVertexColor(0.3, 1, 0.3);
 	elseif ( slot.current and slot.round ) then
 		slot.border:SetVertexColor(1, 1, 0.4);
 	else
@@ -697,6 +706,129 @@ loader:SetScript("OnEvent", function()
 	CenturionGamePadHUD_SetState(CVarValue("gamepadState"));
 end);
 
+-- ------------------------------------------------------------ drag and drop
+local CARRIED = { spell = true, item = true, macro = true, companion = true, equipmentset = true };
+
+local function Carrying()
+	local kind = GetCursorInfo();
+	return kind and CARRIED[kind] or false;
+end
+
+-- bars cannot be changed in combat from code the client does not trust
+local function CanChange()
+	if ( InCombatLockdown() and not issecure() ) then
+		UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1, 0.1, 0.1, 1);
+		return false;
+	end
+	return true;
+end
+
+local function SlotCommandName(slot)
+	local command = slot.command or "";
+	if ( command == "" ) then
+		return "nothing";
+	end
+	return GetBindingText(command, "BINDING_NAME_");
+end
+
+local function Drop(slot)
+	if ( not Carrying() ) then
+		return;
+	end
+	local action = ActionFor(slot.command or "");
+	if ( not action ) then
+		UIErrorsFrame:AddMessage(format("%s is set to %s. Change it under Gamepad Bindings.",
+			CenturionGamePadLabel(slot.key), SlotCommandName(slot)), 1, 0.1, 0.1, 1);
+		return;
+	end
+	if ( CanChange() ) then
+		PlaceAction(action);      -- what was there goes to the cursor, as on the stock bars
+		UpdateAll();
+	end
+end
+
+local function DragOff(slot)
+	-- already carrying something: the release drops it here (OnReceiveDrag)
+	if ( Carrying() or (LOCK_ACTIONBAR == "1" and not IsModifiedClick("PICKUPACTION")) ) then
+		return;
+	end
+	local action = ActionFor(slot.command or "");
+	if ( action and HasAction(action) and CanChange() ) then
+		PickupAction(action);
+		UpdateAll();
+	end
+end
+
+local function SlotEnter(slot)
+	slot.hovered = true;
+	BorderColor(slot);
+	GameTooltip:SetOwner(slot, "ANCHOR_RIGHT");
+	local action = ActionFor(slot.command or "");
+	if ( action and HasAction(action) ) then
+		GameTooltip:SetAction(action);
+	else
+		GameTooltip:SetText(CenturionGamePadLabel(slot.key));
+		GameTooltip:AddLine(action and "Drop a spell, item or macro here." or SlotCommandName(slot), 1, 1, 1);
+		GameTooltip:Show();
+	end
+end
+
+local function SlotLeave(slot)
+	slot.hovered = false;
+	BorderColor(slot);
+	if ( GameTooltip:IsOwned(slot) ) then
+		GameTooltip:Hide();
+	end
+end
+
+for _, slot in ipairs(allSlots) do
+	slot:RegisterForDrag("LeftButton");
+	slot:SetScript("OnReceiveDrag", Drop);
+	slot:SetScript("OnMouseUp", function(self, button)
+		if ( button == "LeftButton" and MouseIsOver(self) ) then
+			Drop(self);
+		end
+	end);
+	slot:SetScript("OnDragStart", DragOff);
+	slot:SetScript("OnEnter", SlotEnter);
+	slot:SetScript("OnLeave", SlotLeave);
+	slot:EnableMouse(false);
+end
+
+local mouseOn, showTargets = false, false;
+local function UpdateDragging()
+	local carrying = Carrying();
+	local want = carrying or menuSent == "1";
+	-- never let go of the mouse half way through a drag
+	if ( want ~= mouseOn and (want or not IsMouseButtonDown("LeftButton")) ) then
+		mouseOn = want;
+		for _, slot in ipairs(allSlots) do
+			slot:EnableMouse(want);
+			if ( not want and slot.hovered ) then
+				SlotLeave(slot);
+			end
+		end
+	end
+	if ( carrying or showTargets ) then
+		showTargets = carrying;
+		for _, slot in ipairs(allSlots) do
+			slot.target = carrying and ActionFor(slot.command or "") ~= nil;
+			BorderColor(slot);
+		end
+	end
+end
+
+-- the moment something is picked up, so a quick drag finds the slots ready;
+-- the driver below looks again and gives the mouse back
+local pickup = CreateFrame("Frame");
+pickup:RegisterEvent("CURSOR_UPDATE");
+pickup:RegisterEvent("ACTIONBAR_SHOWGRID");
+pickup:SetScript("OnEvent", function()
+	if ( HUD:IsShown() and Carrying() ) then
+		UpdateDragging();
+	end
+end);
+
 -- The rest has no event to wait for: the HUD option and size (set on the
 -- options page), whether a window is open, and the stock bars, which other
 -- code may put back. A light look every 0.15 s; nothing is sent anywhere
@@ -719,4 +851,7 @@ driver:SetScript("OnUpdate", function(self, elapsed)
 	end
 	StockBars(want and true or false);
 	UpdateMenu(connected);
+	if ( want ) then
+		UpdateDragging();
+	end
 end);

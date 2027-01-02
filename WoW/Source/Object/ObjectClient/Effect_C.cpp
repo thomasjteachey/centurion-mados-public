@@ -1751,13 +1751,33 @@ void CEffect::AddMountTransition(uint32_t spellId, const SpellVisualKitRec* kit,
 }
 
 void CEffect::RefreshOrphanedPackModels() {
-    for (auto* effect = s_orphanedEffects; effect; effect = effect->m_next) {
+    for (auto* effect = s_orphanedEffects; effect; ) {
+        auto* next = effect->m_next; // it may go to the destroyed list
         effect->RefreshPackModel();
+        effect = next;
+    }
+}
+
+// CreateModelFromEffect for a model that takes over from one already playing. A lasting effect past its first sequence
+// repeats whichever one it has: started again from the first (the fade-in), it would stay on that and never glow fully.
+void CEffect::StartRefreshedModel(CM2Model* model, void* arg) {
+    auto* effect = static_cast<CEffect*>(arg);
+    CreateModelFromEffect(model, arg);
+
+    uint32_t sequence = 0;
+    if (model->m_sequenceCallback == reinterpret_cast<void*>(&CGObject_C::AuraEffectHoldHandler)) {
+        sequence = effect->m_kitRec && (effect->m_kitRec->m_flags & 0x20) ? 0 : 158;
+    } else if (model->m_sequenceCallback == reinterpret_cast<void*>(&CGObject_C::EffectDecayHandler)) {
+        sequence = 159;
+    }
+    if (sequence && model->HasSequence(sequence)) {
+        model->SetBoneSequence(0xFFFFFFFF, sequence, 0xFFFFFFFF, 0, 1.0f, 1, 1);
     }
 }
 
 void CEffect::RefreshPackModel() {
-    if (!m_model || !m_effectNameRec || !m_spellId || m_mountTransition) {
+    // 0x100: on the destroyed list, it only fades out.
+    if (!m_model || !m_effectNameRec || !m_spellId || m_mountTransition || (m_flags & 0x100)) {
         return;
     }
 
@@ -1803,7 +1823,10 @@ void CEffect::RefreshPackModel() {
     }
 
     auto* previous = m_model;
-    model->SetWorldTransform(previous->m_worldTransform);
+    if (!previous->m_attachParent) { // an attached one gets its scale and place from UpdateAttachment
+        model->SetWorldTransform(previous->m_worldTransform);
+    }
+    model->m_fFlags |= previous->m_fFlags & 0x4; // PostInitialize gives it by spell
     model->SetSequenceCallback(previous->m_sequenceCallback, previous->m_sequenceCallbackParam);
     model->SetEventCallback(previous->m_eventCallback, previous->m_eventCallbackParam);
     previous->SetSequenceCallback(nullptr, 0);
@@ -1814,7 +1837,7 @@ void CEffect::RefreshPackModel() {
     m_effectNameRec = replacement;
     m_kitRec = newKit;
     m_attachRec = newAttach;
-    model->SetLoadedCallback(&CEffect::CreateModelFromEffect, this);
+    model->SetLoadedCallback(&CEffect::StartRefreshedModel, this);
     if (m_mapEntity) {
         World::ObjectSetModel(m_mapEntity, model);
     }

@@ -302,9 +302,12 @@ C2Vector Stick(SHORT x, SHORT y, float deadzone) {
     return {sx * magnitude / length, sy * magnitude / length};
 }
 
+// Runs our own Lua for a button press. No taint, like a key binding: named as an addon, everything a
+// press leads to (ToggleGameMenu stops a cast, a click in the spellbook casts) was refused with
+// "CenturionGamePad has been blocked from an action only available to the Blizzard UI".
 void Notify(const char* code) {
     if (FrameScript_GetContext()) {
-        FrameScript_Execute(code, "CenturionGamePad", "CenturionGamePad");
+        FrameScript_Execute(code, "CenturionGamePad", nullptr);
     }
 }
 
@@ -444,7 +447,8 @@ int32_t Script_GetGamePadInteract(lua_State* L) {
 }
 
 #ifdef MADOS_DEV_CLIENT_AUTOMATION
-// MadosQAPad(leftX, leftY, rightX, rightY) holds the pretend pad's sticks there (-1 to 1), and
+// MadosQAPad(leftX, leftY, rightX, rightY, buttons) holds the pretend pad's sticks there (-1 to 1)
+// and the XInput button bits down (B 0x2000, START 0x10), and
 // MadosQAPad() unplugs it. MadosQAPad("own", true) steers only your own character, as before
 // possessed units were let in, to compare the two.
 int32_t Script_QaPad(lua_State* L) {
@@ -461,6 +465,7 @@ int32_t Script_QaPad(lua_State* L) {
     qaPadState.sThumbLY = axis(2);
     qaPadState.sThumbRX = axis(3);
     qaPadState.sThumbRY = axis(4);
+    qaPadState.wButtons = static_cast<WORD>(lua_tonumber(L, 5));
     return 0;
 }
 

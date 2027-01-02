@@ -4,6 +4,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -77,6 +78,8 @@ static_assert(EnablePack(HD_Battlegrounds, Forever_Skyboxes) == (HD_Battleground
 
 std::vector<SAssetPackArchive> s_rules;
 SArchive* s_playerProfile = nullptr;
+SArchive* s_hdCreatures = nullptr;
+SArchive* s_stockProfile = nullptr;
 bool s_realmMounted = false;
 bool s_available = false;
 uint32_t s_supported = 0;
@@ -204,7 +207,7 @@ bool BuildMountPlan(std::vector<Mount>& mounts) {
         if (!WriteSelection(s_active)) s_status = "The initial graphics packs could not be saved.";
     }
     s_available = true;
-    s_playerProfile = nullptr;
+    s_playerProfile = s_hdCreatures = s_stockProfile = nullptr;
     s_realmMounted = false;
     s_rules.clear();
     return true;
@@ -216,6 +219,12 @@ void RegisterArchive(SArchive* archive, const Mount& mount) {
     }
     if (mount.required == HD_Players && FileName(mount.path) == "all.MPQ") {
         s_playerProfile = archive;
+    }
+    if (mount.required == HD_Creatures && FileName(mount.path) == "patch-F.MPQ") {
+        s_hdCreatures = archive;
+    }
+    if (mount.excluded && FileName(mount.path) == "stock.MPQ") {
+        s_stockProfile = archive;
     }
     if (s_available && (mount.required || mount.excluded)) {
         s_rules.push_back({archive, mount.required, mount.excluded});
@@ -242,6 +251,62 @@ struct PlayerProfile {
     }
 };
 
+// Only extends the lookup index. The realm still owns its original contiguous rows.
+void BorrowModel(CreatureModelDataRec* model, int32_t maxID) {
+    auto& realm = g_creatureModelDataDB;
+    if (model->m_id > realm.m_maxID) {
+        auto** index = new (__FILE__, __LINE__) CreatureModelDataRec*[maxID - realm.m_minID + 1]();
+        std::copy_n(realm.m_recordsById, realm.m_maxID - realm.m_minID + 1, index);
+        delete[] realm.m_recordsById;
+        realm.m_recordsById = index;
+        realm.m_maxID = maxID;
+    }
+    realm.m_recordsById[model->m_id - realm.m_minID] = model;
+}
+
+struct CreatureLooks {
+    WowClientDB<CreatureDisplayInfoRec> hd;
+    WowClientDB<CreatureDisplayInfoRec> stock;
+    WowClientDB<CreatureModelDataRec> stockModels;
+
+    CreatureLooks() {
+        hd.LoadFromArchive(s_hdCreatures, __FILE__, __LINE__);
+        stock.LoadFromArchive(s_stockProfile, __FILE__, __LINE__);
+        stockModels.LoadFromArchive(s_stockProfile, __FILE__, __LINE__);
+    }
+};
+
+// The columns in which the HD pack changes a look.
+bool SameLook(const CreatureDisplayInfoRec& a, const CreatureDisplayInfoRec& b) {
+    return a.m_modelID == b.m_modelID && a.m_creatureModelScale == b.m_creatureModelScale
+        && std::equal(std::begin(a.m_textureVariation), std::end(a.m_textureVariation), std::begin(b.m_textureVariation),
+            [](const char* first, const char* second) { return SStrCmpI(first, second, STORM_MAX_STR) == 0; });
+}
+
+// A realm pack has one look table, made from the HD pack's. Without that pack its models are not there (cubes) and its
+// textures neither, so a look the realm took over unchanged goes back to the stock one. The realm's own looks stay.
+void ApplyRealmStockCreatures() {
+    static const CreatureLooks looks;
+    for (int32_t i = 0; i < g_creatureDisplayInfoDB.m_numRecords; ++i) {
+        auto& display = g_creatureDisplayInfoDB.m_records[i];
+        const auto* hd = looks.hd.GetRecord(display.m_id);
+        const auto* stock = looks.stock.GetRecord(display.m_id);
+        if (!hd || !stock || !SameLook(display, *hd) || SameLook(*hd, *stock)) {
+            continue;
+        }
+        if (!g_creatureModelDataDB.GetRecord(stock->m_modelID)) {
+            auto* model = looks.stockModels.GetRecord(stock->m_modelID);
+            if (!model || model->m_id < g_creatureModelDataDB.m_minID) {
+                continue;
+            }
+            BorrowModel(model, looks.stockModels.m_maxID);
+        }
+        display.m_modelID = stock->m_modelID;
+        display.m_creatureModelScale = stock->m_creatureModelScale;
+        std::copy(std::begin(stock->m_textureVariation), std::end(stock->m_textureVariation), display.m_textureVariation);
+    }
+}
+
 std::map<int32_t, int32_t> IndexPlayerModels(const PlayerProfile& profile) {
     auto& realm = g_creatureModelDataDB;
     std::map<int32_t, int32_t> replacements;
@@ -261,15 +326,7 @@ std::map<int32_t, int32_t> IndexPlayerModels(const PlayerProfile& profile) {
                 || hd->m_id < realm.m_minID || realm.GetRecord(hd->m_id)) {
                 continue;
             }
-            // Only extend the lookup index. The realm still owns its original contiguous rows.
-            if (hd->m_id > realm.m_maxID) {
-                auto** index = new (__FILE__, __LINE__) CreatureModelDataRec*[profile.models.m_maxID - realm.m_minID + 1]();
-                std::copy_n(realm.m_recordsById, realm.m_maxID - realm.m_minID + 1, index);
-                delete[] realm.m_recordsById;
-                realm.m_recordsById = index;
-                realm.m_maxID = profile.models.m_maxID;
-            }
-            realm.m_recordsById[hd->m_id - realm.m_minID] = hd;
+            BorrowModel(hd, profile.models.m_maxID);
             replacements[current->m_id] = hd->m_id;
         }
     }
@@ -280,7 +337,10 @@ std::map<int32_t, int32_t> IndexPlayerModels(const PlayerProfile& profile) {
 // Realm packs can replace complete display, model and customization tables. Borrow
 // only the player changes. The profile owns the borrowed rows and texture strings
 // for the lifetime of all cached variants.
-void ApplyRealmPlayerModels(uint32_t selection) {
+void ApplyRealmModels(uint32_t selection) {
+    if (s_realmMounted && s_hdCreatures && s_stockProfile && !(selection & HD_Creatures)) {
+        ApplyRealmStockCreatures();
+    }
     if (!s_realmMounted || !s_playerProfile || !(selection & HD_Players)) {
         return;
     }
